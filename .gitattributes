@@ -1,0 +1,5 @@
+# TASK-028 (ADR-001 §4.2) — Giai đoạn chuyển tiếp: lưu nguyên byte, không đổi CRLF/LF, để manifest SHA-256 khớp sau checkout.
+* -text
+*.xlsx binary
+*.png  binary
+*.ttf  binary

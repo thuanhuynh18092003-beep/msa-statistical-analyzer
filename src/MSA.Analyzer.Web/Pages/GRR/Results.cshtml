@@ -1,0 +1,116 @@
+@page "/GRR/{studyId:guid}/Results/{resultId:guid?}"
+@using System.Globalization
+@using System.Text.Json
+@model MSA.Analyzer.Web.Pages.GRR.ResultsModel
+@{ ViewData["Title"] = "Kết quả GR&R"; }
+<div class="page-heading">
+    <h1>Kết quả GR&amp;R</h1>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-light border" asp-page="./Worksheet" asp-route-studyId="@Model.StudyId">Về bảng dữ liệu</a>
+        <a class="btn btn-light border" asp-page="./History" asp-route-studyId="@Model.StudyId">Lịch sử phân tích</a>
+        @if (Model.Analysis is { } saved)
+        {
+            <a class="btn btn-primary" asp-page="/Reports/Preview" asp-route-kind="grr" asp-route-studyId="@Model.StudyId" asp-route-resultId="@saved.Id">Xem báo cáo</a>
+        }
+    </div>
+</div>
+@if (Model.Analysis is null)
+{
+    <p class="alert alert-info">@(Model.MissingRun ? "Không tìm thấy lần phân tích cho nghiên cứu này." : "Chưa có kết quả. Về bảng dữ liệu, lưu đủ số đo rồi chọn Phân tích.")</p>
+}
+@if (Model.Analysis is { } analysis)
+{
+    var snapshot = analysis.Snapshot;
+    var stats = snapshot.Statistics;
+    var culture = CultureInfo.GetCultureInfo("vi-VN");
+    string Format(double? value) => value?.ToString("G9", culture) ?? "N/A";
+    string Percent(double? value) => value?.ToString("P4", culture) ?? "N/A";
+    <section class="panel p-3 mb-3">
+        <h2>Kết quả phân tích GR&amp;R</h2>
+        @if (analysis.IsHistorical) { <p class="alert alert-warning">Kết quả lịch sử. Dữ liệu hoặc cấu hình đã thay đổi.</p> }
+        <dl class="row g-3 mb-4">
+            <div class="col-12 col-sm-4">
+                <div class="border rounded bg-light p-3 h-100">
+                    <dt>%GR&amp;R</dt>
+                    <dd id="summary-grr" class="fs-3 fw-bold mb-0">@Percent(stats.Components.FirstOrDefault(x => x.Name == "Total GR&R")?.StudyVariationRatio)</dd>
+                </div>
+            </div>
+            <div class="col-12 col-sm-4">
+                <div class="border rounded bg-light p-3 h-100">
+                    <dt>ndc</dt>
+                    <dd id="summary-ndc" class="fs-3 fw-bold mb-0">@(snapshot.Classification.NdcInteger?.ToString(culture) ?? "N/A")</dd>
+                    <dd class="small mb-0">ndc thô: @Format(stats.NdcRaw)</dd>
+                </div>
+            </div>
+            <div class="col-12 col-sm-4">
+                <div class="border rounded bg-light p-3 h-100">
+                    <dt>Phân loại</dt>
+                    <dd id="summary-classification" class="fs-3 fw-bold mb-0">@snapshot.Classification.StatusLabel</dd>
+                    <dd class="small mb-0">@snapshot.Classification.RuleId</dd>
+                </div>
+            </div>
+        </dl>
+        <p>@snapshot.Method · Phiên bản @analysis.DatasetVersion · @analysis.ExecutedAtUtc.ToString("u") · @analysis.AlgorithmVersion · @snapshot.SpecificationVersion</p><p>Run @analysis.Id</p><p>Đơn vị @(snapshot.Unit ?? "N/A") · LSL @(snapshot.Lsl?.ToString(culture) ?? "N/A") · USL @(snapshot.Usl?.ToString(culture) ?? "N/A")</p>
+        <p>@snapshot.Parts × @snapshot.Operators × @snapshot.Trials · @snapshot.ObservationCount số đo · α = @stats.Alpha</p>
+        <p>Mô hình: @(stats.SelectedModel ?? "N/A") · @stats.SelectionReason</p>
+        <ul>@foreach (var warning in stats.Warnings.Concat(snapshot.Classification.ValidationIssues)) { <li>@warning</li> }</ul>
+        @foreach (var table in new[] { (Name: "ANOVA đầy đủ", Rows: stats.Full), (Name: "ANOVA cuối", Rows: stats.Final) })
+        {
+            if (table.Rows.Count == 0) { <p>@table.Name: N/A</p> continue; }
+            <h3 class="h5">@table.Name</h3>
+            <div class="table-responsive"><table class="table table-sm">
+            <thead><tr><th>Nguồn</th><th>SS</th><th>df</th><th>MS</th><th>F</th><th>p</th></tr></thead>
+            <tbody>@foreach (var row in table.Rows)
+            { <tr><td>@row.Source</td><td>@Format(row.Ss)</td><td>@row.Df</td><td>@Format(row.Ms)</td><td>@(row.FDiagnostic ?? Format(row.F))</td><td>@Format(row.PValue)</td></tr> }</tbody>
+            </table></div>
+        }
+        <h3 class="h5">Thành phần phương sai</h3>
+        <div class="table-responsive"><table class="table table-sm">
+            <thead><tr><th>Thành phần</th><th>Phương sai thô</th><th>Phương sai báo cáo</th><th>SD</th><th>Study Variation</th><th>%Contribution</th><th>%Study Variation</th><th>%Tolerance</th></tr></thead>
+            <tbody>@foreach (var component in stats.Components)
+            {
+                <tr><td>@component.Name @(!component.IsIncluded ? "(loại khỏi mô hình)" : "")</td><td>@Format(component.RawVariance)</td><td>@Format(component.ReportedVariance)</td><td>@Format(component.StandardDeviation)</td><td>@Format(component.StudyVariation)</td><td>@Percent(component.ContributionRatio)</td><td>@Percent(component.StudyVariationRatio)</td><td>@Percent(component.ToleranceRatio)</td></tr>
+            }</tbody>
+        </table></div>
+    </section>
+}
+@if (Model.Analysis is { } chartAnalysis)
+{
+    // Only mutually exclusive sources contribute to these comparisons.
+    var chartRows = chartAnalysis.Snapshot.Statistics.Components
+        .Where(x => x.IsIncluded && x.Name is "Repeatability" or "Operator" or "Part × Operator" or "Part-to-Part")
+        .ToArray();
+    var chart = new {
+        labels = chartRows.Select(x => x.Name),
+        datasets = new[] {
+            new { label = "%Contribution", data = chartRows.Select(x => x.ContributionRatio * 100), backgroundColor = "#2563eb" },
+            new { label = "%Study Variation", data = chartRows.Select(x => x.StudyVariationRatio * 100), backgroundColor = "#087f5b" },
+            new { label = "%Tolerance", data = chartRows.Select(x => x.ToleranceRatio * 100), backgroundColor = "#a65313" }
+        }
+    };
+    <section class="panel p-3 mb-3">
+        <h2 class="h5">Biểu đồ thành phần</h2>
+        <p id="chart-description">Biểu đồ dùng các thành phần riêng lẻ. Giá trị N/A không có cột. Xem bảng thành phần phương sai để đọc mọi giá trị, kể cả N/A và 0.</p>
+        <canvas id="grr-components" aria-label="So sánh ba tỷ lệ theo thành phần" aria-describedby="chart-description" role="img"></canvas>
+        <script type="application/json" id="grr-chart-data">@Html.Raw(JsonSerializer.Serialize(chart))</script>
+    </section>
+}
+@section Scripts {
+    <script src="~/lib/chartjs/chart.umd.min.js"></script>
+    <script>
+        (() => {
+            const canvas = document.getElementById('grr-components');
+            if (!canvas || typeof Chart !== 'function') return;
+            const formatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 });
+            new Chart(canvas, {
+                type: 'bar',
+                data: JSON.parse(document.getElementById('grr-chart-data').textContent),
+                options: {
+                    locale: 'vi-VN',
+                    scales: { y: { beginAtZero: true, ticks: { callback: value => formatter.format(value) + '%' } } },
+                    plugins: { tooltip: { callbacks: { label: item => item.dataset.label + ': ' + formatter.format(item.parsed.y) + '%' } } }
+                }
+            });
+        })();
+    </script>
+}

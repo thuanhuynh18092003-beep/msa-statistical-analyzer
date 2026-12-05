@@ -1,0 +1,42 @@
+@page "/Studies/{id:guid}"
+@using MSA.Analyzer.Core.Studies
+@model MSA.Analyzer.Web.Pages.Studies.DetailsModel
+@{
+    ViewData["Title"] = Model.Study.Code;
+}
+<div class="page-heading">
+    <div><span class="eyebrow">Chi tiết nghiên cứu</span><h1>@(Model.Study.ProcessName ?? Model.Study.Name)</h1><p>Model: @(Model.Study.ModelCode ?? "Chưa cập nhật") · Công đoạn: @(Model.Study.ProcessCode ?? "Chưa cập nhật")</p></div>
+    <div class="d-flex gap-2">
+        @if (!Model.Study.IsArchived) { <a class="btn btn-light border" asp-page="/Studies/Edit" asp-route-id="@Model.Study.Id">Chỉnh sửa</a> }
+        @if (!Model.Study.IsArchived || Model.Study.Type == StudyType.Arr)
+        {
+            <a class="btn btn-primary app-button" asp-page="@(Model.Study.Type == StudyType.Grr ? "/GRR/Worksheet" : "/ARR/Worksheet")" asp-route-studyId="@Model.Study.Id">Mở bảng dữ liệu</a>
+        }
+    </div>
+</div>
+@if (TempData["Success"] is string success) { <div class="alert alert-success">@success</div> }
+@if (TempData["Error"] is string error) { <div class="alert alert-danger">@error</div> }
+@if (Model.Study.IsArchived) { <div class="alert alert-secondary">Nghiên cứu này đã được lưu trữ và chỉ có thể xem.</div> }
+@if (Model.Study.AnalysisOutdated) { <div class="alert alert-warning">Kết quả phân tích đã lỗi thời do dữ liệu đầu vào thay đổi. Hãy xác thực dữ liệu và chạy phân tích lại.</div> }
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <section class="panel detail-panel">
+            <div class="panel-heading"><div><span class="eyebrow">Cấu hình</span><h2>Thiết lập nghiên cứu</h2></div><span class="type-chip @Model.Study.Type.ToString().ToLowerInvariant()">@UiText.TypeLabel(Model.Study.Type)</span></div>
+            <dl class="detail-grid">
+                <div><dt>Mã Model</dt><dd>@(Model.Study.ModelCode ?? "Chưa cập nhật")</dd></div><div><dt>Mã công đoạn</dt><dd>@(Model.Study.ProcessCode ?? "Chưa cập nhật")</dd></div><div><dt>Tên công đoạn</dt><dd>@(Model.Study.ProcessName ?? Model.Study.Name)</dd></div><div><dt>Trạng thái</dt><dd><span class="status-chip @Model.Study.Status.ToString().ToLowerInvariant()">@UiText.StatusLabel(Model.Study.Status)</span></dd></div>
+                <div><dt>Số chi tiết</dt><dd>@Model.Study.NumberOfParts</dd></div><div><dt>Người vận hành / đánh giá</dt><dd>@Model.Study.NumberOfAppraisers</dd></div>
+                <div><dt>Số lần thử</dt><dd>@Model.Study.NumberOfTrials</dd></div><div><dt>Số quan sát dự kiến</dt><dd>@(Model.Study.NumberOfParts * Model.Study.NumberOfAppraisers * Model.Study.NumberOfTrials)</dd></div>
+                <div><dt>Đơn vị đo</dt><dd>@(Model.Study.MeasurementUnit ?? "Không áp dụng")</dd></div><div><dt>Phương pháp phân tích</dt><dd>@Model.Study.AnalysisMethod</dd></div>
+                <div><dt>LSL</dt><dd>@(Model.Study.LowerSpecificationLimit?.ToString() ?? "Không áp dụng")</dd></div><div><dt>USL</dt><dd>@(Model.Study.UpperSpecificationLimit?.ToString() ?? "Không áp dụng")</dd></div>
+                <div class="detail-wide"><dt>Mô tả</dt><dd>@(Model.Study.Description ?? "Chưa có mô tả.")</dd></div>
+            </dl>
+        </section>
+    </div>
+    <div class="col-lg-4">
+        <section class="panel detail-panel">
+            <div class="panel-heading"><div><span class="eyebrow">Theo dõi</span><h2>Thông tin bản ghi</h2></div></div>
+            <dl class="detail-list"><div><dt>Phiên bản dữ liệu</dt><dd>v@(Model.Study.DatasetVersion)</dd></div><div><dt>Ngày tạo</dt><dd>@Model.Study.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd></div><div><dt>Cập nhật gần nhất</dt><dd>@Model.Study.UpdatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd></div></dl>
+        </section>
+    </div>
+</div>

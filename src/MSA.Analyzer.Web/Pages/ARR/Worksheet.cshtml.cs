@@ -1,0 +1,132 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Data.Sqlite;
+using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Services;
+
+namespace MSA.Analyzer.Web.Pages.ARR;
+
+[RequestFormLimits(ValueCountLimit = 2010)]
+public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService files, ArrAnalysisService analysis,
+    ILogger<WorksheetModel> logger) : PageModel
+{
+    public ArrWorksheet Worksheet { get; private set; } = null!;
+    public IReadOnlyDictionary<string, string[]>? Draft { get; private set; }
+    public Guid? RecoveryStudyId { get; private set; }
+    public int RecoveryPageNumber { get; private set; } = 1;
+    public ArrDatasetSummary Summary { get; private set; } = null!;
+    public Guid? LatestResultId { get; private set; }
+    [BindProperty] public Guid Token { get; set; }
+
+    public async Task<IActionResult> OnGetAsync(Guid studyId, int pageNumber = 1, CancellationToken ct = default)
+    {
+        if (!ModelState.IsValid) return NotFound();
+        try
+        {
+            Worksheet = await service.LoadAsync(studyId, pageNumber, ct);
+            Summary = await service.GetSummaryAsync(studyId, ct);
+            LatestResultId = await analysis.LatestIdAsync(studyId, ct);
+            Token = Worksheet.Study.ConcurrencyToken;
+            return Page();
+        }
+        catch (StudyOperationException ex) { return NotFound(ex.Message); }
+    }
+
+    public async Task<IActionResult> OnPostAnalyzeAsync(Guid studyId, int pageNumber, int datasetVersion, CancellationToken ct)
+    {
+        try
+        {
+            if (!ModelState.IsValid || Request.Form[nameof(Token)].Count != 1 ||
+                Request.Form[nameof(datasetVersion)].Count != 1)
+                throw new StudyOperationException("Thông tin phiên bản bảng dữ liệu không hợp lệ.");
+            var resultId = await analysis.AnalyzeAsync(studyId, Token, datasetVersion, ct);
+            return RedirectToPage("./Results", new { studyId, resultId, pageNumber });
+        }
+        catch (StudyOperationException ex) { TempData["ArrAnalysisError"] = ex.Message; }
+        catch (Exception ex) when (ex is SqliteException or Microsoft.EntityFrameworkCore.DbUpdateException)
+        {
+            logger.LogWarning(ex, "Không thể lưu kết quả AR&R cho Study {StudyId}", studyId);
+            TempData["ArrAnalysisError"] = "Không thể lưu kết quả phân tích. Hãy thử lại.";
+        }
+        return RedirectToPage(new { studyId, pageNumber });
+    }
+
+    public async Task<IActionResult> OnPostAsync(Guid studyId, int pageNumber = 1, CancellationToken ct = default)
+    {
+        var form = await Request.ReadFormAsync(ct);
+        Draft = form.Where(pair => pair.Key != nameof(Token) && pair.Key != "__RequestVerificationToken")
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Select(x => x ?? "").ToArray(), StringComparer.Ordinal);
+        try
+        {
+            if (!ModelState.IsValid || form[nameof(Token)].Count != 1)
+                throw new StudyOperationException("Thông tin phiên bản bảng dữ liệu không hợp lệ.");
+            await service.SaveAsync(studyId, pageNumber, Token, Draft, ct);
+            TempData["ArrSaved"] = "Đã lưu đánh giá và chuẩn tham chiếu.";
+            return RedirectToPage(new { studyId, pageNumber });
+        }
+        catch (StudyOperationException ex) { ModelState.AddModelError("", ex.Message); }
+        catch (SqliteException ex)
+        {
+            logger.LogWarning(ex, "Không thể lưu Worksheet AR&R cho Study {StudyId}", studyId);
+            ModelState.AddModelError("", "Không thể lưu bảng dữ liệu. Hãy thử lại.");
+        }
+        try { Worksheet = await service.LoadAsync(studyId, pageNumber, ct); }
+        catch (StudyOperationException ex)
+        {
+            ModelState.AddModelError("", ex.Message);
+            return RecoverDraft(studyId, 1);
+        }
+        if (Worksheet.Study.ConcurrencyToken != Token)
+            return RecoverDraft(studyId, Worksheet.PageNumber);
+        Summary = await service.GetSummaryAsync(studyId, ct);
+        return Page();
+    }
+
+    public async Task<IActionResult> OnGetDownloadAsync(Guid studyId, string format, bool template, CancellationToken ct)
+    {
+        if (!ModelState.IsValid || format is not ("csv" or "xlsx")) return BadRequest();
+        var stream = new FileStream(Path.Combine(Path.GetTempPath(), $"msa-arr-{Guid.NewGuid():N}.tmp"),
+            FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+        try
+        {
+            if (template) await service.LoadAsync(studyId, 1, ct);
+            var xlsx = format == "xlsx";
+            await files.WriteAsync(stream, xlsx,
+                template ? ArrFileService.TemplateAsync() : service.ExportAsync(studyId, ct), ct);
+            stream.Position = 0;
+            var mime = xlsx ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv; charset=utf-8";
+            return File(stream, mime, $"ARR-{(template ? "mau" : studyId.ToString("N"))}.{format}");
+        }
+        catch (StudyOperationException ex)
+        {
+            await stream.DisposeAsync();
+            return NotFound(ex.Message);
+        }
+        catch
+        {
+            await stream.DisposeAsync();
+            throw;
+        }
+    }
+
+    public string CompareSaved(ArrAssessmentCell cell)
+    {
+        if (!Worksheet.Values.TryGetValue(cell.FormKey, out var assessment))
+            return "Chưa đối chiếu · Thiếu đánh giá";
+        if (!Worksheet.Values.TryGetValue(ArrWorksheet.ReferenceKey(cell.PartId), out var reference))
+            return "Chưa đối chiếu · Thiếu chuẩn";
+        return assessment == reference ? "Khớp chuẩn" : "Không khớp chuẩn";
+    }
+
+    private IActionResult RecoverDraft(Guid studyId, int pageNumber)
+    {
+        Response.StatusCode = StatusCodes.Status409Conflict;
+        RecoveryStudyId = studyId;
+        RecoveryPageNumber = pageNumber;
+        return Page();
+    }
+
+    public string DisplayValue(string key) => Draft is not null
+        ? (Draft.TryGetValue(key, out var input) ? input.FirstOrDefault() ?? "" : "")
+        : Worksheet.Values.TryGetValue(key, out var accepted) ? (accepted ? "OK" : "NG") : "";
+}

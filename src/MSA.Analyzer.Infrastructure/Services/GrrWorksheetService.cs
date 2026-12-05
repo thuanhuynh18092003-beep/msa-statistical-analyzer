@@ -1,0 +1,214 @@
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
+using MSA.Analyzer.Core.Models;
+using MSA.Analyzer.Core.GRR;
+using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Data;
+using MSA.Analyzer.Infrastructure.Entities;
+
+namespace MSA.Analyzer.Infrastructure.Services;
+
+public sealed record GrrHistoryEntry(Guid RunId, long DatasetVersion, DateTime ExecutedAtUtc,
+    string AlgorithmVersion, bool IsHistorical);
+
+public sealed record GrrHistoryPage(string StudyName, IReadOnlyList<GrrHistoryEntry> Entries, bool HasNextPage);
+
+public sealed class GrrWorksheetService(AnalyzerDbContext db)
+{
+    public const int HistoryPageSize = 20;
+
+    public async Task<GrrHistoryPage?> GetHistoryAsync(Guid studyId, int pageNumber, CancellationToken ct)
+    {
+        if (pageNumber < 1 || pageNumber > int.MaxValue / HistoryPageSize) return null;
+
+        var study = await db.AnalysisStudies.AsNoTracking()
+            .Where(x => x.Id == studyId && x.Type == StudyType.Grr)
+            .Select(x => new { x.Name, x.ConcurrencyToken }).SingleOrDefaultAsync(ct);
+        if (study is null) return null;
+
+        var entries = await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == studyId)
+            .OrderByDescending(x => x.ExecutedAtUtc).ThenByDescending(x => x.Id)
+            .Skip((pageNumber - 1) * HistoryPageSize).Take(HistoryPageSize + 1)
+            .Select(x => new GrrHistoryEntry(x.Id, x.DatasetVersion, x.ExecutedAtUtc,
+                x.AlgorithmVersion, x.SnapshotToken != study.ConcurrencyToken))
+            .ToListAsync(ct);
+        var hasNextPage = entries.Count > HistoryPageSize;
+        if (hasNextPage) entries.RemoveAt(HistoryPageSize);
+        return new(study.Name, entries, hasNextPage);
+    }
+
+    public async Task<Guid> AnalyzeAsync(Guid studyId, Guid token, long version, CancellationToken ct)
+    {
+        // SQLite's non-deferred transaction reserves the writer lock before reading the snapshot.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var readiness = await GetReadinessAsync(studyId, ct);
+        if (readiness.ConcurrencyToken != token || readiness.DatasetVersion != version)
+            throw new StudyOperationException("Dữ liệu hoặc cấu hình đã thay đổi. Hãy tải lại bảng.");
+        if (!readiness.IsReady) throw new StudyOperationException("Dữ liệu chưa sẵn sàng để phân tích.");
+        var (study, rows) = await LoadAsync(studyId, ct);
+        if (study.IsArchived) throw new StudyOperationException("Nghiên cứu đã lưu trữ.");
+        var existing = await db.GrrAnalysisRuns.SingleOrDefaultAsync(x => x.StudyId == studyId &&
+            x.SnapshotToken == token && x.AlgorithmVersion == GrrResult.AlgorithmVersion, ct);
+        if (existing is not null) return existing.Id;
+        var c = study.Configuration;
+        decimal origin = rows[0].Measurement!.Value;
+        GrrMeasurement[] centered;
+        try
+        {
+            centered = rows.Select(x => new GrrMeasurement(x.PartId, x.OperatorId, x.Trial,
+                (double)(x.Measurement!.Value - origin))).ToArray();
+            if (rows.Select(x => x.Measurement!.Value).Distinct().Count() != centered.Select(x => x.Value).Distinct().Count())
+                throw new ArithmeticException("Chênh lệch số đo vượt độ chính xác của bộ tính.");
+        }
+        catch (ArithmeticException)
+        {
+            throw new StudyOperationException("Không thể bảo toàn chênh lệch số đo trong phạm vi độ chính xác của phép phân tích.");
+        }
+        var statistics = new GrrAnovaCalculator().Calculate(
+            centered, 0, c.LowerSpecificationLimit is decimal low && c.UpperSpecificationLimit is decimal high
+                ? DecimalWidth(high, low) : null);
+        var classification = new GrrAcceptanceClassificationService().Classify(new(statistics.GrrRatio, statistics.NdcRaw));
+        var snapshot = new GrrAnalysisSnapshot(c.AnalysisMethod, c.NumberOfParts, c.NumberOfAppraisers,
+            c.NumberOfTrials, rows.Count, c.LowerSpecificationLimit, c.UpperSpecificationLimit,
+            c.MeasurementUnit, GrrResult.SpecificationVersion, statistics, classification);
+        var run = new GrrAnalysisRun { Id = Guid.NewGuid(), StudyId = studyId, DatasetVersion = study.DatasetVersion,
+            SnapshotToken = token, AlgorithmVersion = GrrResult.AlgorithmVersion, ExecutedAtUtc = DateTime.UtcNow,
+            Payload = JsonSerializer.Serialize(snapshot) };
+        db.GrrAnalysisRuns.Add(run);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return run.Id;
+    }
+
+    private static double DecimalWidth(decimal high, decimal low)
+    {
+        try { return (double)(high - low); }
+        catch (OverflowException) { return (double)high - (double)low; }
+    }
+
+    public async Task<GrrAnalysisView?> GetAnalysisAsync(Guid studyId, Guid? resultId, CancellationToken ct)
+    {
+        var run = await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == studyId &&
+            (!resultId.HasValue || x.Id == resultId.Value)).OrderByDescending(x => x.ExecutedAtUtc).FirstOrDefaultAsync(ct);
+        if (run is null) return null;
+        var token = await db.AnalysisStudies.Where(x => x.Id == studyId).Select(x => x.ConcurrencyToken).SingleAsync(ct);
+        return new(run.Id, run.DatasetVersion, run.ExecutedAtUtc, run.AlgorithmVersion, run.SnapshotToken != token,
+            JsonSerializer.Deserialize<GrrAnalysisSnapshot>(run.Payload)!);
+    }
+    public async Task<(AnalysisStudy Study, List<GrrWorksheetRow> Rows)> LoadAsync(Guid studyId, CancellationToken ct = default)
+    {
+        var study = await db.AnalysisStudies.Include(x => x.Configuration).SingleOrDefaultAsync(x => x.Id == studyId, ct)
+            ?? throw new StudyOperationException("Không tìm thấy nghiên cứu.");
+        if (study.Type != StudyType.Grr) throw new StudyOperationException("Nghiên cứu này không thuộc loại GR&R.");
+        var saved = await db.GrrObservations.AsNoTracking().Where(x => x.StudyId == studyId).ToListAsync(ct);
+        var map = saved.ToDictionary(x => (x.PartId, x.OperatorId, x.Trial));
+        var rows = new List<GrrWorksheetRow>();
+        for (var p = 1; p <= study.Configuration.NumberOfParts; p++)
+        for (var o = 1; o <= study.Configuration.NumberOfAppraisers; o++)
+        for (var t = 1; t <= study.Configuration.NumberOfTrials; t++)
+        {
+            var part = $"P{p:00}";
+            var op = $"OP{o:00}";
+            rows.Add(new(part, op, t, map.TryGetValue((part, op, t), out var found) ? found.Measurement : null));
+        }
+        return (study, rows);
+    }
+
+    public async Task<Guid> SaveAsync(Guid studyId, Guid token, IReadOnlyList<GrrWorksheetRow> rows, CancellationToken ct = default)
+    {
+        var study = await db.AnalysisStudies.Include(x => x.Configuration).SingleOrDefaultAsync(x => x.Id == studyId, ct)
+            ?? throw new StudyOperationException("Không tìm thấy nghiên cứu.");
+        if (study.Type != StudyType.Grr || study.IsArchived) throw new StudyOperationException("Không thể lưu dữ liệu cho nghiên cứu này.");
+        if (study.ConcurrencyToken != token) throw new StudyOperationException("Dữ liệu đã thay đổi. Hãy tải lại bảng trước khi lưu.");
+        var c = study.Configuration;
+        if (c.NumberOfParts < 1 || c.NumberOfAppraisers < 1 || c.NumberOfTrials < 1 || c.NumberOfParts * (long)c.NumberOfAppraisers * c.NumberOfTrials > 10000)
+            throw new StudyOperationException("Cấu hình số dòng không hợp lệ.");
+        if (c.LowerSpecificationLimit is decimal l && c.UpperSpecificationLimit is decimal u && l >= u)
+            throw new StudyOperationException("LSL phải nhỏ hơn USL.");
+        if (rows.Count != c.NumberOfParts * c.NumberOfAppraisers * c.NumberOfTrials)
+            throw new StudyOperationException("Số dòng không khớp cấu hình nghiên cứu.");
+        var seen = new HashSet<(string, string, int)>();
+        foreach (var row in rows)
+        {
+            if (!seen.Add((row.PartId, row.OperatorId, row.Trial))) throw new StudyOperationException("Có tổ hợp chi tiết, người vận hành và lần thử bị trùng.");
+            if (string.IsNullOrEmpty(row.PartId) || row.PartId.Length < 2 || !int.TryParse(row.PartId.AsSpan(1), out var p) || !row.PartId.Equals($"P{p:00}", StringComparison.Ordinal) || p < 1 || p > c.NumberOfParts ||
+                string.IsNullOrEmpty(row.OperatorId) || row.OperatorId.Length < 3 || !int.TryParse(row.OperatorId.AsSpan(2), out var o) || !row.OperatorId.Equals($"OP{o:00}", StringComparison.Ordinal) || o < 1 || o > c.NumberOfAppraisers ||
+                row.Trial < 1 || row.Trial > c.NumberOfTrials)
+                throw new StudyOperationException("Có dòng không phù hợp cấu hình nghiên cứu.");
+        }
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var existing = await db.GrrObservations.Where(x => x.StudyId == studyId).ToDictionaryAsync(x => (x.PartId, x.OperatorId, x.Trial), ct);
+        if (rows.All(row => existing.TryGetValue((row.PartId, row.OperatorId, row.Trial), out var old)
+                ? row.Measurement == old.Measurement : row.Measurement is null))
+            return study.ConcurrencyToken;
+        var now = DateTime.UtcNow;
+        foreach (var row in rows)
+        {
+            var key = (row.PartId, row.OperatorId, row.Trial);
+            if (!row.Measurement.HasValue)
+            {
+                if (existing.TryGetValue(key, out var old)) db.GrrObservations.Remove(old);
+                continue;
+            }
+            if (existing.TryGetValue(key, out var item))
+            {
+                if (item.Measurement == row.Measurement.Value) continue;
+                item.Measurement = row.Measurement.Value;
+                item.UpdatedAtUtc = now;
+            }
+            else db.GrrObservations.Add(new GrrObservation { Id = Guid.NewGuid(), StudyId = studyId, PartId = row.PartId, OperatorId = row.OperatorId, Trial = row.Trial, Measurement = row.Measurement.Value, CreatedAtUtc = now, UpdatedAtUtc = now });
+        }
+        study.DatasetVersion++;
+        study.AnalysisOutdated = true;
+        study.UpdatedAtUtc = now;
+        study.ConcurrencyToken = Guid.NewGuid();
+        try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
+        catch (DbUpdateException) { throw new StudyOperationException("Không thể lưu bảng đo. Dữ liệu cũ được giữ nguyên."); }
+        return study.ConcurrencyToken;
+    }
+
+    public async Task<GrrReadinessResult> GetReadinessAsync(Guid studyId, CancellationToken ct = default)
+    {
+        var study = await db.AnalysisStudies.AsNoTracking().Include(x => x.Configuration)
+            .SingleOrDefaultAsync(x => x.Id == studyId, ct)
+            ?? throw new StudyOperationException("Không tìm thấy nghiên cứu.");
+        if (study.Type != StudyType.Grr) throw new StudyOperationException("Nghiên cứu này không thuộc loại GR&R.");
+        var errors = new List<string>();
+        var issueCodes = new List<string>();
+        var c = study.Configuration;
+        if (!AnalysisMethodCatalog.IsSupported(study.Type, c.AnalysisMethod))
+        {
+            issueCodes.Add("UNSUPPORTED_ANALYSIS_METHOD");
+            errors.Add("Phương pháp phân tích GR&R không được hỗ trợ. Hãy chỉnh sửa nghiên cứu và chọn ANOVA chéo cân bằng.");
+        }
+        if (c.NumberOfParts < 2 || c.NumberOfAppraisers < 2 || c.NumberOfTrials < 2)
+            errors.Add("Phân tích GR&R chéo cân bằng cần ít nhất 2 chi tiết, 2 người vận hành và 2 lần thử.");
+        if (c.LowerSpecificationLimit is decimal l && c.UpperSpecificationLimit is decimal u && l >= u)
+            errors.Add("LSL phải nhỏ hơn USL.");
+        var requiredLong = (long)c.NumberOfParts * c.NumberOfAppraisers * c.NumberOfTrials;
+        if (requiredLong < 1 || requiredLong > 10000)
+            errors.Add("Cấu hình số dòng không hợp lệ hoặc vượt quá 10.000 dòng được hỗ trợ.");
+        var saved = await db.GrrObservations.AsNoTracking().Where(x => x.StudyId == studyId).ToListAsync(ct);
+        var expected = new HashSet<(string Part, string Operator, int Trial)>();
+        if (requiredLong is > 0 and <= 10000)
+            for (var p = 1; p <= c.NumberOfParts; p++)
+            for (var o = 1; o <= c.NumberOfAppraisers; o++)
+            for (var t = 1; t <= c.NumberOfTrials; t++)
+                expected.Add(($"P{p:00}", $"OP{o:00}", t));
+        var groups = saved.GroupBy(x => (x.PartId, x.OperatorId, x.Trial)).ToDictionary(x => x.Key, x => x.ToList());
+        foreach (var group in groups)
+        {
+            if (!expected.Contains(group.Key)) errors.Add($"Tổ hợp ngoài cấu hình: {group.Key.PartId}/{group.Key.OperatorId}/lần {group.Key.Trial}.");
+            if (group.Value.Count > 1) errors.Add($"Tổ hợp bị trùng: {group.Key.PartId}/{group.Key.OperatorId}/lần {group.Key.Trial}.");
+        }
+        var missing = expected.Where(key => !groups.ContainsKey(key)).OrderBy(x => x.Part).ThenBy(x => x.Operator).ThenBy(x => x.Trial).ToList();
+        if (missing.Count > 0)
+            errors.Add($"Còn thiếu {missing.Count} số đo: {string.Join(", ", missing.Take(20).Select(x => $"{x.Part}/{x.Operator}/lần {x.Trial}"))}{(missing.Count > 20 ? "…" : "")}.");
+        var valid = expected.Count(key => groups.TryGetValue(key, out var matches) && matches.Count == 1);
+        return new(expected.Count, valid, missing.Count, study.DatasetVersion, study.ConcurrencyToken, errors)
+        { IssueCodes = issueCodes };
+    }
+
+    public async Task<IReadOnlyList<string>> ValidateAnalysisReadinessAsync(Guid studyId, CancellationToken ct = default) =>
+        (await GetReadinessAsync(studyId, ct)).Issues;
+}

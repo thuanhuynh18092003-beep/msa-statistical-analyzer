@@ -1,0 +1,45 @@
+@using MSA.Analyzer.Core.Studies
+@model StudySaveRequest
+
+<div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+<div class="form-section">
+    <div class="form-section-heading"><span>01</span><div><h2>Thông tin nghiên cứu</h2><p>Thông tin nhận diện và loại phân tích.</p></div></div>
+    <div class="row g-3">
+        <div class="col-md-6"><label asp-for="ModelCode" class="form-label"></label><input asp-for="ModelCode" class="form-control" /><span asp-validation-for="ModelCode" class="text-danger"></span></div>
+        <div class="col-md-6"><label asp-for="ProcessCode" class="form-label"></label><input asp-for="ProcessCode" class="form-control" /><span asp-validation-for="ProcessCode" class="text-danger"></span></div>
+        <div class="col-md-6"><label asp-for="ProcessName" class="form-label"></label><input asp-for="ProcessName" class="form-control" /><span asp-validation-for="ProcessName" class="text-danger"></span></div>
+        <div class="col-md-6"><label asp-for="Type" class="form-label"></label><select asp-for="Type" class="form-select" id="studyType"><option value="Grr">GR&amp;R</option><option value="Arr">AR&amp;R</option></select><span asp-validation-for="Type" class="text-danger"></span></div>
+        <div class="col-12"><label asp-for="Description" class="form-label"></label><textarea asp-for="Description" class="form-control" rows="3"></textarea><span asp-validation-for="Description" class="text-danger"></span></div>
+    </div>
+</div>
+
+<div class="form-section">
+    <div class="form-section-heading"><span>02</span><div><h2>Cấu hình nghiên cứu</h2><p>Thiết lập kích thước bảng dữ liệu và phương pháp phân tích.</p></div></div>
+    <div class="row g-3">
+        <div class="col-md-4"><label asp-for="NumberOfParts" class="form-label"></label><input asp-for="NumberOfParts" class="form-control" /><span asp-validation-for="NumberOfParts" class="text-danger"></span></div>
+        <div class="col-md-4"><label asp-for="NumberOfAppraisers" class="form-label"></label><input asp-for="NumberOfAppraisers" class="form-control" /><span asp-validation-for="NumberOfAppraisers" class="text-danger"></span></div>
+        <div class="col-md-4"><label asp-for="NumberOfTrials" class="form-label"></label><input asp-for="NumberOfTrials" class="form-control" /><span asp-validation-for="NumberOfTrials" class="text-danger"></span></div>
+        <div class="col-md-4"><label asp-for="MeasurementUnit" class="form-label"></label><input asp-for="MeasurementUnit" class="form-control" placeholder="mm, kg, N..." /><span asp-validation-for="MeasurementUnit" class="text-danger"></span></div>
+        <div class="col-md-8"><label asp-for="AnalysisMethod" class="form-label"></label>
+            <select asp-for="AnalysisMethod" class="form-select" id="analysisMethod">
+                @if (!AnalysisMethodCatalog.IsSupported(Model.Type, Model.AnalysisMethod)) { <option value="@Model.AnalysisMethod">@Model.AnalysisMethod (không được hỗ trợ — hãy chọn lại)</option> }
+                <option value="@AnalysisMethodCatalog.BalancedCrossedAnova" data-study-type="Grr">ANOVA chéo cân bằng (GR&amp;R)</option>
+                <option value="@AnalysisMethodCatalog.LegacyBalancedCrossedAnova" data-study-type="Grr">Balanced Crossed ANOVA (tên cũ)</option>
+                <option value="@AnalysisMethodCatalog.AttributeAgreement" data-study-type="Arr">Phân tích độ đồng thuận thuộc tính (AR&amp;R)</option>
+            </select>
+            @if (!AnalysisMethodCatalog.IsSupported(Model.Type, Model.AnalysisMethod)) { <div class="alert alert-warning mt-2 mb-0">Phương pháp đã lưu không được hỗ trợ. Chọn phương pháp phù hợp trước khi lưu; dữ liệu đo hiện có vẫn được giữ nguyên.</div> }
+            <span asp-validation-for="AnalysisMethod" class="text-danger"></span></div>
+        <div class="col-md-4"><label asp-for="LowerSpecificationLimit" class="form-label">LSL (không bắt buộc)</label><input asp-for="LowerSpecificationLimit" class="form-control" type="text" inputmode="decimal" data-val="false" /><span asp-validation-for="LowerSpecificationLimit" class="text-danger"></span></div>
+        <div class="col-md-4"><label asp-for="UpperSpecificationLimit" class="form-label">USL (không bắt buộc)</label><input asp-for="UpperSpecificationLimit" class="form-control" type="text" inputmode="decimal" data-val="false" /><span asp-validation-for="UpperSpecificationLimit" class="text-danger"></span></div>
+    </div>
+</div>
+<script>
+(() => {
+ const type=document.getElementById('studyType'), method=document.getElementById('analysisMethod');
+ const refresh=(changed) => {
+  for(const option of method.options) { const owner=option.dataset.studyType; if(owner) { option.hidden=owner!==type.value; option.disabled=owner!==type.value; } }
+  if(changed) { const first=[...method.options].find(option=>option.dataset.studyType===type.value); if(first) method.value=first.value; }
+ };
+ type.addEventListener('change',()=>refresh(true)); refresh(false);
+})();
+</script>

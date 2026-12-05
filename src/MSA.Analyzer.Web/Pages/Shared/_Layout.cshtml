@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - MSA Phân tích thống kê</title>
+    <script type="importmap"></script>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="sidebar offcanvas-md offcanvas-start" tabindex="-1" id="mainNavigation" aria-label="Điều hướng chính">
+            <div class="offcanvas-header border-bottom border-light border-opacity-10">
+                <a class="brand" asp-page="/Dashboard/Index">
+                    <span class="brand-mark">M</span>
+                    <span><strong>MSA</strong><small>Phân tích thống kê</small></span>
+                </a>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#mainNavigation" aria-label="Đóng"></button>
+            </div>
+            <div class="offcanvas-body d-flex flex-column p-0">
+                <nav class="sidebar-nav">
+                    <span class="nav-section">Không gian làm việc</span>
+                    <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Dashboard") || Context.Request.Path == "/" ? "active" : null)" asp-page="/Dashboard/Index"><span class="nav-icon">T</span>Tổng quan</a>
+                    <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Studies") ? "active" : null)" asp-page="/Studies/Index"><span class="nav-icon">N</span>Quản lý nghiên cứu</a>
+                    <span class="nav-section mt-4">Phân tích</span>
+                    <a class="nav-link @(Context.Request.Path.StartsWithSegments("/GRR") ? "active" : null)" asp-page="/GRR/Index"><span class="nav-icon">G</span>Phân tích GR&amp;R</a>
+                    <a class="nav-link @(Context.Request.Path.StartsWithSegments("/ARR") ? "active" : null)" asp-page="/ARR/Index"><span class="nav-icon">A</span>Phân tích AR&amp;R</a>
+                    <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Reports") ? "active" : null)" asp-page="/Reports/Index"><span class="nav-icon">B</span>Báo cáo</a>
+                </nav>
+                <div class="sidebar-status mt-auto">
+                    <span class="status-dot"></span>
+                    <div><strong>Hệ thống sẵn sàng</strong><small>Quản lý nghiên cứu v1</small></div>
+                </div>
+            </div>
+        </aside>
+
+        <section class="main-panel">
+            <header class="topbar">
+                <button class="btn mobile-menu" type="button" data-bs-toggle="offcanvas" data-bs-target="#mainNavigation" aria-controls="mainNavigation">
+                    <span></span><span></span><span></span><span class="visually-hidden">Mở điều hướng</span>
+                </button>
+                <div><span class="topbar-label">Chất lượng sản xuất</span><strong>Phân tích hệ thống đo lường</strong></div>
+                <div class="topbar-badge ms-auto">.NET 10</div>
+            </header>
+            <main class="content" role="main">@RenderBody()</main>
+            <footer class="app-footer"><span>&copy; 2026 MSA Statistical Analyzer</span><span>Cơ sở dữ liệu nghiên cứu đang hoạt động</span></footer>
+        </section>
+    </div>
+
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

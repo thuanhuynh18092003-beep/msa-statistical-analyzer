@@ -1,0 +1,130 @@
+@page "/ARR/{studyId:guid}/Results/{resultId:guid}"
+@using System.Globalization
+@using System.Text.Json
+@using MSA.Analyzer.Core.ARR
+@model MSA.Analyzer.Web.Pages.ARR.ResultsModel
+@{
+    ViewData["Title"] = "Kết quả AR&R đã lưu";
+    var analysis = Model.Analysis;
+    var result = analysis.Result;
+    var culture = CultureInfo.GetCultureInfo("vi-VN");
+    string Metric(double? value, string format) => value?.ToString(format, culture) ?? "N/A";
+    string Interval(AttributeConfidenceInterval? ci, string format) => ci is null
+        ? "N/A" : $"{Metric(ci.Lower, format)} – {Metric(ci.Upper, format)}";
+    var appraisers = result.Appraisers.OrderBy(x => int.TryParse(x.Appraiser, out var id) ? id : int.MaxValue)
+        .ThenBy(x => x.Appraiser, StringComparer.Ordinal).ToArray();
+    var summary = new (string Label, double? Value, AttributeConfidenceInterval? Ci, string Format)[]
+    {
+        ("Đồng thuận giữa người đánh giá", result.Between.Ratio, result.Between.Confidence95, "P2"),
+        ("Toàn nhóm so với chuẩn", result.AllVsStandard.Ratio, result.AllVsStandard.Confidence95, "P2"),
+        ("Kappa Fleiss", result.FleissKappa, result.FleissConfidence95, "F4"),
+        ("Kappa Cohen so với chuẩn", result.Kappa, result.Intervals.CohenKappa, "F4"),
+        ("FAR", result.Confusion.FalseAcceptance.Ratio, result.Intervals.FalseAcceptance, "P2"),
+        ("FRR", result.Confusion.FalseRejection.Ratio, result.Intervals.FalseRejection, "P2")
+    };
+    var chart = new
+    {
+        labels = appraisers.Select(x => x.Appraiser),
+        datasets = new[] {
+            new { label = "Đồng thuận nội bộ", data = appraisers.Select(x => x.Within.Ratio * 100), backgroundColor = "#2563eb" },
+            new { label = "So với chuẩn", data = appraisers.Select(x => x.VsStandard.Ratio * 100), backgroundColor = "#087f5b" },
+            new { label = "FAR", data = appraisers.Select(x => x.Confusion.FalseAcceptance.Ratio * 100), backgroundColor = "#a65313" },
+            new { label = "FRR", data = appraisers.Select(x => x.Confusion.FalseRejection.Ratio * 100), backgroundColor = "#9e3262" }
+        }
+    };
+}
+<div class="page-heading">
+    <div>
+        <h1>Kết quả AR&amp;R đã lưu</h1>
+        <p>Phiên bản dữ liệu @analysis.Run.DatasetVersion · @analysis.Run.AlgorithmVersion · @analysis.Run.ExecutedAtUtc.ToString("dd/MM/yyyy HH:mm:ss", culture) UTC</p>
+        <p>@result.Parts mẫu · @appraisers.Length người đánh giá · @result.Trials lần thử · @result.PartsWithStandard mẫu có chuẩn</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a class="btn btn-light border" asp-page="./Worksheet" asp-route-studyId="@analysis.Run.StudyId" asp-route-pageNumber="@Model.PageNumber">Về bảng dữ liệu</a>
+        <a class="btn btn-primary" asp-page="/Reports/Preview" asp-route-kind="arr" asp-route-studyId="@analysis.Run.StudyId" asp-route-resultId="@analysis.Run.Id" asp-route-pageNumber="@Model.PageNumber">Xem báo cáo</a>
+    </div>
+</div>
+@if (analysis.IsHistorical)
+{
+    <p class="alert alert-warning">Kết quả lịch sử. Dữ liệu hoặc cấu hình đã thay đổi.</p>
+}
+<div class="row g-3 mb-4" id="arr-summary">
+    @foreach (var item in summary)
+    {
+        <div class="col-12 col-sm-6 col-xl-4">
+            <section class="panel h-100 p-3">
+                <h2 class="h6">@item.Label</h2>
+                <strong class="fs-4">@Metric(item.Value, item.Format)</strong>
+                <div class="text-muted">CI 95%: @Interval(item.Ci, item.Format)</div>
+            </section>
+        </div>
+    }
+</div>
+<section class="panel p-3 mb-3" aria-labelledby="arr-appraiser-heading">
+    <h2 class="h5" id="arr-appraiser-heading">Kết quả theo người đánh giá</h2>
+    <div class="table-responsive">
+        <table class="table align-middle" id="arr-appraisers">
+            <caption>Giá trị, số khớp/tổng mẫu hoặc số sai/tổng quyết định, và khoảng tin cậy 95%.</caption>
+            <thead><tr><th scope="col">Người đánh giá</th><th scope="col">Đồng thuận nội bộ</th><th scope="col">So với chuẩn</th><th scope="col">Kappa Cohen</th><th scope="col">FAR</th><th scope="col">FRR</th></tr></thead>
+            <tbody>
+            @foreach (var row in appraisers)
+            {
+                <tr>
+                    <th scope="row">@row.Appraiser</th>
+                    <td>@Metric(row.Within.Ratio, "P2") (@row.Within.Matched/@row.Within.Total)<div class="small text-muted">@Interval(row.Within.Confidence95, "P2")</div></td>
+                    <td>@Metric(row.VsStandard.Ratio, "P2") (@row.VsStandard.Matched/@row.VsStandard.Total)<div class="small text-muted">@Interval(row.VsStandard.Confidence95, "P2")</div></td>
+                    <td>@Metric(row.Confusion.CohenKappa, "F4")<div class="small text-muted">@Interval(row.Intervals.CohenKappa, "F4")</div></td>
+                    <td>@Metric(row.Confusion.FalseAcceptance.Ratio, "P2") (@row.Confusion.FalseAcceptance.Matched/@row.Confusion.FalseAcceptance.Total)<div class="small text-muted">@Interval(row.Intervals.FalseAcceptance, "P2")</div></td>
+                    <td>@Metric(row.Confusion.FalseRejection.Ratio, "P2") (@row.Confusion.FalseRejection.Matched/@row.Confusion.FalseRejection.Total)<div class="small text-muted">@Interval(row.Intervals.FalseRejection, "P2")</div></td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</section>
+<section class="panel p-3 mb-3" aria-labelledby="arr-matrix-heading">
+    <h2 class="h5" id="arr-matrix-heading">Ma trận nhầm lẫn</h2>
+    <div class="table-responsive">
+        <table class="table" id="arr-matrix">
+            <caption>Số quyết định theo chuẩn thực tế và đánh giá. FAR là chuẩn NG bị đánh giá OK; FRR là chuẩn OK bị đánh giá NG.</caption>
+            <thead><tr><th scope="col">Phạm vi</th><th scope="col">Chuẩn OK / Đánh giá OK</th><th scope="col">Chuẩn OK / Đánh giá NG</th><th scope="col">Chuẩn NG / Đánh giá OK</th><th scope="col">Chuẩn NG / Đánh giá NG</th></tr></thead>
+            <tbody>
+                <tr><th scope="row">Toàn nhóm</th><td>@result.Confusion.TrueAccept</td><td>@result.Confusion.FalseReject</td><td>@result.Confusion.FalseAccept</td><td>@result.Confusion.TrueReject</td></tr>
+                @foreach (var row in appraisers)
+                {
+                    <tr><th scope="row">@row.Appraiser</th><td>@row.Confusion.TrueAccept</td><td>@row.Confusion.FalseReject</td><td>@row.Confusion.FalseAccept</td><td>@row.Confusion.TrueReject</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+<section class="panel p-3 mb-3" aria-labelledby="arr-chart-heading">
+    <h2 class="h5" id="arr-chart-heading">So sánh theo người đánh giá</h2>
+    <p id="arr-chart-description">Tỷ lệ theo phần trăm. Giá trị N/A được bỏ trống trên biểu đồ. Xem bảng theo người đánh giá để đọc các giá trị và khoảng tin cậy.</p>
+    <div class="overflow-auto">
+        <div style="min-width:@(Math.Max(300, appraisers.Length * 56))px;height:340px">
+            <canvas id="arr-chart" role="img" aria-label="So sánh đồng thuận, FAR và FRR theo người đánh giá" aria-describedby="arr-chart-description"></canvas>
+        </div>
+    </div>
+    <script type="application/json" id="arr-chart-data">@Html.Raw(JsonSerializer.Serialize(chart))</script>
+</section>
+<p>N/A: chỉ số không xác định hoặc chưa đủ mẫu để ước lượng khoảng tin cậy.</p>
+@section Scripts {
+    <script src="~/lib/chartjs/chart.umd.min.js"></script>
+    <script>
+        (() => {
+            if (typeof Chart !== 'function') return;
+            const percent = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+            new Chart(document.getElementById('arr-chart'), {
+                type: 'bar',
+                data: JSON.parse(document.getElementById('arr-chart-data').textContent),
+                options: {
+                    locale: 'vi-VN',
+                    maintainAspectRatio: false,
+                    scales: { y: { min: 0, max: 100, ticks: { callback: value => percent.format(value) + '%' } } },
+                    plugins: { tooltip: { callbacks: { label: item => item.dataset.label + ': ' + percent.format(item.parsed.y) + '%' } } }
+                }
+            });
+        })();
+    </script>
+}

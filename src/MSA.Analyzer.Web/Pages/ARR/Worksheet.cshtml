@@ -1,0 +1,140 @@
+@page "/ARR/{studyId:guid}/Worksheet"
+@using MSA.Analyzer.Infrastructure.Services
+@model MSA.Analyzer.Web.Pages.ARR.WorksheetModel
+@{
+    ViewData["Title"] = "Bảng dữ liệu AR&R";
+}
+@if (Model.RecoveryStudyId is Guid recoveryStudyId)
+{
+    <div class="page-heading"><h1>Khôi phục bản nháp AR&amp;R</h1></div>
+    <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+    <p>Bản nháp chưa được lưu. Hãy chép lại các giá trị cần giữ, rồi mở bảng hiện tại để xem dữ liệu đã lưu trước khi nhập lại vào những ô còn phù hợp.</p>
+    <label for="arr-recovery-values" class="form-label">Khóa và giá trị bản nháp</label>
+    <textarea id="arr-recovery-values" class="form-control font-monospace mb-3" rows="12" readonly>@string.Join("\n", Model.Draft!.SelectMany(field => field.Value.Select(value => $"{field.Key}\t{(value == "" ? "Chưa nhập" : value)}")))</textarea>
+    <a class="btn btn-primary app-button" asp-page="./Worksheet" asp-route-studyId="@recoveryStudyId"
+       asp-route-pageNumber="@Model.RecoveryPageNumber">Mở bảng dữ liệu hiện tại</a>
+    return;
+}
+@{
+    var sheet = Model.Worksheet;
+    var study = sheet.Study;
+}
+<div class="page-heading">
+    <div><span class="eyebrow">Bảng dữ liệu AR&amp;R</span><h1>@study.Name</h1><p>@study.Code</p></div>
+    <a class="btn btn-light border" asp-page="/Studies/Details" asp-route-id="@study.Id">Về nghiên cứu</a>
+</div>
+<p>@study.Configuration.NumberOfParts mẫu · @study.Configuration.NumberOfAppraisers người đánh giá · @study.Configuration.NumberOfTrials lần thử</p>
+<section class="panel p-3 mb-3" aria-label="Kiểm tra dữ liệu AR&R đã lưu">
+    <strong id="arr-data-status">@(Model.Summary.IsReady ? "Đủ dữ liệu" : "Chưa đủ dữ liệu")</strong>
+    <div id="arr-assessment-summary">Đánh giá đã lưu: @Model.Summary.Assessments / @Model.Summary.RequiredAssessments · Thiếu: @Model.Summary.MissingAssessments</div>
+    <div id="arr-reference-summary">Chuẩn đã lưu: @Model.Summary.References / @Model.Summary.RequiredReferences · Thiếu: @Model.Summary.MissingReferences</div>
+    @if (Model.Summary.InvalidAssessments > 0 || Model.Summary.InvalidReferences > 0)
+    {
+        <p class="text-danger">Bản ghi không hợp lệ: @Model.Summary.InvalidAssessments đánh giá, @Model.Summary.InvalidReferences chuẩn.</p>
+    }
+    <div class="d-flex flex-wrap gap-3 mt-2">
+        @if (!study.IsArchived)
+        {
+            <a asp-page="./Import" asp-route-studyId="@study.Id">Nhập CSV/XLSX</a>
+        }
+        <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@study.Id" asp-route-format="csv">Xuất CSV</a>
+        <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@study.Id" asp-route-format="xlsx">Xuất XLSX</a>
+    </div>
+</section>
+@if (TempData["ArrSaved"] is string message)
+{
+    <p class="alert alert-success" role="status">@message</p>
+}
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+<p class="text-muted">Kết quả đối chiếu dùng đánh giá và chuẩn đã lưu. Các thay đổi trong bản nháp chỉ được đối chiếu sau khi lưu.</p>
+@if (TempData["ArrAnalysisError"] is string analysisError)
+{
+    <p class="alert alert-danger" role="alert">@analysisError</p>
+}
+<div class="d-flex align-items-center gap-3 mb-3">
+    @if (!study.IsArchived)
+    {
+        <form method="post" asp-page-handler="Analyze" asp-route-studyId="@study.Id" asp-route-pageNumber="@sheet.PageNumber" id="arr-analyze-form">
+            <input type="hidden" name="Token" value="@study.ConcurrencyToken" />
+            <input type="hidden" name="datasetVersion" value="@study.DatasetVersion" />
+            <button type="submit" class="btn btn-primary" disabled="@(!Model.Summary.IsReady || Model.Draft is not null)">Phân tích AR&amp;R</button>
+        </form>
+    }
+    @if (Model.LatestResultId is Guid latest)
+    {
+        <a asp-page="./Results" asp-route-studyId="@study.Id" asp-route-resultId="@latest" asp-route-pageNumber="@sheet.PageNumber">Mở kết quả đã lưu</a>
+    }
+</div>
+@if (study.IsArchived)
+{
+    <p class="alert alert-info">Nghiên cứu đã lưu trữ. Có thể xem các giá trị đã lưu.</p>
+}
+<form method="post" asp-route-studyId="@study.Id" asp-route-pageNumber="@sheet.PageNumber" id="arr-worksheet"
+      data-draft="@(Model.Draft is null ? "false" : "true")">
+    <input type="hidden" asp-for="Token" />
+    <fieldset disabled="@study.IsArchived">
+        @for (var part = sheet.FirstPart; part <= sheet.LastPart; part++)
+        {
+            var reference = ArrWorksheet.ReferenceKey(part);
+            <section class="panel p-3 mb-3">
+                <h2 class="h5">Mẫu @part</h2>
+                <label for="@reference">Chuẩn tham chiếu mẫu @part</label>
+                <partial name="_Decision" model="(reference, Model.DisplayValue(reference))" />
+                <div class="table-responsive mt-3">
+                    <table class="table align-middle">
+                        <thead><tr><th scope="col">Người đánh giá</th><th scope="col">Lần thử</th><th scope="col">Đánh giá</th><th scope="col">Đối chiếu đã lưu</th></tr></thead>
+                        <tbody>
+                            @foreach (var cell in sheet.Cells(part))
+                            {
+                                <tr>
+                                    <td>@cell.AppraiserId</td><td>@cell.Trial</td>
+                                    <td>
+                                        <label class="visually-hidden" for="@cell.FormKey">Mẫu @part, người đánh giá @cell.AppraiserId, lần thử @cell.Trial</label>
+                                        <partial name="_Decision" model="(cell.FormKey, Model.DisplayValue(cell.FormKey))" />
+                                    </td>
+                                    <td data-saved-comparison="@cell.FormKey">@Model.CompareSaved(cell)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+        @if (!study.IsArchived)
+        {
+            <button class="btn btn-primary app-button" type="submit">Lưu bản nháp</button>
+        }
+    </fieldset>
+</form>
+@if (sheet.PageCount > 1)
+{
+    <nav class="d-flex gap-3 align-items-center mt-3" aria-label="Trang bảng dữ liệu AR&R">
+        @if (sheet.PageNumber > 1)
+        {
+            <a asp-route-studyId="@study.Id" asp-route-pageNumber="@(sheet.PageNumber - 1)">Trang trước</a>
+        }
+        <span>Trang @sheet.PageNumber/@sheet.PageCount</span>
+        @if (sheet.PageNumber < sheet.PageCount)
+        {
+            <a asp-route-studyId="@study.Id" asp-route-pageNumber="@(sheet.PageNumber + 1)">Trang sau</a>
+        }
+    </nav>
+}
+@section Scripts {
+    <script>
+        const worksheet = document.getElementById('arr-worksheet');
+        let dirty = worksheet.dataset.draft === 'true';
+        const analyze = document.querySelector('#arr-analyze-form button');
+        worksheet.addEventListener('change', () => {
+            dirty = true;
+            if (analyze) analyze.disabled = true;
+        });
+        worksheet.addEventListener('submit', () => { dirty = false; });
+        window.addEventListener('beforeunload', event => {
+            if (dirty) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        });
+    </script>
+}

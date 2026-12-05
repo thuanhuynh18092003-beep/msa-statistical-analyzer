@@ -1,0 +1,62 @@
+@page "/Reports/{kind}/{studyId:guid}/{resultId:guid}"
+@using MSA.Analyzer.Web.Reporting
+@model MSA.Analyzer.Web.Pages.Reports.PreviewModel
+@{
+    Layout = null;
+    var report = Model.Report;
+    var resultsPage = Model.Kind == "grr" ? "/GRR/Results" : "/ARR/Results";
+}
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@report.Title</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <style>
+        body { background: #f4f7fb; color: #172d48; }
+        .report { max-width: 76rem; margin-inline: auto; background: white; }
+        @@page { size: A4 landscape; margin: 12mm; }
+        @@media print {
+            body { background: white; font-size: 9pt; }
+            .report { max-width: none; padding: 0 !important; }
+            .table-responsive { overflow: visible; }
+            thead { display: table-header-group; }
+            tr { break-inside: avoid; }
+            h2 { break-after: avoid; }
+        }
+    </style>
+</head>
+<body>
+<main class="report p-3 p-md-4">
+    <header class="mb-4">
+        <h1 class="h3">@report.Title</h1>
+        @if (report.IsHistorical) { <p class="alert alert-warning">Kết quả lịch sử. Dữ liệu hoặc cấu hình đã thay đổi.</p> }
+        <nav class="d-flex flex-wrap gap-2 d-print-none" aria-label="Thao tác báo cáo">
+            <a class="btn btn-outline-secondary" asp-page="@resultsPage" asp-route-studyId="@report.StudyId" asp-route-resultId="@report.ResultId" asp-route-pageNumber="@Model.PageNumber">Về kết quả</a>
+            <button type="button" id="print-report" class="btn btn-outline-primary">In báo cáo</button>
+            <a class="btn btn-primary" asp-route-kind="@Model.Kind" asp-route-studyId="@report.StudyId" asp-route-resultId="@report.ResultId" asp-route-format="pdf">Xuất PDF</a>
+            <a class="btn btn-primary" asp-route-kind="@Model.Kind" asp-route-studyId="@report.StudyId" asp-route-resultId="@report.ResultId" asp-route-format="xlsx">Xuất Excel</a>
+        </nav>
+    </header>
+    @foreach (var table in report.Tables)
+    {
+        <section class="mb-4">
+            <h2 class="h5">@table.Title</h2>
+            <div class="table-responsive">
+                <table class="table table-sm table-bordered">
+                    <thead class="table-light"><tr>@foreach (var title in table.Headers) { <th scope="col">@title</th> }</tr></thead>
+                    <tbody>
+                    @foreach (var row in table.Rows)
+                    {
+                        <tr>@foreach (var cell in row) { <td>@AnalysisReport.Format(cell)</td> }</tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+</main>
+<script>document.getElementById('print-report').addEventListener('click', () => window.print());</script>
+</body>
+</html>

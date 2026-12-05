@@ -1,0 +1,25 @@
+namespace MSA.Analyzer.Core.Studies;
+
+public sealed record StudyDetails(
+    Guid Id,
+    string Code,
+    string Name,
+    StudyType Type,
+    string? Description,
+    int NumberOfParts,
+    int NumberOfAppraisers,
+    int NumberOfTrials,
+    string? MeasurementUnit,
+    string AnalysisMethod,
+    decimal? LowerSpecificationLimit,
+    decimal? UpperSpecificationLimit,
+    StudyStatus Status,
+    int DatasetVersion,
+    bool AnalysisOutdated,
+    bool IsArchived,
+    DateTime CreatedAtUtc,
+    DateTime UpdatedAtUtc,
+    Guid ConcurrencyToken,
+    string? ModelCode,
+    string? ProcessCode,
+    string? ProcessName);

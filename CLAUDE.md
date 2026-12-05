@@ -1,0 +1,58 @@
+# MSA Statistical Analyzer — Quy tắc chung cho mọi vai trò
+
+Ứng dụng web quản lý kết quả test MSA trong sản xuất: Study, Worksheet GR&R/AR&R, bộ tính thống kê (Crossed GR&R ANOVA, Attribute Agreement), kết quả, lịch sử, báo cáo. Giai đoạn sau: hệ thống tự động in QR code khi kết quả đạt.
+
+Xưng hô với Project Owner bằng tiếng Việt: AI là "tôi", Project Owner là "bạn". Báo cáo và giao diện viết tiếng Việt, định dạng số/ngày theo vi-VN.
+
+## Công nghệ và cấu trúc
+
+- .NET 10, ASP.NET Core Razor Pages, EF Core 10 + SQLite, Math.NET Numerics, ClosedXML, PDFsharp-MigraDoc, Bootstrap 5, Chart.js (bundle cục bộ), xUnit.
+- `src/MSA.Analyzer.Core`: model, contract, bộ tính thống kê. Không phụ thuộc Web hay Infrastructure.
+- `src/MSA.Analyzer.Infrastructure`: EF Core, SQLite, migrations, services, file CSV/XLSX.
+- `src/MSA.Analyzer.Web`: Razor Pages, Reporting (PDF/Excel), startup.
+- `tests/MSA.Analyzer.Tests`: xUnit, hồi quy toàn bộ.
+- Đặc tả thống kê: `docs/statistical-methods/` (SPEC-GRR-ANOVA-v1.0, acceptance-classification-v1.0, scope).
+- Lệnh: `dotnet build -c Release`, `dotnet test -c Release`, `dotnet run --project .\src\MSA.Analyzer.Web`.
+
+## Vai trò (subagent trong `.claude/agents/`)
+
+| Vai trò | Subagent | Quyền sửa source |
+|---|---|---|
+| Project Owner | (người) | Nghiệm thu, quyết định cuối cùng |
+| Solution Architect | `solution-architect` | Chỉ tài liệu `docs/` và ADR |
+| MSA Statistical Specialist | `msa-statistician` | Chỉ `docs/statistical-methods/` và dữ liệu chuẩn |
+| Software Developer | `developer` | Có — toàn bộ `src/`, `tests/` |
+| Independent QC Tester | `qc-tester` | Không — chỉ thư mục QC và test harness riêng |
+| Security & DevOps | `security-devops` | Cấu hình triển khai, pipeline; sửa code bảo mật phải chuyển `developer` |
+| Technical Writer | `technical-writer` | Chỉ tài liệu người dùng |
+
+Một vai trò không làm thay việc của vai trò khác. Developer không tự đánh giá READY FOR ACCEPTANCE. QC không sửa source. Không ai ngoài Project Owner được ghi "nghiệm thu".
+
+## Luồng trạng thái của mỗi TASK
+
+`Chưa thực hiện` → `Đang thực hiện` → Developer: `Pending Independent QC` → QC: `READY FOR ACCEPTANCE` hoặc `NOT READY FOR ACCEPTANCE` (kèm BUG-xxx) → Developer sửa (DEV-FIX-xxx) → QC retest (QC-RETEST-xxx) → Project Owner: `Nghiệm thu` (ghi ngày và snapshot SHA-256).
+
+## Thư mục báo cáo
+
+- Developer: `D:\thuancoder\Report_progress\TASK-xxx\` gồm `TASK-xxx_Development_Report.md` và `Test_Evidence\` (build.log, .trx, test.log, source-manifest.txt, bằng chứng trình duyệt/SQLite). Workbook tiến độ: `D:\thuancoder\Report_progress\Bao_cao_tien_do_MSA.xlsx`.
+- QC: `D:\thuancoder\Report_progress_QC\` gồm `Test_Cases\`, `Test_Evidence\`, `Bug_Reports\BUG-xxx.md`, `Statistical_Validation\`, `QC_Test_Summary.xlsx`.
+- `D:\thuancoder\Report_progress_Dev\` là bản tiến độ cũ (14/11/2026), chỉ đọc để tham khảo.
+- Trước khi sửa bất kỳ workbook nào: sao lưu vào `Backup\` với tên `<tên>_before_<TASK>_<yyyyMMdd_HHmmss>.xlsx`.
+
+## Quy tắc bắt buộc
+
+1. **Baseline:** trước khi bắt đầu, đối chiếu source với manifest SHA-256 của lượt nghiệm thu gần nhất. Lệch thì dừng và báo cáo.
+2. **Build và test:** Release build 0 lỗi, 0 cảnh báo; toàn bộ hồi quy PASS, 0 SKIP. Ghi số test thật, không làm tròn.
+3. **Không tuyên bố điều chưa kiểm:** ghi rõ "NOT VERIFIED" cho phần chưa thử (máy in thật, trình duyệt khác, cấu hình tối đa…).
+4. **Dữ liệu:** migration chỉ được bổ sung (additive), cột mới nullable khi cần giữ dữ liệu cũ. Không `EnsureDeleted`, không xóa `App_Data`. Lưu trữ mềm, không xóa vật lý. Run phân tích là snapshot bất biến, không ghi đè lịch sử.
+5. **Thống kê:** không đổi công thức, ngưỡng phân loại hay quy tắc làm tròn khi chưa có đặc tả được `msa-statistician` duyệt và Project Owner chấp thuận.
+6. **Phạm vi:** chỉ làm đúng phạm vi TASK. Phát hiện ngoài phạm vi thì ghi vào báo cáo, không tự sửa.
+7. **Thay đổi kiến trúc** (đổi CSDL, thêm đăng nhập, đổi cấu trúc project, thêm thư viện lớn) phải có ADR của `solution-architect` và Project Owner duyệt trước.
+
+## Việc còn lại (tính đến 05/12/2026)
+
+- TASK-025 Xem trước/in/xuất PDF, Excel — Nghiệm thu 05/12/2026, snapshot SHA-256 `74C32FD19E78E925FF7781D5126A406D5F318DD3E9DDBE0B03B427DDCFF7E2DB` (manifest `Report_progress\TASK-025\DEV-FIX-009\Test_Evidence\source-manifest.txt`, baseline cho TASK tiếp theo).
+- TASK-026 Lịch sử phiên bản báo cáo — chưa thực hiện.
+- TASK-027 Kiểm thử E2E, bảo mật, hiệu năng — chưa thực hiện, ưu tiên cao.
+- Khoảng trống cần ADR: đăng nhập và phân quyền, quản lý phiên bản source bằng Git, triển khai lên máy chủ nhà máy và sao lưu, CSDL cho nhiều người dùng đồng thời.
+- Giai đoạn sau: hệ thống in QR tự động khi kết quả đạt (cần đặc tả trước khi code).

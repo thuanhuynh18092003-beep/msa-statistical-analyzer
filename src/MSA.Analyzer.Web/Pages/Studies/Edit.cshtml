@@ -1,0 +1,12 @@
+@page "/Studies/{id:guid}/Edit"
+@model MSA.Analyzer.Web.Pages.Studies.EditModel
+@{
+    ViewData["Title"] = "Chỉnh sửa nghiên cứu";
+}
+<div class="page-heading"><div><span class="eyebrow">Quản lý nghiên cứu</span><h1>Chỉnh sửa nghiên cứu</h1><p>Cập nhật thông tin và cấu hình. Trạng thái quy trình được quyết định bởi dữ liệu đã xác thực.</p></div><span class="status-chip @Model.CurrentStatus.ToString().ToLowerInvariant()">@UiText.StatusLabel(Model.CurrentStatus)</span></div>
+<form method="post" class="study-form panel">
+    <input type="hidden" asp-for="Id" /><input type="hidden" asp-for="ConcurrencyToken" />
+    <partial name="_StudyForm" for="Input" />
+    <div class="form-actions"><a class="btn btn-light border" asp-page="/Studies/Details" asp-route-id="@Model.Id">Hủy</a><button class="btn btn-primary app-button" type="submit">Lưu thay đổi</button></div>
+</form>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

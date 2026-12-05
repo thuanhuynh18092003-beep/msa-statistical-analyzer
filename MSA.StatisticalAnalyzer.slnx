@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MSA.Analyzer.Core/MSA.Analyzer.Core.csproj" />
+    <Project Path="src/MSA.Analyzer.Infrastructure/MSA.Analyzer.Infrastructure.csproj" />
+    <Project Path="src/MSA.Analyzer.Web/MSA.Analyzer.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MSA.Analyzer.Tests/MSA.Analyzer.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,58 @@
+@page "/GRR/{studyId:guid}/History"
+@using System.Globalization
+@model MSA.Analyzer.Web.Pages.GRR.HistoryModel
+@{
+    ViewData["Title"] = "Lịch sử phân tích GR&R";
+    var culture = CultureInfo.GetCultureInfo("vi-VN");
+}
+<div class="page-heading">
+    <div><h1>Lịch sử phân tích GR&amp;R</h1><p>@Model.History.StudyName</p></div>
+    <a class="btn btn-light border" asp-page="./Worksheet" asp-route-studyId="@Model.StudyId">Về bảng dữ liệu</a>
+</div>
+
+@if (Model.History.Entries.Count == 0)
+{
+    <p class="alert alert-info">Nghiên cứu chưa có lần phân tích nào. Về bảng dữ liệu, lưu đủ số đo rồi chọn Phân tích.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table align-middle">
+            <thead>
+                <tr>
+                    <th scope="col">Thời điểm chạy (UTC)</th>
+                    <th scope="col">Phiên bản dữ liệu</th>
+                    <th scope="col">Phiên bản thuật toán</th>
+                    <th scope="col">Trạng thái</th>
+                    <th scope="col">Kết quả</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var run in Model.History.Entries)
+                {
+                    <tr>
+                        <td>@run.ExecutedAtUtc.ToString("dd/MM/yyyy HH:mm:ss", culture)</td>
+                        <td>@run.DatasetVersion.ToString(culture)</td>
+                        <td>@run.AlgorithmVersion</td>
+                        <td>@(run.IsHistorical ? "Lịch sử" : "Hiện hành")</td>
+                        <td><a asp-page="./Results" asp-route-studyId="@Model.StudyId" asp-route-resultId="@run.RunId">Xem kết quả</a></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (Model.PageNumber > 1 || Model.History.HasNextPage)
+    {
+        <nav aria-label="Phân trang lịch sử" class="d-flex align-items-center flex-wrap gap-3">
+            @if (Model.PageNumber > 1)
+            {
+                <a class="btn btn-light border" asp-page="./History" asp-route-studyId="@Model.StudyId" asp-route-pageNumber="@(Model.PageNumber - 1)">Trang trước</a>
+            }
+            <span>Trang @Model.PageNumber.ToString(culture)</span>
+            @if (Model.History.HasNextPage)
+            {
+                <a class="btn btn-light border" asp-page="./History" asp-route-studyId="@Model.StudyId" asp-route-pageNumber="@(Model.PageNumber + 1)">Trang sau</a>
+            }
+        </nav>
+    }
+}

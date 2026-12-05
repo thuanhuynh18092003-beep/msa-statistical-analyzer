@@ -1,0 +1,79 @@
+@page "/ARR/{studyId:guid}/Import"
+@model MSA.Analyzer.Web.Pages.ARR.ImportModel
+@{ ViewData["Title"] = "Nhập dữ liệu AR&R"; }
+<div class="page-heading">
+    <h1>Nhập dữ liệu AR&amp;R</h1>
+    <a class="btn btn-light border" asp-page="./Worksheet" asp-route-studyId="@Model.StudyId">Về bảng dữ liệu</a>
+</div>
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+<section class="panel p-3 mb-3">
+    <p>Tệp CSV UTF-8 hoặc XLSX (trang tính Data) cần đúng năm cột:
+        <code>RecordType, PartId, AppraiserId, Trial, Decision</code>.</p>
+    <p><code>Reference</code> chỉ có mã mẫu. <code>Assessment</code> cần mã mẫu, mã người đánh giá và lần thử.
+        Nhập <code>OK</code> hoặc <code>NG</code>. Để trống Decision để bỏ qua khóa. Mỗi khóa chỉ xuất hiện một lần.</p>
+    <p>Giới hạn nhập 5 MiB và 10.000 dòng dữ liệu. XLSX tối đa 32 MiB sau giải nén và 256 mục đóng gói.
+        Tệp vượt giới hạn phải chia nhỏ. Công thức, macro và liên kết ngoài không được hỗ trợ.</p>
+    <p class="d-flex gap-3">
+        <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@Model.StudyId" asp-route-format="csv" asp-route-template="true">Mẫu CSV</a>
+        <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@Model.StudyId" asp-route-format="xlsx" asp-route-template="true">Mẫu XLSX</a>
+    </p>
+    <form method="post" enctype="multipart/form-data" asp-page-handler="Preview" asp-route-studyId="@Model.StudyId" id="arr-preview-form">
+        <input type="hidden" asp-for="Token" />
+        <label asp-for="Upload" class="form-label">Tệp dữ liệu</label>
+        <input asp-for="Upload" type="file" accept=".csv,.xlsx" class="form-control" required />
+        <label asp-for="Overwrite" class="form-label mt-3">Khi gặp giá trị khác với dữ liệu đã lưu</label>
+        <select asp-for="Overwrite" class="form-select">
+            <option value="false">Giữ giá trị đã lưu</option>
+            <option value="true">Ghi đè các khóa trong tệp</option>
+        </select>
+        <button class="btn btn-primary mt-3" type="submit">Xem trước</button>
+    </form>
+</section>
+@if (Model.Preview is { } preview)
+{
+    string Decision(bool? value) => value is bool decision ? (decision ? "OK" : "NG") : "Chưa nhập";
+    <section class="panel p-3" id="arr-import-preview">
+        <h2>Tóm tắt xem trước</h2>
+        <dl>
+            <dt>Thêm mới</dt><dd id="arr-add-count">@preview.Added</dd>
+            <dt>Giữ nguyên vì cùng giá trị</dt><dd id="arr-same-count">@preview.Unchanged</dd>
+            <dt>Xung đột</dt><dd id="arr-conflict-count">@preview.Conflicts</dd>
+            <dt>Bỏ qua (Decision trống)</dt><dd id="arr-skip-count">@preview.Skipped</dd>
+            <dt>Lỗi</dt><dd id="arr-error-count">@preview.Issues.Select(issue => issue.Line).Distinct().Count()</dd>
+        </dl>
+        <p id="arr-selected-mode">@(Model.Overwrite ? "Ghi đè giá trị xung đột theo tệp." : "Giữ nguyên giá trị đã lưu khi xung đột.")</p>
+        @if (preview.Issues.Count > 0)
+        {
+            <p class="text-danger">Hãy sửa các lỗi trước khi xác nhận.</p>
+            <ul>@foreach (var issue in preview.Issues) { <li>Dòng @issue.Line: @issue.Message</li> }</ul>
+        }
+        else if (Model.PreviewId is Guid previewId)
+        {
+            <p>Số khóa dự kiến thay đổi: <strong id="arr-change-count">@(preview.Added + (Model.Overwrite ? preview.Conflicts : 0))</strong>.</p>
+            @if (preview.Changes.Count > 0)
+            {
+                <details class="mb-3">
+                    <summary>Chi tiết thêm mới và xung đột (@Math.Min(100, preview.Changes.Count) / @preview.Changes.Count dòng đầu)</summary>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <thead><tr><th>Dòng</th><th>Khóa</th><th>Đã lưu</th><th>Trong tệp</th><th>Sau xác nhận</th></tr></thead>
+                            <tbody>
+                            @foreach (var change in preview.Changes.Take(100))
+                            {
+                                var key = change.Row.Key;
+                                var label = key.IsReference ? $"Reference / {key.PartId}" : $"Assessment / {key.PartId} / {key.AppraiserId} / {key.Trial}";
+                                var after = Model.Overwrite ? change.Row.Decision : change.SavedDecision ?? change.Row.Decision;
+                                <tr><td>@change.Row.Line</td><td>@label</td><td>@Decision(change.SavedDecision)</td><td>@Decision(change.Row.Decision)</td><td>@Decision(after)</td></tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+            }
+            <form method="post" asp-page-handler="Confirm" asp-route-studyId="@Model.StudyId" id="arr-confirm-form">
+                <input type="hidden" name="previewId" value="@previewId" />
+                <button class="btn btn-primary" type="submit">Xác nhận nhập</button>
+            </form>
+        }
+    </section>
+}

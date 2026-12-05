@@ -1,0 +1,10 @@
+@model (string Key, string Value)
+<select class="form-select" id="@Model.Key" name="@Model.Key">
+    @if (Model.Value is not ("" or "OK" or "NG"))
+    {
+        <option value="@Model.Value" selected>Giá trị không hợp lệ</option>
+    }
+    <option value="" selected="@(Model.Value == "")">Chưa nhập</option>
+    <option value="OK" selected="@(Model.Value == "OK")">OK</option>
+    <option value="NG" selected="@(Model.Value == "NG")">NG</option>
+</select>

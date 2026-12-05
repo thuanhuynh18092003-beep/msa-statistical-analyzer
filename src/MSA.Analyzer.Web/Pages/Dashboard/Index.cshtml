@@ -1,0 +1,84 @@
+@page "/Dashboard"
+@using System.Text.Json
+@using MSA.Analyzer.Core.Studies
+@model MSA.Analyzer.Web.Pages.Dashboard.IndexModel
+@{
+    ViewData["Title"] = "Tổng quan";
+    var chartOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    var typeData = JsonSerializer.Serialize(Model.Snapshot.StudyTypeDistribution, chartOptions);
+    var statusData = JsonSerializer.Serialize(Model.Snapshot.StatusDistribution, chartOptions);
+    var activityData = JsonSerializer.Serialize(Model.Snapshot.MonthlyActivity, chartOptions);
+}
+
+<div class="page-heading">
+    <div><span class="eyebrow">Tổng quan trực tiếp</span><h1>Bảng điều khiển phân tích</h1><p>Các chỉ số vận hành được tính trực tiếp từ cơ sở dữ liệu nghiên cứu.</p></div>
+    <a class="btn btn-primary app-button" asp-page="/Studies/Create">+ Tạo nghiên cứu</a>
+</div>
+
+<form method="get" class="filter-bar mb-4">
+    <div class="filter-search"><label class="visually-hidden" asp-for="Search">Tìm kiếm</label><input asp-for="Search" class="form-control" placeholder="Tìm theo mã hoặc tên nghiên cứu" /></div>
+    <select asp-for="Type" class="form-select"><option value="">Tất cả loại nghiên cứu</option><option value="Grr">GR&amp;R</option><option value="Arr">AR&amp;R</option></select>
+    <select asp-for="Status" class="form-select"><option value="">Tất cả trạng thái</option><option value="Draft">Bản nháp</option><option value="DataReady">Sẵn sàng dữ liệu</option><option value="Analyzed">Đã phân tích</option><option value="Reported">Đã lập báo cáo</option></select>
+    <button class="btn btn-dark" type="submit">Áp dụng</button>
+    <a class="btn btn-light border" asp-page="/Dashboard/Index">Đặt lại</a>
+</form>
+
+<div class="kpi-grid mb-4">
+    <div class="kpi-card"><span>Tổng nghiên cứu</span><strong>@Model.Snapshot.TotalStudies</strong><small>Nghiên cứu đang hoạt động</small></div>
+    <div class="kpi-card blue"><span>Nghiên cứu GR&amp;R</span><strong>@Model.Snapshot.GrrStudies</strong><small>Đo lường biến số</small></div>
+    <div class="kpi-card violet"><span>Nghiên cứu AR&amp;R</span><strong>@Model.Snapshot.ArrStudies</strong><small>Kiểm tra thuộc tính</small></div>
+    <div class="kpi-card amber"><span>Nghiên cứu nháp</span><strong>@Model.Snapshot.DraftStudies</strong><small>Đang chờ dữ liệu</small></div>
+    <div class="kpi-card green"><span>Đã phân tích</span><strong>@Model.Snapshot.AnalyzedStudies</strong><small>Kết quả hiện hành</small></div>
+    <div class="kpi-card slate"><span>Báo cáo đã tạo</span><strong>@Model.Snapshot.GeneratedReports</strong><small>Các phiên bản đã lưu</small></div>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-xl-4 col-md-6"><section class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">Danh mục</span><h2>Phân bố loại nghiên cứu</h2></div></div><div class="chart-wrap"><canvas id="typeChart"></canvas></div></section></div>
+    <div class="col-xl-4 col-md-6"><section class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">Quy trình</span><h2>Phân bố trạng thái</h2></div></div><div class="chart-wrap"><canvas id="statusChart"></canvas></div></section></div>
+    <div class="col-xl-4 col-md-12"><section class="panel chart-panel"><div class="panel-heading"><div><span class="eyebrow">12 tháng</span><h2>Hoạt động theo tháng</h2></div></div><div class="chart-wrap"><canvas id="activityChart"></canvas></div></section></div>
+</div>
+
+<section class="panel">
+    <div class="panel-heading">
+        <div><span class="eyebrow">Hoạt động mới nhất</span><h2>Nghiên cứu gần đây</h2></div>
+        <a class="table-link" asp-page="/Studies/Index">Quản lý tất cả &rarr;</a>
+    </div>
+    @if (Model.Snapshot.RecentStudies.Count == 0)
+    {
+        <div class="empty-state"><div class="empty-icon">+</div><h3>Không có nghiên cứu phù hợp</h3><p>Hãy tạo nghiên cứu hoặc xóa bộ lọc để bắt đầu quy trình MSA.</p><a class="btn btn-primary app-button mt-3" asp-page="/Studies/Create">Tạo nghiên cứu</a></div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table app-table align-middle mb-0">
+                <thead><tr><th>Mã nghiên cứu</th><th>Tên nghiên cứu</th><th>Loại</th><th>Ngày tạo</th><th>Trạng thái</th><th class="text-end">Thao tác</th></tr></thead>
+                <tbody>
+                @foreach (var study in Model.Snapshot.RecentStudies)
+                {
+                    <tr>
+                        <td><a class="study-code" asp-page="/Studies/Details" asp-route-id="@study.Id">@study.Code</a></td>
+                        <td>@study.Name</td>
+                        <td><span class="type-chip @study.Type.ToString().ToLowerInvariant()">@UiText.TypeLabel(study.Type)</span></td>
+                        <td>@study.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy")</td>
+                        <td><span class="status-chip @study.Status.ToString().ToLowerInvariant()">@UiText.StatusLabel(study.Status)</span></td>
+                        <td class="text-end"><a class="btn btn-sm btn-light border" asp-page="/Studies/Details" asp-route-id="@study.Id">Mở</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@section Scripts {
+    <script src="~/lib/chartjs/chart.umd.min.js"></script>
+    <script>
+        const typeData = @Html.Raw(typeData);
+        const statusData = @Html.Raw(statusData);
+        const activityData = @Html.Raw(activityData);
+        const baseOptions = { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } } } };
+        new Chart(document.getElementById('typeChart'), { type: 'doughnut', data: { labels: typeData.map(x => x.label), datasets: [{ data: typeData.map(x => x.value), backgroundColor: ['#2685cc', '#735db3'], borderWidth: 0 }] }, options: baseOptions });
+        new Chart(document.getElementById('statusChart'), { type: 'doughnut', data: { labels: statusData.map(x => x.label), datasets: [{ data: statusData.map(x => x.value), backgroundColor: ['#e2a93b', '#37b8d4', '#38a375', '#64748b'], borderWidth: 0 }] }, options: baseOptions });
+        new Chart(document.getElementById('activityChart'), { type: 'bar', data: { labels: activityData.map(x => x.label), datasets: [{ label: 'Nghiên cứu', data: activityData.map(x => x.value), backgroundColor: '#2685cc', borderRadius: 5 }] }, options: { ...baseOptions, scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { grid: { display: false }, ticks: { maxRotation: 45, minRotation: 45 } } }, plugins: { legend: { display: false } } } });
+    </script>
+}

@@ -1,0 +1,11 @@
+@page "/Studies/Create"
+@model MSA.Analyzer.Web.Pages.Studies.CreateModel
+@{
+    ViewData["Title"] = "Tạo nghiên cứu";
+}
+<div class="page-heading"><div><span class="eyebrow">Quản lý nghiên cứu</span><h1>Tạo nghiên cứu</h1><p>Cấu hình một nghiên cứu phân tích hệ thống đo lường mới.</p></div><a class="btn btn-light border" asp-page="/Studies/Index">Hủy</a></div>
+<form method="post" class="study-form panel">
+    <partial name="_StudyForm" for="Input" />
+    <div class="form-actions"><a class="btn btn-light border" asp-page="/Studies/Index">Hủy</a><button class="btn btn-primary app-button" type="submit">Tạo nghiên cứu</button></div>
+</form>
+@section Scripts { <partial name="_ValidationScriptsPartial" /> }

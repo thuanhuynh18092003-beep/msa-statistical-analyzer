@@ -1,0 +1,69 @@
+@page "/Studies"
+@using MSA.Analyzer.Core.Studies
+@model MSA.Analyzer.Web.Pages.Studies.IndexModel
+@{
+    ViewData["Title"] = "Quản lý nghiên cứu";
+}
+
+<div class="page-heading">
+    <div><span class="eyebrow">Vòng đời nghiên cứu</span><h1>Quản lý nghiên cứu</h1><p>Tạo, cấu hình và quản lý các nghiên cứu GR&amp;R và AR&amp;R.</p></div>
+    <a class="btn btn-primary app-button" asp-page="/Studies/Create">+ Tạo nghiên cứu</a>
+</div>
+
+@if (TempData["Success"] is string success) { <div class="alert alert-success">@success</div> }
+@if (TempData["Error"] is string error) { <div class="alert alert-danger">@error</div> }
+
+<form method="get" class="filter-bar mb-4">
+    <div class="filter-search"><input asp-for="Search" class="form-control" placeholder="Tìm theo mã hoặc tên" /></div>
+    <select asp-for="Type" class="form-select"><option value="">Tất cả loại</option><option value="Grr">GR&amp;R</option><option value="Arr">AR&amp;R</option></select>
+    <select asp-for="Status" class="form-select"><option value="">Tất cả trạng thái</option><option value="Draft">Bản nháp</option><option value="DataReady">Sẵn sàng dữ liệu</option><option value="Analyzed">Đã phân tích</option><option value="Reported">Đã lập báo cáo</option></select>
+    <label class="archive-filter"><input asp-for="IncludeArchived" /> Bao gồm đã lưu trữ</label>
+    <button class="btn btn-dark" type="submit">Tìm kiếm</button>
+    <a class="btn btn-light border" asp-page="/Studies/Index">Đặt lại</a>
+</form>
+
+<section class="panel">
+    <div class="panel-heading"><div><span class="eyebrow">Cơ sở dữ liệu</span><h2>@Model.Studies.TotalCount nghiên cứu</h2></div><span class="count-badge">Trang @Model.Studies.Page / @Model.Studies.TotalPages</span></div>
+    @if (Model.Studies.Items.Count == 0)
+    {
+        <div class="empty-state"><div class="empty-icon">+</div><h3>Không tìm thấy nghiên cứu</h3><p>Hãy điều chỉnh bộ lọc hoặc tạo nghiên cứu đầu tiên.</p></div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table app-table align-middle mb-0">
+                <thead><tr><th>Nghiên cứu</th><th>Loại</th><th>Trạng thái</th><th>Cập nhật gần nhất</th><th class="text-end">Thao tác</th></tr></thead>
+                <tbody>
+                @foreach (var study in Model.Studies.Items)
+                {
+                    <tr class="@(study.IsArchived ? "archived-row" : null)">
+                        <td><a class="study-code" asp-page="/Studies/Details" asp-route-id="@study.Id">@study.Code</a><small class="study-name">@study.Name</small></td>
+                        <td><span class="type-chip @study.Type.ToString().ToLowerInvariant()">@UiText.TypeLabel(study.Type)</span></td>
+                        <td><span class="status-chip @study.Status.ToString().ToLowerInvariant()">@UiText.StatusLabel(study.Status)</span>@if(study.IsArchived){<span class="archived-chip">Đã lưu trữ</span>}</td>
+                        <td>@study.UpdatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                        <td class="text-end actions-cell">
+                            <a class="btn btn-sm btn-light border" asp-page="/Studies/Details" asp-route-id="@study.Id">Xem</a>
+                            @if (!study.IsArchived)
+                            {
+                                <a class="btn btn-sm btn-light border" asp-page="/Studies/Edit" asp-route-id="@study.Id">Sửa</a>
+                                <form method="post" asp-page-handler="Duplicate" class="d-inline"><input type="hidden" name="id" value="@study.Id" /><button class="btn btn-sm btn-light border">Nhân bản</button></form>
+                                <form method="post" asp-page-handler="Archive" class="d-inline" onsubmit="return confirm('Bạn có chắc muốn lưu trữ nghiên cứu này?');"><input type="hidden" name="id" value="@study.Id" /><input type="hidden" name="concurrencyToken" value="@study.ConcurrencyToken" /><button class="btn btn-sm btn-outline-danger">Lưu trữ</button></form>
+                            }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>
+
+@if (Model.Studies.TotalPages > 1)
+{
+    <nav class="mt-4" aria-label="Phân trang nghiên cứu"><ul class="pagination justify-content-end">
+        @for (var pageIndex = 1; pageIndex <= Model.Studies.TotalPages; pageIndex++)
+        {
+            <li class="page-item @(pageIndex == Model.Studies.Page ? "active" : null)"><a class="page-link" asp-route-pageNumber="@pageIndex" asp-route-search="@Model.Search" asp-route-type="@Model.Type" asp-route-status="@Model.Status" asp-route-includeArchived="@Model.IncludeArchived">@pageIndex</a></li>
+        }
+    </ul></nav>
+}
