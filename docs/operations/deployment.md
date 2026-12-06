@@ -126,6 +126,15 @@ Reports__FontPath                 = C:\Windows\Fonts\arial.ttf
 - Nhật ký (SP-09): mức `Microsoft.EntityFrameworkCore.Database.Command` là `Warning` trong gói, nên không còn ghi mọi câu SQL
   (đo trước khi sửa: 203 MB nhật ký console trong khoảng 20 phút, 535.696 câu lệnh). Môi trường Development vẫn ghi SQL để chẩn đoán.
   Ứng dụng chưa có sink ghi tệp; trên IIS có thể bật `stdoutLogEnabled` tạm thời để chẩn đoán (nhớ tắt và dọn tệp). Nhật ký tập trung → [Cần ADR].
+- Giới hạn yêu cầu và log từ chối (DEV-FIX-027B, BUG-014/BUG-016):
+  - Trang Worksheet GR&R và Nhập AR&R: mỗi lần gửi tối đa 8 MiB (tệp GR&R ≤ 2 MB, AR&R ≤ 5 MiB, báo lỗi trên trang).
+    Yêu cầu khai báo 8 MiB – 30.000.000 B được ứng dụng đọc bỏ (tối đa 30 giây) rồi trả trang 413 tiếng Việt; lớn hơn 30.000.000 B
+    trả 413 ngay và máy khách có thể thấy lỗi kết nối (trần cứng). Worksheet GR&R tối đa 10.032 trường form (400 khi vượt).
+  - Mỗi lần từ chối vì vượt giới hạn ghi một dòng `warn` của `MSA.Analyzer.Web.Hosting.RequestLimitLogger[2701]` dạng
+    `Tu choi yeu cau vuot gioi han may chu: LimitKind=... Limit=... Method=... Path=... Handler=... ContentLength=... StudyId=... StatusCode=...`,
+    không chứa nội dung form. Tối đa 30 dòng mỗi 60 giây; số dòng bị bỏ qua được báo ở `SuppressedSinceLast` của dòng kế tiếp.
+  - IIS: giới hạn `requestFiltering/requestLimits@maxAllowedContentLength` mặc định là 30.000.000 B, bằng trần cứng ở trên; nếu
+    hạ thấp hơn 8 MiB, IIS sẽ từ chối trước ứng dụng (trang lỗi IIS, không có trang tiếng Việt). Chưa kiểm trên IIS thật.
 - Nếu vẫn muốn dùng tệp `appsettings.Production.json` riêng trên máy chủ, phải giữ lại các khóa `Logging` và `AllowedHosts` ở trên,
   và nhớ tệp này bị thay khi chép gói publish mới.
 - Data Protection (cookie antiforgery, TempData): khóa hiện lưu trong hồ sơ người dùng. Với IIS App Pool không nạp hồ sơ,

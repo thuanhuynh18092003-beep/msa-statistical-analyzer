@@ -37,8 +37,9 @@ public sealed class ArrImportStore : IDisposable
     public void Dispose() => cache.Dispose();
 }
 
-// SP-13: giới hạn yêu cầu có dư so với giới hạn tệp 5 MiB để báo lỗi tiếng Việt ngay trên trang (xem UploadLimits).
-[RequestSizeLimit(MSA.Analyzer.Web.Hosting.UploadLimits.MaxRequestBytes)]
+// SP-13/BUG-016: giới hạn yêu cầu 8 MiB (UploadRequestGuard, thay [RequestSizeLimit]) có dư so với giới hạn tệp 5 MiB để báo lỗi
+// tiếng Việt ngay trên trang; yêu cầu vượt 8 MiB được đọc bỏ rồi nhận trang 413 tiếng Việt (xem UploadLimits).
+[MSA.Analyzer.Web.Hosting.UploadRequestGuard]
 [RequestFormLimits(MultipartBodyLengthLimit = MSA.Analyzer.Web.Hosting.UploadLimits.MaxRequestBytes)]
 public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService files, ArrImportStore store,
     ILogger<ImportModel> logger) : PageModel
@@ -62,6 +63,9 @@ public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService fi
 
     public async Task<IActionResult> OnPostPreviewAsync(Guid studyId, CancellationToken ct)
     {
+        // BUG-015: Study không tồn tại hoặc không phải AR&R trả 404 (trước đây 200 kèm thông báo lỗi).
+        // Study đã lưu trữ vẫn hiện thông báo trên trang như cũ.
+        if (!await worksheet.ExistsAsync(studyId, ct)) return NotFound();
         var postedToken = Token;
         try
         {
@@ -79,6 +83,8 @@ public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService fi
 
     public async Task<IActionResult> OnPostConfirmAsync(Guid studyId, Guid previewId, CancellationToken ct)
     {
+        // BUG-015: kiểm trước khi lấy bản xem trước (trước đây cũng 404 nhưng chỉ sau khi xử lý lỗi).
+        if (!await worksheet.ExistsAsync(studyId, ct)) return NotFound();
         StudyId = studyId;
         try
         {

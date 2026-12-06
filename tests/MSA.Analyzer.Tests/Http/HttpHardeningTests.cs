@@ -241,13 +241,15 @@ public sealed partial class HttpHardeningTests(WebAppFixture fixture)
     {
         var id = kind == "GRR" ? await CreateGrrStudyAsync(2, 2, 2) : await CreateArrStudyAsync();
         var path = kind == "GRR" ? $"/GRR/{id}/Worksheet?handler=Preview" : $"/ARR/{id}/Import?handler=Preview";
-        // Gửi header khai báo thân lớn hơn giới hạn rồi chỉ gửi phần đầu, đọc phản hồi trước khi máy chủ đóng kết nối.
+        // DEV-FIX-027B: thân khai báo lớn hơn trần đọc bỏ (UploadLimits.MaxDrainBytes) nên máy chủ trả 413 ngay, không chờ thân
+        // (thân trong khoảng 8 MiB..trần được đọc bỏ hết rồi mới trả 413: xem DevFix027bHttpTests.Upload_NineMebibytes_*).
+        // Gửi header rồi chỉ gửi phần đầu, đọc phản hồi trước khi máy chủ đóng kết nối.
         using var tcp = new System.Net.Sockets.TcpClient();
         await tcp.ConnectAsync(App.BaseAddress.Host, App.BaseAddress.Port);
         await using var stream = tcp.GetStream();
         var head = $"POST {path} HTTP/1.1\r\nHost: {App.BaseAddress.Authority}\r\n" +
             "Content-Type: multipart/form-data; boundary=msa\r\n" +
-            $"Content-Length: {UploadLimits.MaxRequestBytes + 1_000_000}\r\nConnection: close\r\n\r\n" +
+            $"Content-Length: {UploadLimits.MaxDrainBytes + 1}\r\nConnection: close\r\n\r\n" +
             "--msa\r\nContent-Disposition: form-data; name=\"Upload\"; filename=\"lon.csv\"\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
         await stream.WriteAsync(new byte[16 * 1024]);

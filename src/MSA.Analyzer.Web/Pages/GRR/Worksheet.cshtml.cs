@@ -1,23 +1,23 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.Extensions.Caching.Memory;
 using MSA.Analyzer.Core.GRR;
 using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Services;
+using MSA.Analyzer.Web.Hosting;
 
 namespace MSA.Analyzer.Web.Pages.GRR;
 
 // SP-01: mỗi ô đo là một trường form; giới hạn mặc định 1.024 trường không đủ cho Worksheet tới 10.000 ô.
-// SP-13: giới hạn kích thước yêu cầu có chủ đích (UploadLimits), tệp nhập vẫn tối đa 2 MB và được báo lỗi trên trang.
-[RequestSizeLimit(WorksheetModel.MaxRequestBytes)]
+// SP-13/BUG-016: giới hạn kích thước yêu cầu 8 MiB do UploadRequestGuard đặt (thay [RequestSizeLimit]); tệp nhập vẫn tối đa 2 MB
+// và được báo lỗi trên trang; yêu cầu vượt 8 MiB được đọc bỏ rồi nhận trang 413 tiếng Việt (không còn lỗi kết nối).
+[UploadRequestGuard]
 [RequestFormLimits(ValueCountLimit = WorksheetModel.MaxFormFields, MultipartBodyLengthLimit = WorksheetModel.MaxRequestBytes)]
-public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService files, IMemoryCache cache, ILogger<WorksheetModel> logger) : PageModel
+public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService files, GrrImportStore imports, ILogger<WorksheetModel> logger) : PageModel
 {
     /// <summary>Số trường form tối đa: 10.000 ô đo cộng các trường phụ (Token, WorksheetMarker, antiforgery).</summary>
     public const int MaxFormFields = GrrFileService.MaxRows + 32;
-    public const int MaxRequestBytes = MSA.Analyzer.Web.Hosting.UploadLimits.MaxRequestBytes;
-    private sealed record PendingImport(Guid StudyId, Guid Token, string FileName, byte[] Bytes);
+    public const int MaxRequestBytes = UploadLimits.MaxRequestBytes;
     public string Code { get; private set; } = "";
     public string Name { get; private set; } = "";
     public string Unit { get; private set; } = "";
@@ -55,9 +55,9 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     public async Task<IActionResult> OnPostSaveAsync(Guid studyId, CancellationToken ct)
     {
         HasUnsavedDraft = true;
+        if (!await TryLoadAsync(studyId, ct)) return NotFound();
         try
         {
-            await LoadAsync(studyId, ct);
             if (WorksheetMarker != "complete" || Measurements.Count != Rows.Count ||
                 Enumerable.Range(0, Rows.Count).Any(i => !Request.Form.TryGetValue($"Measurements[{i}]", out var values) || values.Count != 1) ||
                 Request.Form.Keys.Count(key => key.StartsWith("Measurements[", StringComparison.Ordinal)) != Rows.Count)
@@ -103,16 +103,16 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
 
     public async Task<IActionResult> OnPostValidateAsync(Guid studyId, CancellationToken ct)
     {
-        await LoadAsync(studyId, ct);
+        if (!await TryLoadAsync(studyId, ct)) return NotFound();
         if (Measurements.Count != Rows.Count) RestoreWorksheetMeasurements();
         return Page();
     }
 
     public async Task<IActionResult> OnPostAnalyzeAsync(Guid studyId, CancellationToken ct)
     {
+        if (!await TryLoadAsync(studyId, ct)) return NotFound();
         try
         {
-            await LoadAsync(studyId, ct);
             RestoreWorksheetMeasurements();
             if (!ModelState.IsValid) return Page();
             var resultId = await service.AnalyzeAsync(studyId, Token, DatasetVersion, ct);
@@ -129,30 +129,36 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
 
     public async Task<IActionResult> OnPostPreviewAsync(Guid studyId, CancellationToken ct)
     {
-        await LoadAsync(studyId, ct);
+        if (!await TryLoadAsync(studyId, ct)) return NotFound();
         RestoreWorksheetMeasurements();
         if (ImportFile is null || ImportFile.Length == 0 || ImportFile.Length > GrrFileService.MaxBytes)
         { ModelState.AddModelError("", "Chọn tệp CSV/XLSX không rỗng và tối đa 2 MB."); return Page(); }
-        await using var stream = new MemoryStream(); await ImportFile.CopyToAsync(stream, ct);
-        var bytes = stream.ToArray(); ImportFileName = Path.GetFileName(ImportFile.FileName);
+        // SP-12: đọc thẳng vào mảng đúng kích thước (không qua MemoryStream + ToArray), mảng này được giữ trong bộ đệm có giới hạn.
+        var bytes = new byte[ImportFile.Length];
+        await using (var stream = ImportFile.OpenReadStream()) await stream.ReadExactlyAsync(bytes, ct);
+        ImportFileName = Path.GetFileName(ImportFile.FileName);
         ImportPreview = files.Parse(ImportFileName, bytes, Rows);
         if (ImportPreview.Errors.Count == 0)
-        {
-            ImportKey = Guid.NewGuid().ToString("N");
-            cache.Set(ImportKey, new PendingImport(studyId, Token, ImportFileName, bytes), TimeSpan.FromMinutes(10));
-        }
+            ImportKey = imports.Add(new GrrPendingImport(studyId, Token, ImportFileName, bytes));
         return Page();
     }
 
     public async Task<IActionResult> OnPostConfirmAsync(Guid studyId, string importKey, bool replaceExisting, CancellationToken ct)
     {
-        await LoadAsync(studyId, ct);
+        if (!await TryLoadAsync(studyId, ct)) return NotFound();
         RestoreWorksheetMeasurements();
-        if (!cache.TryGetValue(importKey, out PendingImport? pending) || pending is null || pending.StudyId != studyId)
+        var pending = imports.Get(importKey, studyId);
+        if (pending is null)
         { ModelState.AddModelError("", "Bản xem trước đã hết hạn. Hãy tải tệp lên lại."); return Page(); }
         var preview = files.Parse(pending.FileName, pending.Bytes, Rows);
         if (preview.Errors.Count > 0)
-        { foreach (var error in preview.Errors.Take(20)) ModelState.AddModelError("", error); return Page(); }
+        {
+            // Bản xem trước không còn dùng được với dữ liệu hiện tại: loại khỏi bộ đệm (SP-12).
+            imports.Remove(importKey);
+            foreach (var error in preview.Errors.Take(20)) ModelState.AddModelError("", error);
+            return Page();
+        }
+        // Giữ bản xem trước để người dùng quay lại, đánh dấu cho phép ghi đè rồi xác nhận lại.
         if (preview.Conflicts > 0 && !replaceExisting)
         { ModelState.AddModelError("", "Có số đo đã lưu bị thay đổi. Hãy xác nhận ghi đè sau khi kiểm tra lại."); return Page(); }
         try
@@ -160,7 +166,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
             var map = preview.Rows.ToDictionary(x => (x.Part, x.Operator, x.Trial));
             var merged = Rows.Select(x => map.TryGetValue((x.PartId, x.OperatorId, x.Trial), out var value) ? x with { Measurement = value.Measurement } : x).ToList();
             await service.SaveAsync(studyId, pending.Token, merged, ct);
-            cache.Remove(importKey);
+            imports.Remove(importKey);
             TempData["Success"] = $"Đã nhập {preview.ValidRows} dòng vào cơ sở dữ liệu.";
             return RedirectToPage(new { studyId });
         }
@@ -201,6 +207,21 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         Readiness = await service.GetReadinessAsync(studyId, ct);
         DatasetVersion = Request.Method == "POST" ? DatasetVersion : study.DatasetVersion;
         if (Request.Method != "POST") RestoreWorksheetMeasurements();
+    }
+
+    /// <summary>
+    /// BUG-015: nạp Study cho handler POST. <see cref="GrrWorksheetService.LoadAsync"/> và
+    /// <see cref="GrrWorksheetService.GetReadinessAsync"/> chỉ ném <see cref="StudyOperationException"/> khi Study không tồn tại
+    /// hoặc không phải GR&amp;R; khi đó handler trả 404 (như GET, Export, Template) thay vì để lỗi thành 500.
+    /// </summary>
+    private async Task<bool> TryLoadAsync(Guid studyId, CancellationToken ct)
+    {
+        try
+        {
+            await LoadAsync(studyId, ct);
+            return true;
+        }
+        catch (StudyOperationException) { return false; }
     }
 
     private void RestoreWorksheetMeasurements() => Measurements = Rows.Select(x => x.Measurement?.ToString(CultureInfo.InvariantCulture)).ToList();

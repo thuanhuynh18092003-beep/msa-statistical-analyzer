@@ -130,6 +130,61 @@ public sealed class StudyWorkflowStatusTests : IAsyncLifetime
         Assert.Equal(1, await db.GrrAnalysisRuns.CountAsync(x => x.StudyId == id));
     }
 
+    /// <summary>
+    /// DEV-FIX-027B (mutant M02 của QC-RETEST-027A): phân tích thành công giữ trạng thái <c>Reported</c> (quy tắc PO 2),
+    /// ở cả nhánh tạo run mới và nhánh dùng lại run cùng snapshot. Chưa có chức năng nào đặt <c>Reported</c>, nên giả lập bằng SQL.
+    /// </summary>
+    [Fact]
+    public async Task Grr_Analysis_KeepsReportedStatus_ForNewAndReusedRun()
+    {
+        var id = await new StudyService(db).CreateAsync(GrrRequest());
+        var service = new GrrWorksheetService(db);
+        var (study, rows) = await service.LoadAsync(id);
+        decimal[] values = [6.25m, 8.25m, 7.75m, 9.75m, 9.75m, 11.75m, 12.25m, 14.25m];
+        await service.SaveAsync(id, study.ConcurrencyToken, rows.Select((row, i) => row with { Measurement = values[i] }).ToList());
+        var ready = await Details(id);
+        Assert.Equal(StudyStatus.DataReady, ready.Status);
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AnalysisStudies SET Status = 'Reported', AnalysisOutdated = 1 WHERE Id = {id}");
+        db.ChangeTracker.Clear();
+        var runId = await service.AnalyzeAsync(id, ready.ConcurrencyToken, ready.DatasetVersion, default);
+        var analyzed = await Details(id);
+        Assert.Equal((StudyStatus.Reported, false), (analyzed.Status, analyzed.AnalysisOutdated));
+        Assert.Equal(1, await db.GrrAnalysisRuns.CountAsync(x => x.StudyId == id));
+
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AnalysisStudies SET AnalysisOutdated = 1 WHERE Id = {id}");
+        db.ChangeTracker.Clear();
+        Assert.Equal(runId, await service.AnalyzeAsync(id, ready.ConcurrencyToken, ready.DatasetVersion, default));
+        var reused = await Details(id);
+        Assert.Equal((StudyStatus.Reported, false), (reused.Status, reused.AnalysisOutdated));
+        Assert.Equal(1, await db.GrrAnalysisRuns.CountAsync(x => x.StudyId == id));
+    }
+
+    [Fact]
+    public async Task Arr_Analysis_KeepsReportedStatus()
+    {
+        var id = await new StudyService(db).CreateAsync(new StudySaveRequest
+        {
+            Type = StudyType.Arr, ModelCode = "WF", ProcessCode = "ARR-R", ProcessName = "Giữ Reported AR&R",
+            AnalysisMethod = AnalysisMethodCatalog.AttributeAgreement, NumberOfParts = 2, NumberOfAppraisers = 2, NumberOfTrials = 1
+        });
+        var worksheet = new ArrWorksheetService(db);
+        var initial = (await worksheet.LoadAsync(id, 1, default)).Study;
+        await worksheet.SaveAsync(id, 1, initial.ConcurrencyToken, new Dictionary<string, string[]>
+        {
+            ["reference.1"] = ["OK"], ["reference.2"] = ["NG"], ["assessment.1.1.1"] = ["OK"],
+            ["assessment.1.2.1"] = ["OK"], ["assessment.2.1.1"] = ["NG"], ["assessment.2.2.1"] = ["NG"]
+        }, default);
+        var ready = await Details(id);
+        Assert.Equal(StudyStatus.DataReady, ready.Status);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AnalysisStudies SET Status = 'Reported', AnalysisOutdated = 1 WHERE Id = {id}");
+        db.ChangeTracker.Clear();
+        await new ArrAnalysisService(db, worksheet, new AttributeAgreementCalculator())
+            .AnalyzeAsync(id, ready.ConcurrencyToken, ready.DatasetVersion, default);
+        var analyzed = await Details(id);
+        Assert.Equal((StudyStatus.Reported, false), (analyzed.Status, analyzed.AnalysisOutdated));
+    }
+
     [Fact]
     public async Task Grr_FailedAnalysis_DoesNotChangeStatus()
     {

@@ -10,7 +10,6 @@ using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Infrastructure.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Text;
 using System.Globalization;
@@ -478,7 +477,7 @@ public sealed class GrrWorksheetTests
         await service.SaveAsync(id, study.ConcurrencyToken, rows);
         var before = (await service.LoadAsync(id)).Study.DatasetVersion;
         var data = Encoding.UTF8.GetBytes("Part,Operator,Trial,Measurement\nP01,OP01,1,bad");
-        var page = new WorksheetModel(service, new GrrFileService(), new MemoryCache(new MemoryCacheOptions()), NullLogger<WorksheetModel>.Instance)
+        var page = new WorksheetModel(service, new GrrFileService(), new GrrImportStore(TimeProvider.System), NullLogger<WorksheetModel>.Instance)
         {
             PageContext = new PageContext { HttpContext = new DefaultHttpContext() },
             ImportFile = new FormFile(new MemoryStream(data), 0, data.Length, "ImportFile", "invalid.csv")
@@ -518,7 +517,7 @@ public sealed class GrrWorksheetTests
             var bytes = Encoding.UTF8.GetBytes("Part,Operator,Trial,Measurement\nP01,OP01,1,bad");
             var context = new DefaultHttpContext();
             context.Request.Method = "POST";
-            var page = new WorksheetModel(service, new GrrFileService(), new MemoryCache(new MemoryCacheOptions()), NullLogger<WorksheetModel>.Instance)
+            var page = new WorksheetModel(service, new GrrFileService(), new GrrImportStore(TimeProvider.System), NullLogger<WorksheetModel>.Instance)
             {
                 PageContext = new PageContext { HttpContext = context }, Token = saved.ConcurrencyToken,
                 TempData = new TempDataDictionary(context, new TestTempDataProvider()),
@@ -628,7 +627,7 @@ public sealed class GrrWorksheetTests
         var (study, rows) = await service.LoadAsync(id);
         var context = new DefaultHttpContext();
         context.Request.Method = "POST";
-        var page = new WorksheetModel(service, new GrrFileService(), new MemoryCache(new MemoryCacheOptions()), NullLogger<WorksheetModel>.Instance)
+        var page = new WorksheetModel(service, new GrrFileService(), new GrrImportStore(TimeProvider.System), NullLogger<WorksheetModel>.Instance)
         { PageContext = new PageContext { HttpContext = context }, Token = study.ConcurrencyToken,
           DatasetVersion = study.DatasetVersion, Measurements = ["999"] };
         await page.OnPostAnalyzeAsync(id, default);
@@ -739,7 +738,7 @@ public sealed class GrrWorksheetTests
         Assert.Contains(before.Issues, x => x.Contains("không được hỗ trợ"));
         var context = new DefaultHttpContext();
         context.Request.Method = "POST";
-        var page = new WorksheetModel(service, new GrrFileService(), new MemoryCache(new MemoryCacheOptions()), NullLogger<WorksheetModel>.Instance)
+        var page = new WorksheetModel(service, new GrrFileService(), new GrrImportStore(TimeProvider.System), NullLogger<WorksheetModel>.Instance)
         { PageContext = new PageContext { HttpContext = context }, Token = before.ConcurrencyToken, DatasetVersion = before.DatasetVersion };
         await page.OnPostAnalyzeAsync(id, default);
         Assert.False(page.CanAnalyze);

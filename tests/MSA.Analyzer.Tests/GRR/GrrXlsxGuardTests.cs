@@ -95,6 +95,56 @@ public sealed class GrrXlsxGuardTests
         Assert.Contains("Tệp vượt quá 10.000 dòng dữ liệu.", preview.Errors);
     }
 
+    /// <summary>Trang tính hợp lệ (header + 1 dòng dữ liệu) cộng <paramref name="emptyRows"/> phần tử <c>&lt;row/&gt;</c> rỗng, không có ô.</summary>
+    internal static byte[] WorkbookWithEmptyRows(int emptyRows)
+    {
+        var template = new GrrFileService().ExportXlsx(Rows, true);
+        var output = new MemoryStream();
+        output.Write(template);
+        using (var zip = new ZipArchive(output, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            zip.GetEntry(SheetEntry)!.Delete();
+            using var writer = new StreamWriter(zip.CreateEntry(SheetEntry, CompressionLevel.SmallestSize).Open(), new UTF8Encoding(false));
+            writer.Write("<?xml version=\"1.0\" encoding=\"utf-8\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>");
+            writer.Write("<row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>Part</t></is></c><c r=\"B1\" t=\"inlineStr\"><is><t>Operator</t></is></c>" +
+                "<c r=\"C1\" t=\"inlineStr\"><is><t>Trial</t></is></c><c r=\"D1\" t=\"inlineStr\"><is><t>Measurement</t></is></c></row>");
+            writer.Write("<row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><t>P01</t></is></c><c r=\"B2\" t=\"inlineStr\"><is><t>OP01</t></is></c>" +
+                "<c r=\"C2\"><v>1</v></c><c r=\"D2\"><v>1.5</v></c></row>");
+            for (var r = 0; r < emptyRows; r++) writer.Write("<row/>");
+            writer.Write("</sheetData></worksheet>");
+        }
+        return output.ToArray();
+    }
+
+    /// <summary>
+    /// DEV-FIX-027B (mutant M20): tệp có rất nhiều dòng rỗng nhưng ít ô chỉ bị chặn bởi giới hạn số phần tử <c>row</c>.
+    /// Nếu bỏ đếm dòng, giới hạn số ô không chạm tới, ClosedXML bỏ qua dòng rỗng và tệp sẽ được chấp nhận.
+    /// </summary>
+    [Fact]
+    public void ManyEmptyRows_WithFewCells_AreRejectedByRowLimit()
+    {
+        var control = files.Parse("ok.xlsx", WorkbookWithEmptyRows(10), Rows);
+        Assert.Empty(control.Errors);
+        Assert.Equal(1, control.ValidRows);
+
+        var flood = WorkbookWithEmptyRows(GrrFileService.MaxXlsxSheetRows); // + 2 dòng có dữ liệu = vượt giới hạn
+        var preview = files.Parse("empty-rows.xlsx", flood, Rows);
+        Assert.Equal(["Tệp vượt quá 10.000 dòng dữ liệu."], preview.Errors);
+        Assert.Empty(preview.Rows);
+    }
+
+    [Theory]
+    [InlineData(3, XlsxPackageGuard.Violation.None)]
+    [InlineData(4, XlsxPackageGuard.Violation.SheetTooLarge)]
+    public void Guard_CountsRowElements_AgainstSheetRowLimit(int emptyRows, XlsxPackageGuard.Violation expected)
+    {
+        // 2 dòng có dữ liệu + emptyRows dòng rỗng; giới hạn 5 dòng, giới hạn ô rộng rãi.
+        using var stream = new MemoryStream(WorkbookWithEmptyRows(emptyRows));
+        var limits = new XlsxPackageGuard.Limits(256, 32L * 1024 * 1024, MaximumSheetRows: 5, MaximumSheetCells: 1_000);
+        Assert.Equal(expected, XlsxPackageGuard.Check(stream, limits));
+        Assert.Equal(0, stream.Position);
+    }
+
     [Fact]
     public void MacroPart_IsRejected()
     {

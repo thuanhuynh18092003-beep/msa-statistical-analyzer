@@ -34,6 +34,8 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
 
     public async Task<IActionResult> OnPostAnalyzeAsync(Guid studyId, int pageNumber, int datasetVersion, CancellationToken ct)
     {
+        // BUG-015: Study không tồn tại hoặc không phải AR&R trả 404 (trước đây 302 về trang Worksheet rồi mới 404).
+        if (!await service.ExistsAsync(studyId, ct)) return NotFound();
         try
         {
             if (!ModelState.IsValid || Request.Form[nameof(Token)].Count != 1 ||
@@ -53,6 +55,9 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
 
     public async Task<IActionResult> OnPostAsync(Guid studyId, int pageNumber = 1, CancellationToken ct = default)
     {
+        // BUG-015: Study không tồn tại hoặc không phải AR&R trả 404 (trước đây 409 kèm trang khôi phục bản nháp).
+        // 409 vẫn dùng cho xung đột phiên bản và trang không còn tồn tại sau khi cấu hình đổi (khôi phục bản nháp).
+        if (!await service.ExistsAsync(studyId, ct)) return NotFound();
         var form = await Request.ReadFormAsync(ct);
         Draft = form.Where(pair => pair.Key != nameof(Token) && pair.Key != "__RequestVerificationToken")
             .ToDictionary(pair => pair.Key, pair => pair.Value.Select(x => x ?? "").ToArray(), StringComparer.Ordinal);

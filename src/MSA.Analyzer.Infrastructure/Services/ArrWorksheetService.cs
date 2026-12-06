@@ -23,6 +23,13 @@ public sealed record ArrWorksheet(AnalysisStudy Study, int PageNumber, int PageC
 
 public sealed partial class ArrWorksheetService(AnalyzerDbContext db)
 {
+    /// <summary>
+    /// BUG-015: Study có tồn tại và thuộc loại AR&amp;R hay không (kể cả đã lưu trữ). Dùng để trả 404 cho handler POST,
+    /// tách khỏi các lỗi nghiệp vụ khác (trang không còn tồn tại, xung đột phiên bản…).
+    /// </summary>
+    public Task<bool> ExistsAsync(Guid studyId, CancellationToken ct) =>
+        db.AnalysisStudies.AsNoTracking().AnyAsync(x => x.Id == studyId && x.Type == StudyType.Arr, ct);
+
     public async Task<ArrWorksheet> LoadAsync(Guid studyId, int pageNumber, CancellationToken ct)
     {
         var study = await FindStudyAsync(studyId, ct);
