@@ -37,8 +37,9 @@ public sealed class ArrImportStore : IDisposable
     public void Dispose() => cache.Dispose();
 }
 
-[RequestSizeLimit(ArrFileService.MaximumBytes + 65536)]
-[RequestFormLimits(MultipartBodyLengthLimit = ArrFileService.MaximumBytes + 65536)]
+// SP-13: giới hạn yêu cầu có dư so với giới hạn tệp 5 MiB để báo lỗi tiếng Việt ngay trên trang (xem UploadLimits).
+[RequestSizeLimit(MSA.Analyzer.Web.Hosting.UploadLimits.MaxRequestBytes)]
+[RequestFormLimits(MultipartBodyLengthLimit = MSA.Analyzer.Web.Hosting.UploadLimits.MaxRequestBytes)]
 public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService files, ArrImportStore store,
     ILogger<ImportModel> logger) : PageModel
 {

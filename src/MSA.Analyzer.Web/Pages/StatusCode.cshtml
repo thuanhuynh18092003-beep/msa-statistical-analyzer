@@ -1,0 +1,23 @@
+@page "/StatusCode/{statusCode:int}"
+@model StatusCodeModel
+@{
+    var message = Model.Describe();
+    ViewData["Title"] = message.Title;
+}
+<section class="panel">
+    <div class="empty-state reports-empty" id="status-code-message" data-status-code="@Model.Code">
+        <div class="empty-icon">!</div>
+        <h1 class="h4 text-danger">@message.Title</h1>
+        <p>@message.Detail</p>
+        @if (message.DataNotSaved)
+        {
+            <p class="fw-semibold">Dữ liệu chưa được lưu. Bấm "Quay lại trang trước" (hoặc nút Quay lại của trình duyệt): trình duyệt thường vẫn giữ các giá trị bạn đã nhập.</p>
+        }
+        <p class="text-muted small">Mã lỗi HTTP: @Model.Code</p>
+        <div class="d-flex gap-2 justify-content-center mt-3">
+            <button type="button" class="btn btn-light border" id="status-back">Quay lại trang trước</button>
+            <a class="btn btn-primary app-button" asp-page="/Dashboard/Index">Về trang tổng quan</a>
+        </div>
+    </div>
+</section>
+<script>document.getElementById('status-back').addEventListener('click', () => history.back());</script>

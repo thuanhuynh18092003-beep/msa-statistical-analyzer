@@ -1,13 +1,28 @@
 using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Infrastructure.DependencyInjection;
 using MSA.Analyzer.Infrastructure.Data;
+using MSA.Analyzer.Web.Hosting;
 using System.Globalization;
 
 var vietnameseCulture = CultureInfo.GetCultureInfo("vi-VN");
 CultureInfo.DefaultThreadCurrentCulture = vietnameseCulture;
 CultureInfo.DefaultThreadCurrentUICulture = vietnameseCulture;
 
-var builder = WebApplication.CreateBuilder(args);
+// SP-07: content root theo vị trí ứng dụng, không theo thư mục làm việc (trừ khi được chỉ định rõ).
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = AppPaths.ResolveContentRoot(args, AppContext.BaseDirectory, Environment.GetEnvironmentVariable)
+});
+// SP-03/SP-10: không phát header "Server: Kestrel".
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
+// SP-07: Data Source tương đối được giải theo content root.
+var configuredDatabase = builder.Configuration.GetConnectionString("AnalyzerDatabase");
+if (!string.IsNullOrWhiteSpace(configuredDatabase))
+    builder.Configuration["ConnectionStrings:AnalyzerDatabase"] =
+        AppPaths.ResolveSqliteConnectionString(configuredDatabase, builder.Environment.ContentRootPath);
+
 var reportFont = MSA.Analyzer.Web.Reporting.ReportFontResolver.FindFont(builder.Configuration["Reports:FontPath"]);
 if (reportFont is not null)
 {
@@ -18,6 +33,9 @@ if (reportFont is not null)
 builder.Services.AddRazorPages().AddMvcOptions(options =>
 {
     options.ModelBinderProviders.Insert(0, new MSA.Analyzer.Web.SpecificationLimitBinder());
+    options.Filters.Add<RequestFailureFilter>();
+    // SP-01: Worksheet GR&R gắn tới 10.000 ô vào một danh sách; giới hạn mặc định của MVC là 1.024 phần tử.
+    options.MaxModelBindingCollectionSize = MSA.Analyzer.Web.Pages.GRR.WorksheetModel.MaxFormFields;
     var messages = options.ModelBindingMessageProvider;
     messages.SetAttemptedValueIsInvalidAccessor((value, field) => $"Giá trị '{value}' không hợp lệ cho trường {field}.");
     messages.SetMissingBindRequiredValueAccessor(field => $"Trường {field} là bắt buộc.");
@@ -35,6 +53,8 @@ builder.Services.AddSingleton<MSA.Analyzer.Web.Pages.ARR.ArrImportStore>();
 var app = builder.Build();
 
 Directory.CreateDirectory(Path.Combine(app.Environment.ContentRootPath, "App_Data"));
+if (AppPaths.DatabaseDirectory(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "") is string databaseDirectory)
+    Directory.CreateDirectory(databaseDirectory);
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
@@ -42,12 +62,17 @@ await using (var scope = app.Services.CreateAsyncScope())
     await dbContext.Database.MigrateAsync();
 }
 
+app.UseSecurityHeaders();
+app.UseAllowedHttpMethods();
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error");
     app.UseHsts();
 }
 
+// Phản hồi lỗi không có nội dung (400, 404, 413…) hiển thị trang tiếng Việt thay cho trang trắng.
+app.UseStatusCodePagesWithReExecute("/StatusCode/{0}");
 app.UseHttpsRedirection();
 app.UseRequestLocalization(options =>
 {

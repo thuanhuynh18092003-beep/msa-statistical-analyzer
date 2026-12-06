@@ -149,14 +149,14 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
         study.ConcurrencyToken = Guid.NewGuid();
         ApplyConfiguration(study.Configuration, request);
 
-        if (analysisInputsChanged && study.Status is StudyStatus.Analyzed or StudyStatus.Reported)
-        {
-            study.AnalysisOutdated = true;
-            study.Status = StudyStatus.DataReady;
-        }
-
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         await SaveChangesAsync(cancellationToken);
+        if (analysisInputsChanged)
+        {
+            // BUG-011: cấu hình phân tích đổi thì tính lại trạng thái theo dữ liệu đã lưu và cấu hình mới.
+            await StudyWorkflow.MarkInputsChangedAsync(dbContext, study, cancellationToken);
+            await SaveChangesAsync(cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken);
     }
 

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO.Compression;
 using System.Text;
 using System.Xml;
 using ClosedXML.Excel;
@@ -66,28 +65,14 @@ public sealed class ArrFileService
 
     private static ArrFileData ReadXlsx(Stream input)
     {
-        using (var package = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true))
+        switch (XlsxPackageGuard.Check(input, new(256, MaximumExpandedBytes)))
         {
-            if (package.Entries.Count > 256 || package.Entries.Sum(x => x.Length) > MaximumExpandedBytes)
+            case XlsxPackageGuard.Violation.PackageTooLarge:
+            case XlsxPackageGuard.Violation.SheetTooLarge:
                 throw new StudyOperationException("Tệp XLSX vượt giới hạn 32 MiB sau giải nén hoặc 256 mục đóng gói.");
-            foreach (var entry in package.Entries)
-            {
-                if (entry.FullName.Contains("vba", StringComparison.OrdinalIgnoreCase) ||
-                    entry.FullName.Contains("externalLink", StringComparison.OrdinalIgnoreCase))
-                    throw new StudyOperationException("Tệp có macro hoặc liên kết ngoài.");
-                if (!entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase) &&
-                    !entry.FullName.Equals("[Content_Types].xml", StringComparison.OrdinalIgnoreCase)) continue;
-                using var stream = entry.Open();
-                using var reader = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
-                while (reader.Read())
-                {
-                    if (reader.GetAttribute("TargetMode") == "External" ||
-                        reader.GetAttribute("ContentType")?.Contains("macroEnabled", StringComparison.OrdinalIgnoreCase) == true)
-                        throw new StudyOperationException("Tệp có macro hoặc liên kết ngoài.");
-                }
-            }
+            case XlsxPackageGuard.Violation.MacroOrExternalLink:
+                throw new StudyOperationException("Tệp có macro hoặc liên kết ngoài.");
         }
-
         input.Position = 0;
         using var workbook = new XLWorkbook(input);
         if (!workbook.TryGetWorksheet("Data", out var sheet)) return InvalidHeader();

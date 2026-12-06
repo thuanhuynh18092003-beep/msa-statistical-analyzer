@@ -24,7 +24,7 @@ public sealed record AnalysisReport(string Type, Guid StudyId, Guid ResultId, bo
     private static ReportTable Trace(Guid studyId, Guid runId, int version, DateTime executed, string algorithm, bool historical) =>
         new("Thông tin lần phân tích", ["Thông tin", "Giá trị"],
             [["Nghiên cứu", studyId.ToString()], ["Lần phân tích", runId.ToString()], ["Phiên bản dữ liệu", version],
-             ["Thời điểm chạy (UTC)", executed.ToString("u", CultureInfo.InvariantCulture)],
+             ["Thời điểm chạy (UTC)", MSA.Analyzer.Web.ViewModels.DisplayFormat.UtcTimestamp(executed)],
              ["Thuật toán", algorithm], ["Trạng thái", historical ? "Kết quả lịch sử" : "Kết quả hiện hành"]]);
 
     public static AnalysisReport Grr(Guid studyId, GrrAnalysisView view)

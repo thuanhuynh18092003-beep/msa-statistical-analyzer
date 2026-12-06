@@ -31,7 +31,7 @@ else
                 @foreach (var run in Model.History.Entries)
                 {
                     <tr>
-                        <td>@run.ExecutedAtUtc.ToString("dd/MM/yyyy HH:mm:ss", culture)</td>
+                        <td>@DisplayFormat.UtcTimestamp(run.ExecutedAtUtc)</td>
                         <td>@run.DatasetVersion.ToString(culture)</td>
                         <td>@run.AlgorithmVersion</td>
                         <td>@(run.IsHistorical ? "Lịch sử" : "Hiện hành")</td>

@@ -1,0 +1,46 @@
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using MSA.Analyzer.Infrastructure.Services;
+using MSA.Analyzer.Web.Hosting;
+using MSA.Analyzer.Web.Pages.GRR;
+
+namespace MSA.Analyzer.Web.Pages;
+
+/// <summary>
+/// Trang thông báo tiếng Việt cho phản hồi lỗi không có nội dung (UseStatusCodePagesWithReExecute).
+/// Trang có thể được chạy lại với phương thức POST của yêu cầu gốc, nên không dùng handler và bỏ qua antiforgery;
+/// trang không đọc form và không ghi dữ liệu.
+/// </summary>
+[ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+[IgnoreAntiforgeryToken]
+public sealed class StatusCodeModel : PageModel
+{
+    public sealed record Message(string Title, string Detail, bool DataNotSaved);
+
+    public int Code => RouteData.Values.TryGetValue("statusCode", out var value) &&
+        int.TryParse(value?.ToString(), out var code) ? code : Response.StatusCode;
+
+    public bool IsReExecuted => HttpContext.Features.Get<IStatusCodeReExecuteFeature>() is not null;
+
+    public Message Describe()
+    {
+        var reason = HttpContext.Items.TryGetValue(RequestFailureFilter.ItemKey, out var item) && item is RequestFailureReason r
+            ? r : RequestFailureReason.None;
+        return (Code, reason) switch
+        {
+            (400, RequestFailureReason.FormFieldLimit) => new("Biểu mẫu vượt giới hạn số ô dữ liệu",
+                $"Biểu mẫu gửi lên có nhiều hơn {WorksheetModel.MaxFormFields - 32:N0} ô dữ liệu, vượt giới hạn của một lần lưu. " +
+                "Hãy điều chỉnh cấu hình nghiên cứu hoặc nhập dữ liệu bằng tệp CSV/XLSX.", true),
+            (413, _) => new("Dữ liệu gửi lên vượt giới hạn dung lượng",
+                $"Tệp hoặc biểu mẫu vượt giới hạn cho phép (mỗi lần gửi tối đa {UploadLimits.MaxRequestBytes / (1024 * 1024)} MiB): tệp nhập GR&R tối đa {GrrFileService.MaxBytes / 1_000_000} MB, " +
+                $"tệp nhập AR&R tối đa {ArrFileService.MaximumBytes / (1024 * 1024)} MiB. Hãy chọn tệp nhỏ hơn hoặc chia tệp.", true),
+            (400, RequestFailureReason.Antiforgery) => new("Phiên làm việc đã hết hạn hoặc biểu mẫu không hợp lệ",
+                "Hãy tải lại trang rồi thực hiện lại thao tác.", true),
+            (400, _) => new("Yêu cầu không hợp lệ", "Tham số của yêu cầu không hợp lệ. Hãy kiểm tra lại đường dẫn hoặc thao tác.", false),
+            (404, _) => new("Không tìm thấy", "Không tìm thấy trang hoặc dữ liệu được yêu cầu. Dữ liệu có thể đã bị lưu trữ hoặc đường dẫn không đúng.", false),
+            (405, _) => new("Phương thức không được hỗ trợ", "Phương thức HTTP của yêu cầu không được hỗ trợ.", false),
+            _ => new("Không thể xử lý yêu cầu", $"Máy chủ không thể xử lý yêu cầu (mã {Code}). Vui lòng thử lại.", false)
+        };
+    }
+}

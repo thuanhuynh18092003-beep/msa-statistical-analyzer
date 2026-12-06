@@ -49,7 +49,14 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
         if (study.IsArchived) throw new StudyOperationException("Nghiên cứu đã lưu trữ.");
         var existing = await db.GrrAnalysisRuns.SingleOrDefaultAsync(x => x.StudyId == studyId &&
             x.SnapshotToken == token && x.AlgorithmVersion == GrrResult.AlgorithmVersion, ct);
-        if (existing is not null) return existing.Id;
+        if (existing is not null)
+        {
+            // Run cùng snapshot đã có: dữ liệu hiện hành đã được phân tích (BUG-011).
+            StudyWorkflow.MarkAnalyzed(study);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return existing.Id;
+        }
         var c = study.Configuration;
         decimal origin = rows[0].Measurement!.Value;
         GrrMeasurement[] centered;
@@ -75,6 +82,7 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
             SnapshotToken = token, AlgorithmVersion = GrrResult.AlgorithmVersion, ExecutedAtUtc = DateTime.UtcNow,
             Payload = JsonSerializer.Serialize(snapshot) };
         db.GrrAnalysisRuns.Add(run);
+        StudyWorkflow.MarkAnalyzed(study);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return run.Id;
@@ -159,10 +167,16 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
             else db.GrrObservations.Add(new GrrObservation { Id = Guid.NewGuid(), StudyId = studyId, PartId = row.PartId, OperatorId = row.OperatorId, Trial = row.Trial, Measurement = row.Measurement.Value, CreatedAtUtc = now, UpdatedAtUtc = now });
         }
         study.DatasetVersion++;
-        study.AnalysisOutdated = true;
         study.UpdatedAtUtc = now;
         study.ConcurrencyToken = Guid.NewGuid();
-        try { await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct); }
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            // BUG-011: tính lại trạng thái từ dữ liệu vừa ghi (cùng giao dịch, chưa commit).
+            await StudyWorkflow.MarkInputsChangedAsync(db, study, ct);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
         catch (DbUpdateException) { throw new StudyOperationException("Không thể lưu bảng đo. Dữ liệu cũ được giữ nguyên."); }
         return study.ConcurrencyToken;
     }

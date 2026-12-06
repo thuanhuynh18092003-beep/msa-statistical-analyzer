@@ -91,9 +91,11 @@ public sealed partial class ArrWorksheetService(AnalyzerDbContext db)
         study.DatasetVersion++;
         study.ConcurrencyToken = Guid.NewGuid();
         study.UpdatedAtUtc = DateTime.UtcNow;
-        study.AnalysisOutdated = true;
         try
         {
+            await db.SaveChangesAsync(ct);
+            // BUG-011: tính lại trạng thái từ dữ liệu vừa ghi (cùng giao dịch, chưa commit).
+            await StudyWorkflow.MarkInputsChangedAsync(db, study, ct);
             await db.SaveChangesAsync(ct);
             return true;
         }

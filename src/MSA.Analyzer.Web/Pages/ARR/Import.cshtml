@@ -17,7 +17,7 @@
         <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@Model.StudyId" asp-route-format="csv" asp-route-template="true">Mẫu CSV</a>
         <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@Model.StudyId" asp-route-format="xlsx" asp-route-template="true">Mẫu XLSX</a>
     </p>
-    <form method="post" enctype="multipart/form-data" asp-page-handler="Preview" asp-route-studyId="@Model.StudyId" id="arr-preview-form">
+    <form method="post" enctype="multipart/form-data" asp-page-handler="Preview" asp-route-studyId="@Model.StudyId" id="arr-preview-form" data-max-bytes="@MSA.Analyzer.Infrastructure.Services.ArrFileService.MaximumBytes">
         <input type="hidden" asp-for="Token" />
         <label asp-for="Upload" class="form-label">Tệp dữ liệu</label>
         <input asp-for="Upload" type="file" accept=".csv,.xlsx" class="form-control" required />
@@ -77,3 +77,16 @@
         }
     </section>
 }
+<script>
+(() => {
+    // SP-13: báo ngay trên trình duyệt khi tệp vượt giới hạn 5 MiB, không gửi tệp lên máy chủ.
+    const form = document.getElementById('arr-preview-form');
+    form.addEventListener('submit', event => {
+        const file = form.querySelector('input[type=file]').files[0];
+        if (file && file.size > Number(form.dataset.maxBytes)) {
+            event.preventDefault();
+            alert('Tệp "' + file.name + '" vượt giới hạn 5 MiB. Hãy chia tệp và xem trước từng phần.');
+        }
+    });
+})();
+</script>

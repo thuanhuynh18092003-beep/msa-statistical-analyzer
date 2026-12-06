@@ -17,6 +17,14 @@ public sealed class GrrFileService
     private static readonly string[] Headers = ["Part", "Operator", "Trial", "Measurement"];
     public const int MaxBytes = 2_000_000;
     public const int MaxRows = 10_000;
+    public const int MaxXlsxEntries = 256;
+    public const long MaxXlsxExpandedBytes = 32L * 1024 * 1024;
+    // Giới hạn thô trên phần tử <row>/<c> của mọi trang tính, kiểm bằng đọc luồng trước khi nạp ClosedXML.
+    // Dữ liệu hợp lệ cần tối đa 10.001 dòng × 4 ô; giữ dư để chấp nhận dòng/ô chỉ có định dạng.
+    public const int MaxXlsxSheetRows = 2 * (MaxRows + 1);
+    public const long MaxXlsxSheetCells = 10L * (MaxRows + 1);
+    private static readonly XlsxPackageGuard.Limits XlsxLimits =
+        new(MaxXlsxEntries, MaxXlsxExpandedBytes, MaxXlsxSheetRows, MaxXlsxSheetCells);
 
     public GrrImportPreview Parse(string fileName, byte[] bytes, IReadOnlyList<GrrWorksheetRow> current)
     {
@@ -81,7 +89,20 @@ public sealed class GrrFileService
     {
         try
         {
-            using var stream = new MemoryStream(bytes); using var book = new XLWorkbook(stream);
+            using var stream = new MemoryStream(bytes);
+            switch (XlsxPackageGuard.Check(stream, XlsxLimits))
+            {
+                case XlsxPackageGuard.Violation.PackageTooLarge:
+                    errors.Add($"Tệp XLSX vượt giới hạn {MaxXlsxExpandedBytes / (1024 * 1024)} MiB sau giải nén hoặc {MaxXlsxEntries} mục đóng gói. Hãy lưu lại tệp chỉ gồm dữ liệu cần nhập.");
+                    return [];
+                case XlsxPackageGuard.Violation.SheetTooLarge:
+                    errors.Add("Tệp vượt quá 10.000 dòng dữ liệu.");
+                    return [];
+                case XlsxPackageGuard.Violation.MacroOrExternalLink:
+                    errors.Add("Tệp XLSX có macro hoặc liên kết ngoài, không được hỗ trợ.");
+                    return [];
+            }
+            using var book = new XLWorkbook(stream);
             var sheet = book.Worksheets.FirstOrDefault(); if (sheet is null) return [];
             var last = sheet.LastRowUsed()?.RowNumber() ?? 0;
             var output = new List<string[]>();

@@ -20,7 +20,7 @@
     <a asp-page="./Results" asp-route-studyId="@Model.StudyId">Xem kết quả phân tích</a>
     <a asp-page="./History" asp-route-studyId="@Model.StudyId" id="analysis-history">Lịch sử phân tích</a>
 </p>
-<form method="post" asp-page-handler="Save" asp-route-studyId="@Model.StudyId" id="worksheet-form" data-unsaved-draft="@(Model.HasUnsavedDraft ? "true" : "false")">
+<form method="post" asp-page-handler="Save" asp-route-studyId="@Model.StudyId" id="worksheet-form" data-max-fields="@MSA.Analyzer.Web.Pages.GRR.WorksheetModel.MaxFormFields" data-unsaved-draft="@(Model.HasUnsavedDraft ? "true" : "false")">
     <input type="hidden" asp-for="WorksheetMarker" value="complete" />
     <input type="hidden" asp-for="Token" />
     <div asp-validation-summary="ModelOnly" class="text-danger mb-2"></div>
@@ -31,7 +31,7 @@
     </tbody></table></div>
 </form>
 <section class="panel p-3 mt-3"><h2 class="h5">Nhập và xuất dữ liệu</h2>
-<form method="post" enctype="multipart/form-data" asp-page-handler="Preview" asp-route-studyId="@Model.StudyId" id="import-form" class="d-flex flex-wrap gap-2 align-items-center">
+<form method="post" enctype="multipart/form-data" asp-page-handler="Preview" asp-route-studyId="@Model.StudyId" id="import-form" data-max-bytes="@MSA.Analyzer.Infrastructure.Services.GrrFileService.MaxBytes" class="d-flex flex-wrap gap-2 align-items-center">
   <input type="hidden" name="Token" value="@Model.Token" /><input asp-for="ImportFile" type="file" accept=".csv,.xlsx" class="form-control" style="max-width:350px" />
   <button class="btn btn-primary" type="submit">Xem trước tệp</button>
   <a class="btn btn-light border" asp-page-handler="Export" asp-route-studyId="@Model.StudyId" asp-route-format="csv">Xuất CSV</a>
@@ -69,8 +69,28 @@
     form.addEventListener('submit', event => {
         const validating = event.submitter?.id === 'validate';
         if (validating && blockIfDirty(event)) return;
+        const maxFields = Number(form.dataset.maxFields);
+        if (!validating && form.querySelectorAll('[name]').length > maxFields) {
+            // SP-01: không gửi biểu mẫu vượt giới hạn máy chủ, giữ nguyên dữ liệu đã gõ trên trang.
+            event.preventDefault();
+            state.textContent = 'Chưa lưu: bảng vượt giới hạn số ô';
+            alert('Bảng có ' + inputs.length.toLocaleString('vi-VN') + ' ô, vượt giới hạn lưu một lần (' +
+                (maxFields - 32).toLocaleString('vi-VN') + ' ô). Dữ liệu chưa được gửi và vẫn còn trên trang. ' +
+                'Hãy điều chỉnh cấu hình nghiên cứu (tối đa 10.000 dòng).');
+            return;
+        }
         submitting = true;
         state.textContent = validating ? 'Đang kiểm tra...' : 'Đang lưu...';
+    });
+    const importForm = document.getElementById('import-form');
+    importForm.addEventListener('submit', event => {
+        // SP-13: báo ngay trên trình duyệt khi tệp vượt giới hạn, không gửi tệp lên máy chủ.
+        const file = importForm.querySelector('input[type=file]').files[0];
+        if (file && file.size > Number(importForm.dataset.maxBytes)) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            alert('Tệp "' + file.name + '" vượt giới hạn 2 MB. Hãy chọn tệp nhỏ hơn hoặc chia tệp.');
+        }
     });
     for (const id of ['import-form', 'analyze-form'])
         document.getElementById(id).addEventListener('submit', blockIfDirty);

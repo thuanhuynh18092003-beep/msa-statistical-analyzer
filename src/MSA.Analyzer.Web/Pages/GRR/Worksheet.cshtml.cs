@@ -8,8 +8,15 @@ using MSA.Analyzer.Infrastructure.Services;
 
 namespace MSA.Analyzer.Web.Pages.GRR;
 
+// SP-01: mỗi ô đo là một trường form; giới hạn mặc định 1.024 trường không đủ cho Worksheet tới 10.000 ô.
+// SP-13: giới hạn kích thước yêu cầu có chủ đích (UploadLimits), tệp nhập vẫn tối đa 2 MB và được báo lỗi trên trang.
+[RequestSizeLimit(WorksheetModel.MaxRequestBytes)]
+[RequestFormLimits(ValueCountLimit = WorksheetModel.MaxFormFields, MultipartBodyLengthLimit = WorksheetModel.MaxRequestBytes)]
 public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService files, IMemoryCache cache, ILogger<WorksheetModel> logger) : PageModel
 {
+    /// <summary>Số trường form tối đa: 10.000 ô đo cộng các trường phụ (Token, WorksheetMarker, antiforgery).</summary>
+    public const int MaxFormFields = GrrFileService.MaxRows + 32;
+    public const int MaxRequestBytes = MSA.Analyzer.Web.Hosting.UploadLimits.MaxRequestBytes;
     private sealed record PendingImport(Guid StudyId, Guid Token, string FileName, byte[] Bytes);
     public string Code { get; private set; } = "";
     public string Name { get; private set; } = "";
@@ -160,16 +167,22 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         catch (StudyOperationException e) { ModelState.AddModelError("", e.Message); return Page(); }
     }
 
-    public async Task<IActionResult> OnGetExportAsync(Guid studyId, string format, CancellationToken ct)
+    public async Task<IActionResult> OnGetExportAsync(Guid studyId, string? format, CancellationToken ct)
     {
-        var (_, rows) = await service.LoadAsync(studyId, ct);
+        if (!ModelState.IsValid || format is not ("csv" or "xlsx")) return BadRequest();
+        List<GrrWorksheetRow> rows;
+        try { (_, rows) = await service.LoadAsync(studyId, ct); }
+        catch (StudyOperationException e) { return NotFound(e.Message); }
         return format == "csv" ? File(files.ExportCsv(rows), "text/csv; charset=utf-8", "GRR.csv") :
             File(files.ExportXlsx(rows, false), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR.xlsx");
     }
 
     public async Task<IActionResult> OnGetTemplateAsync(Guid studyId, CancellationToken ct)
     {
-        var (_, rows) = await service.LoadAsync(studyId, ct);
+        if (!ModelState.IsValid) return NotFound();
+        List<GrrWorksheetRow> rows;
+        try { (_, rows) = await service.LoadAsync(studyId, ct); }
+        catch (StudyOperationException e) { return NotFound(e.Message); }
         return File(files.ExportXlsx(rows, true), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR_Template.xlsx");
     }
 

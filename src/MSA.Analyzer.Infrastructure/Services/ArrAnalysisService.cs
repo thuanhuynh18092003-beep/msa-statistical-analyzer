@@ -18,7 +18,7 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
     public async Task<Guid> AnalyzeAsync(Guid id, Guid token, int version, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var study = await db.AnalysisStudies.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Type == StudyType.Arr, ct)
+        var study = await db.AnalysisStudies.AsTracking().SingleOrDefaultAsync(x => x.Id == id && x.Type == StudyType.Arr, ct)
             ?? throw new StudyOperationException("Không tìm thấy nghiên cứu AR&R.");
         if (study.IsArchived) throw new StudyOperationException("Nghiên cứu đã lưu trữ.");
         if (study.ConcurrencyToken != token || study.DatasetVersion != version)
@@ -28,7 +28,14 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
         var existing = await db.ArrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == id &&
             x.SnapshotToken == token && x.AlgorithmVersion == AttributeResult.AlgorithmVersion)
             .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
-        if (existing.HasValue) return existing.Value;
+        if (existing.HasValue)
+        {
+            // Run cùng snapshot đã có: dữ liệu hiện hành đã được phân tích (BUG-011).
+            StudyWorkflow.MarkAnalyzed(study);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return existing.Value;
+        }
 
         var input = await db.ArrAssessments.AsNoTracking().Where(x => x.StudyId == id)
             .Join(db.ArrReferences.AsNoTracking(), a => new { a.StudyId, a.PartId }, r => new { r.StudyId, r.PartId },
@@ -44,6 +51,7 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
             Payload = JsonSerializer.Serialize(result)
         };
         db.ArrAnalysisRuns.Add(run);
+        StudyWorkflow.MarkAnalyzed(study);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return run.Id;

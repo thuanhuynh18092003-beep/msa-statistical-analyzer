@@ -1,0 +1,22 @@
+## .NET build outputs
+bin/
+obj/
+TestResults/
+artifacts/
+
+## IDE settings
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+## Local application data
+src/MSA.Analyzer.Web/App_Data/
+*.db
+*.db-shm
+*.db-wal
+
+## Operating system files
+.DS_Store
+Thumbs.db

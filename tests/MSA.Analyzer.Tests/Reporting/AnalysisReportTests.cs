@@ -30,7 +30,8 @@ public sealed class AnalysisReportTests
         Assert.Equal(studyId.ToString(), Value(trace, "Nghiên cứu"));
         Assert.Equal(view.Id.ToString(), Value(trace, "Lần phân tích"));
         Assert.Equal(view.DatasetVersion, Value(trace, "Phiên bản dữ liệu"));
-        Assert.Equal(view.ExecutedAtUtc.ToString("u", CultureInfo.InvariantCulture), Value(trace, "Thời điểm chạy (UTC)"));
+        // BUG-012 (DEV-FIX-027A): định dạng vi-VN dd/MM/yyyy HH:mm:ss, giữ UTC.
+        Assert.Equal(view.ExecutedAtUtc.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture), Value(trace, "Thời điểm chạy (UTC)"));
         Assert.Equal("Kết quả hiện hành", Value(trace, "Trạng thái"));
 
         var summary = Rows(report, "Tóm tắt GR&R");

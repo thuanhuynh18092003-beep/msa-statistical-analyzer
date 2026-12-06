@@ -347,16 +347,23 @@ public sealed class GrrWorksheetTests
         var options = new DbContextOptionsBuilder<AnalyzerDbContext>().UseSqlite(connection).Options;
         await using var db = new AnalyzerDbContext(options);
         await db.GetService<IMigrator>().MigrateAsync("20261114072003_AddStudyProcessInformation");
-        var (id, request, rows) = await SeedBenchmark(db);
+        // DEV-FIX-027A: dữ liệu của lược đồ cũ được ghi như phiên bản trước (chưa có bảng GrrAnalysisRuns),
+        // vì SaveAsync hiện hành cần lược đồ đầy đủ để tính lại trạng thái quy trình (BUG-011).
+        var request = Request("CLOSEOUT-BENCH");
+        request.NumberOfParts = request.NumberOfAppraisers = request.NumberOfTrials = 2;
+        request.LowerSpecificationLimit = 0; request.UpperSpecificationLimit = 16;
+        var id = await new StudyService(db).CreateAsync(request);
+        decimal[] values = [6.25m, 8.25m, 7.75m, 9.75m, 9.75m, 11.75m, 12.25m, 14.25m];
+        var rows = (await new GrrWorksheetService(db).LoadAsync(id)).Rows.Select((row, i) => row with { Measurement = values[i] }).ToList();
+        await SaveAsPreviousVersionAsync(db, id, rows);
         var studies = new StudyService(db);
         request.Code = "MIGRATION-ARR"; request.Type = StudyType.Arr; request.AnalysisMethod = AnalysisMethodCatalog.AttributeAgreement;
         var arr = await studies.CreateAsync(request);
         db.ReportRecords.Add(new ReportRecord { Id = Guid.NewGuid(), StudyId = id, AnalysisResultVersion = 1,
             ReportVersion = 1, GeneratedAtUtc = DateTime.UtcNow });
         var service = new GrrWorksheetService(db);
-        var prior = await service.GetReadinessAsync(id);
         rows[0] = rows[0] with { Measurement = 6.25000000000000000001m };
-        await service.SaveAsync(id, prior.ConcurrencyToken, rows);
+        await SaveAsPreviousVersionAsync(db, id, rows);
         await db.SaveChangesAsync();
         var original = (await studies.GetAsync(id))!;
         var originalArr = await studies.GetAsync(arr);
@@ -365,7 +372,11 @@ public sealed class GrrWorksheetTests
         SaveMigrationEvidence(backup, "before.db");
         await db.Database.MigrateAsync();
         var run = await service.AnalyzeAsync(id, original.ConcurrencyToken, original.DatasetVersion, default);
-        Assert.Equal(original, await studies.GetAsync(id));
+        // Dữ liệu cũ mang cờ lỗi thời/Bản nháp; phân tích thành công chỉ cập nhật trạng thái quy trình (BUG-011),
+        // không đổi token, phiên bản dữ liệu hay các trường khác.
+        Assert.True(original.AnalysisOutdated);
+        Assert.Equal(StudyStatus.Draft, original.Status);
+        Assert.Equal(original with { Status = StudyStatus.Analyzed, AnalysisOutdated = false }, await studies.GetAsync(id));
         Assert.Equal(originalArr, await studies.GetAsync(arr));
         Assert.Equal(historic, await db.ReportRecords.AsNoTracking().Select(x => x.Id).SingleAsync());
         Assert.Equal(rows.Select(x => x.Measurement), (await service.LoadAsync(id)).Rows.Select(x => x.Measurement));
@@ -377,6 +388,26 @@ public sealed class GrrWorksheetTests
         Assert.False(await reader.ReadAsync());
         await reader.DisposeAsync();
         SaveMigrationEvidence(connection, "after.db");
+    }
+
+    /// <summary>Ghi số đo theo cách của phiên bản trước DEV-FIX-027A (luôn đặt AnalysisOutdated = true).</summary>
+    private static async Task SaveAsPreviousVersionAsync(AnalyzerDbContext db, Guid id, IReadOnlyList<GrrWorksheetRow> rows)
+    {
+        var study = await db.AnalysisStudies.SingleAsync(x => x.Id == id);
+        var existing = await db.GrrObservations.Where(x => x.StudyId == id).ToListAsync();
+        db.GrrObservations.RemoveRange(existing);
+        await db.SaveChangesAsync();
+        var now = DateTime.UtcNow;
+        db.GrrObservations.AddRange(rows.Where(x => x.Measurement.HasValue).Select(x => new GrrObservation
+        {
+            Id = Guid.NewGuid(), StudyId = id, PartId = x.PartId, OperatorId = x.OperatorId, Trial = x.Trial,
+            Measurement = x.Measurement!.Value, CreatedAtUtc = now, UpdatedAtUtc = now
+        }));
+        study.DatasetVersion++;
+        study.AnalysisOutdated = true;
+        study.UpdatedAtUtc = now;
+        study.ConcurrencyToken = Guid.NewGuid();
+        await db.SaveChangesAsync();
     }
 
     private static void SaveMigrationEvidence(SqliteConnection source, string filename)
