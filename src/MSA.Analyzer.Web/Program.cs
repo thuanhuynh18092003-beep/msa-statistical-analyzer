@@ -4,6 +4,14 @@ using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Web.Hosting;
 using System.Globalization;
 
+// BUG-019 (ADR-004 §4.5 bước 1): log console ghi UTF-8 cả khi stdout/stderr được chuyển hướng ra tệp hoặc pipe
+// (trên Windows .NET mặc định dùng code page OEM của console, chữ tiếng Việt có dấu bị lỗi mã). Đặt trước khi tạo logger.
+try { Console.OutputEncoding = System.Text.Encoding.UTF8; }
+catch (IOException)
+{
+    // Tiến trình không gắn console (SetConsoleOutputCP lỗi): giữ mã hóa mặc định, không chặn khởi động.
+}
+
 var vietnameseCulture = CultureInfo.GetCultureInfo("vi-VN");
 CultureInfo.DefaultThreadCurrentCulture = vietnameseCulture;
 CultureInfo.DefaultThreadCurrentUICulture = vietnameseCulture;
