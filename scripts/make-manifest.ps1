@@ -1,0 +1,43 @@
+﻿# Sinh source-manifest.txt (định dạng "đường_dẫn_tương_đối SHA256", CRLF, UTF-8 không BOM, sắp xếp theo Sort-Object của PowerShell).
+# Thuật toán giữ nguyên bản DEV-FIX-027A (Report_progress\TASK-027\DEV-FIX-027A\Test_Evidence\scripts\make-manifest.ps1),
+# đưa vào repo theo ADR-001 §4.1 (TASK-028).
+#
+# -Scope DEV-FIX-027A (mặc định, dùng từ DEV-FIX-027A):
+#   *.cs, *.cshtml, *.csproj, *.md, *.csv dưới src/tests/docs (trừ wwwroot\lib) + 2 LICENSE trong wwwroot\lib
+#   + appsettings*.json, Properties\launchSettings.json, wwwroot\css\site.css, wwwroot\js\site.js.
+# -Scope DEV-FIX-009 (phạm vi cũ, chỉ để sinh lại manifest TASK-025/DEV-FIX-009):
+#   *.cs, *.cshtml, *.csproj, *.md, *.csv dưới src/tests/docs (trừ wwwroot\lib) + 2 LICENSE trong wwwroot\lib.
+# Luôn loại các thư mục bin, obj, App_Data. Mặc định -Root là thư mục cha của scripts\.
+#
+# Ví dụ: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\make-manifest.ps1 -Out D:\tmp\source-manifest.txt
+param(
+  [string]$Root = '',
+  [Parameter(Mandatory = $true)][string]$Out,
+  [ValidateSet('DEV-FIX-027A', 'DEV-FIX-009')][string]$Scope = 'DEV-FIX-027A'
+)
+$ErrorActionPreference = "Stop"
+if ([string]::IsNullOrEmpty($Root)) { $Root = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..' }
+$rootFull = (Resolve-Path $Root).Path.TrimEnd('\')
+$licenses = @('src\MSA.Analyzer.Web\wwwroot\lib\chartjs\LICENSE.md', 'src\MSA.Analyzer.Web\wwwroot\lib\jquery-validation\LICENSE.md')
+$extra = @('src\MSA.Analyzer.Web\Properties\launchSettings.json', 'src\MSA.Analyzer.Web\wwwroot\css\site.css', 'src\MSA.Analyzer.Web\wwwroot\js\site.js')
+$extended = ($Scope -eq 'DEV-FIX-027A')
+$files = Get-ChildItem -Path (Join-Path $rootFull 'src'), (Join-Path $rootFull 'tests'), (Join-Path $rootFull 'docs') -Recurse -File |
+  ForEach-Object { [pscustomobject]@{ File = $_; Rel = $_.FullName.Substring($rootFull.Length + 1) } } |
+  Where-Object { $_.Rel -notmatch '\\(bin|obj|App_Data)\\' } |
+  Where-Object {
+    (($_.File.Extension -in @('.cs', '.cshtml', '.csproj', '.md', '.csv')) -and ($_.Rel -notmatch '\\wwwroot\\lib\\')) -or
+    ($_.Rel -in $licenses) -or
+    ($extended -and (($_.File.Name -like 'appsettings*.json') -or ($_.Rel -in $extra)))
+  } | Sort-Object Rel
+if (-not $extended) {
+  # Manifest DEV-FIX-009 được sắp theo StringComparer.OrdinalIgnoreCase ('_' đứng sau chữ cái).
+  # Đã kiểm (TASK-028): cách sắp này sinh lại đúng 74C32FD19E78E925FF7781D5126A406D5F318DD3E9DDBE0B03B427DDCFF7E2DB.
+  $byRel = @{}
+  foreach ($f in $files) { $byRel[$f.Rel] = $f }
+  $keys = [string[]]@($files | ForEach-Object { $_.Rel })
+  [Array]::Sort($keys, [StringComparer]::OrdinalIgnoreCase)
+  $files = foreach ($k in $keys) { $byRel[$k] }
+}
+$lines = foreach ($f in $files) { '{0} {1}' -f $f.Rel, (Get-FileHash $f.File.FullName -Algorithm SHA256).Hash }
+[IO.File]::WriteAllText($Out, (($lines -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding($false)))
+'{0} tệp; SHA-256 manifest = {1}' -f @($lines).Count, (Get-FileHash $Out -Algorithm SHA256).Hash

@@ -20,3 +20,28 @@ src/MSA.Analyzer.Web/App_Data/
 ## Operating system files
 .DS_Store
 Thumbs.db
+
+## TASK-028 (ADR-001 §4.3) — Dữ liệu và bí mật: không bao giờ commit
+**/App_Data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+appsettings.*.local.json
+secrets.json
+*.pfx
+*.p12
+*.key
+*.pem
+**/DataProtection-Keys/
+.env
+
+## TASK-028 (ADR-001 §4.3) — Sản phẩm build, publish, test, nhật ký
+publish/
+*.trx
+*.coverage
+logs/
+*.log
+playwright-report/
+test-results/
+node_modules/
