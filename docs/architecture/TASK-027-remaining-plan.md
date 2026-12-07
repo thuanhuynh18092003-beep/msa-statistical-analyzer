@@ -1,0 +1,251 @@
+# Đề xuất tách TASK-027 và kế hoạch các TASK tiếp theo
+
+> solution-architect, 06/12/2026. **Đề xuất**, chờ Project Owner quyết định. Tài liệu này không phải nghiệm thu và không đổi trạng thái TASK nào.
+> Căn cứ: `TASK-027_Security_Performance_Report.md`, DEV-FIX-027A/027B, QC-RETEST-027A/027B, `TASK-027_Quyet_dinh_Project_Owner.md`, ADR-001 đến ADR-007.
+
+## 1. Hiện trạng TASK-027
+
+| Phần | Trạng thái theo QC | Bằng chứng |
+|---|---|---|
+| E2E (bộ của QC, 75 ca chính thức) | 75 PASS / 0 FAIL / 0 SKIP | QC-RETEST-027B §5 |
+| Gia cố HTTP đợt 1 (DEV-FIX-027A): SP-01/BUG-013, BUG-010/SP-11, BUG-011, BUG-012, SP-03 (giai đoạn 1), SP-04, SP-07, SP-09, SP-10, SP-13, SP-14 | Đã đóng, hồi quy PASS | QC-RETEST-027A, QC-RETEST-027B §4.5 |
+| Gia cố HTTP đợt 2 (DEV-FIX-027B): BUG-014, BUG-015, BUG-016, SP-12, test mutant M02/M20/M29 | **PASS**, BUG-014/015/016 CLOSED | QC-RETEST-027B §1 |
+| Build/test snapshot DEV-FIX-027B | 0 lỗi, 0 cảnh báo; 195 PASS / 0 FAIL / 0 SKIP (3 lần) | manifest `25C41D258A579FA7DA7D2CC8A0D7F156A7ABF0CB32EAC16636F820E7313FEF8D`, 162 tệp |
+| Còn mở | SP-02, SP-05, SP-06, SP-15, CSP `unsafe-inline`, SP-16, BUG-017/018/019, RPO/RTO, triển khai máy chủ | QC-RETEST-027B §8: **NOT READY FOR ACCEPTANCE** cho TASK-027 tổng thể |
+
+QC nêu rõ: nếu tách phần "E2E + gia cố HTTP" thì phần đó đã đủ điều kiện về mặt QC để Project Owner xem xét.
+
+## 2. Đề xuất tách
+
+### 2.1 TASK-027 (thu hẹp phạm vi): "Kiểm thử E2E và gia cố HTTP"
+
+- **Phạm vi sau khi thu hẹp:** E2E + DEV-FIX-027A + DEV-FIX-027B như bảng mục 1 (các dòng đã PASS).
+- **Snapshot đề nghị xem xét:** manifest DEV-FIX-027B `25C41D25…FEF8D` (162 tệp).
+  Các tệp `docs/architecture/*.md` mới tạo trong lượt này nằm ngoài manifest đó. Chúng là tài liệu, không ảnh hưởng build/test.
+  Nếu Project Owner muốn snapshot nghiệm thu gồm cả ADR thì developer sinh manifest mới (chỉ khác ở `docs/architecture/`) và QC xác nhận chênh lệch chỉ là tài liệu.
+- **Điều kiện:** Project Owner ghi quyết định thu hẹp phạm vi vào `TASK-027_Quyet_dinh_Project_Owner.md`, rồi mới xem xét `Nghiệm thu`.
+  Việc nghiệm thu là quyết định riêng của Project Owner.
+- Phần bảo mật/hiệu năng còn mở chuyển sang TASK-028 đến TASK-039 bên dưới. Không còn hạng mục treo trong TASK-027.
+
+### 2.2 Ánh xạ hạng mục còn mở → TASK mới
+
+| Hạng mục | TASK mới | ADR |
+|---|---|---|
+| Git, gắn commit với manifest | TASK-028 | ADR-001 |
+| BUG-017, BUG-018, BUG-019 (bước 1), test còn thiếu theo mutant M31/M34/M36/M50/M64 | TASK-029 | ADR-004 §4.5 bước 1 (riêng BUG-019) |
+| SP-05 giới hạn cấu hình GR&R + phân trang Worksheet GR&R | TASK-030 | Không (đặc tả của msa-statistician) |
+| SP-06 khóa ghi khi phân tích, ngưỡng hiệu năng | TASK-031 | ADR-003 |
+| SP-15 Data Protection, logging tệp, HSTS/cookie Secure, `/healthz`, công cụ sao lưu, `web.config` | TASK-032 | ADR-004 |
+| Triển khai thử máy chủ, sao lưu/khôi phục/rollback, LAN, trình duyệt khác, IIS limits | TASK-033 | ADR-004 |
+| SP-02 đăng nhập, phân quyền, giới hạn tần suất, rủi ro đọc bỏ thân trước antiforgery | TASK-034 | ADR-002 |
+| SP-02 nhật ký kiểm toán, người thực hiện, dữ liệu cũ | TASK-035 | ADR-002 |
+| CSP bỏ `unsafe-inline` | TASK-036 | ADR-005 |
+| SP-16 nâng gói, SCA cho JS | TASK-037 | ADR-006 |
+| Hệ thống in QR (đặc tả) | TASK-038 | ADR-007 |
+| Quan sát còn mở: "Kết quả lịch sử" sau khi chỉ sửa mô tả; SQL tính lại trạng thái Study cũ; trang 400 Host không hợp lệ bằng tiếng Anh | TASK-039 (cần Project Owner quyết định) | Không |
+
+TASK-026 (Lịch sử phiên bản báo cáo, chưa thực hiện) giữ nguyên số. Khuyến nghị làm **sau TASK-035**, để mỗi phiên bản báo cáo ghi được người tạo (`ReportRecords.GeneratedByUserId`).
+Nếu Project Owner muốn làm sớm hơn, thêm cột đó dạng nullable ngay trong TASK-026.
+
+## 3. Danh sách TASK mới
+
+Quy ước chung cho mọi TASK: baseline theo manifest (và commit/tag sau TASK-028); Release build 0 lỗi/0 cảnh báo; toàn bộ hồi quy PASS, 0 SKIP;
+migration chỉ bổ sung; không đổi công thức thống kê; báo cáo theo thư mục của CLAUDE.md; QC độc lập kết luận; Project Owner nghiệm thu.
+
+### TASK-028: Đưa repo vào Git
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | `.gitattributes` (`* -text`), bổ sung `.gitignore`, `scripts/make-manifest.ps1`, remote nội bộ, commit/tag lịch sử theo ADR-001 §4.7, quy ước nhánh/commit/tag |
+| Phụ thuộc | ADR-001 APPROVED; PO-G1, PO-G2. Nên làm **ngay sau** khi Project Owner quyết định về TASK-027 thu hẹp, để commit đầu là trạng thái đã quyết định |
+| Vai trò | security-devops (cấu hình Git, remote, quét bí mật); developer (manifest, commit/tag); qc-tester (xác minh tag ↔ manifest); technical-writer (tùy chọn: hướng dẫn Git cho các vai trò) |
+| Hoàn thành khi | ADR-001 §9 đạt: checkout sạch `qc/DEV-FIX-027B` sinh lại đúng manifest `25C41D25…FEF8D`; `git ls-files` không có CSDL/bí mật/sản phẩm build; build/test trên checkout sạch 195 PASS, 0 SKIP |
+
+### TASK-029: Sửa lỗi S4 còn mở và bổ sung test
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | **BUG-017:** GET Worksheet/Export/Template/History GR&R, Worksheet/Import/Results AR&R với ID sai trả 404 trang tiếng Việt có bố cục (nêu rõ lựa chọn cho Export/Template). **BUG-018:** tách lý do `FormValueLength` khỏi `FormFieldLimit`, ghi `Limit` đúng loại. **BUG-019 bước 1:** `Console.OutputEncoding = UTF8` + test tiến trình có chuyển hướng stdout. **Test thiếu:** M31 (Import AR&R máy khách chậm), M34 (`DrainTimeout`/kết nối treo), M36 (chunked), M50 (bản xem trước lỗi bị loại khỏi bộ đệm), M64 (regex chặn phía trình duyệt AR&R chặt hơn), thân gần 30 MB |
+| Phụ thuộc | BUG-019: Project Owner duyệt ADR-004 §4.5 bước 1 (hoặc duyệt riêng hướng xử lý BUG-019). Phần còn lại không cần ADR |
+| Vai trò | developer; qc-tester (QC-RETEST, mutation M31/M34/M36/M50/M64 phải bị bắt) |
+| Hoàn thành khi | BUG-017/018/019 CLOSED theo bước retest trong từng BUG; mutant M31, M34, M36, M50, M64 bị test xUnit bắt (M19, M60 tương đương, giữ nguyên); E2E PASS |
+
+### TASK-030: Giới hạn cấu hình GR&R (SP-05) và phân trang Worksheet GR&R
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | (1) msa-statistician viết đặc tả giới hạn cấu hình GR&R (số chi tiết × người × lần, tổng số dòng), đồng bộ với giới hạn 10.000 dòng của bộ tính và giới hạn lưu 10.000 ô (BUG-013). Xử lý trường hợp 10.001–10.029 ô (QC-RETEST-027B §7.5). (2) Project Owner duyệt. (3) developer validate ở server khi tạo/sửa Study (thông báo tiếng Việt), phân trang Worksheet GR&R như AR&R nếu đặc tả giữ giới hạn lớn. Study cũ vượt giới hạn: không sửa dữ liệu, chỉ chặn phân tích/lưu với thông báo rõ |
+| Phụ thuộc | Đặc tả msa-statistician + Project Owner. Không cần ADR |
+| Vai trò | msa-statistician (đặc tả); developer; qc-tester |
+| Hoàn thành khi | Không tạo/sửa được Study vượt giới hạn đã duyệt (server từ chối, kể cả khi bỏ qua phía trình duyệt); GET Worksheet ở giới hạn tối đa ≤ 3 s (N2); Study cũ vượt giới hạn mở được, có thông báo; hồi quy và E2E PASS |
+
+### TASK-031: Rút ngắn khóa ghi khi phân tích (SP-06)
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | ADR-003 §4.1–4.2: phân tích ba pha (đọc trì hoãn → tính ngoài giao dịch → ghi ngắn có kiểm token), giới hạn phân tích đồng thời, chuỗi kết nối tường minh `Default Timeout=30`, test bất biến "mọi đường ghi đổi token", test tương tranh |
+| Phụ thuộc | ADR-003 APPROVED; PO-D3 (ngưỡng hiệu năng) |
+| Vai trò | developer; security-devops (chạy lại PERF-05/06); qc-tester (tính bất biến snapshot, mutation) |
+| Hoàn thành khi | ADR-003 §9 đạt: ghi chờ ≤ 500 ms trong lúc phân tích AR&R tối đa; 50 người dùng ảo ghi p95 ≤ 2 s, max ≤ 5 s, 0 lỗi; payload run chuẩn trùng byte |
+
+### TASK-032: Sẵn sàng triển khai: phần mã (ADR-004)
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | Data Protection bền vững (SP-15); Serilog tệp UTF-8 xoay vòng (nếu PO-T4 đồng ý); HSTS theo ADR-004 §4.3; cookie `Secure` khi HTTPS; `https_port`; `/healthz`; `web.config` mẫu với `maxAllowedContentLength=30000000`, `removeServerHeader`; công cụ `tools/MSA.Backup` (sao lưu trực tuyến + kiểm tra + SHA-256 + xoay vòng) có test; cập nhật `docs/operations/deployment.md`, `backup-restore.md` |
+| Phụ thuộc | ADR-004 APPROVED (ít nhất §4.3–4.7); PO-T3, PO-T4, PO-T5, PO-T7 |
+| Vai trò | developer; security-devops (review cấu hình); qc-tester |
+| Hoàn thành khi | ADR-004 §9 mục 1, 2, 3 (trên máy phát triển với IIS Express/Kestrel), 7 (`/healthz`); công cụ sao lưu tạo bản sao `integrity_check=ok` khi đang có ghi; khôi phục từ bản sao chạy được |
+
+### TASK-033: Triển khai thử máy chủ (staging) và diễn tập vận hành
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | Dựng máy chủ thử theo ADR-004 §4.1–4.3 (IIS/App Pool/NTFS/HTTPS/AllowedHosts); Task Scheduler sao lưu 1 tuần; diễn tập khôi phục (đo RTO) và rollback (bản cũ trên CSDL đã migrate); kiểm giới hạn request qua IIS (9 MiB, 29 MB, 31 MB); đo PERF-05 qua LAN từ nhiều máy; E2E trên Edge và Chrome từ máy khác; giám sát cơ bản. Các mục NOT VERIFIED của TASK-027 về IIS/HTTPS/LAN/trình duyệt được kiểm tại đây |
+| Phụ thuộc | TASK-032; PO-T1, PO-T2, PO-T6; có máy chủ thử |
+| Vai trò | security-devops (chủ trì); qc-tester (E2E, giới hạn, trình duyệt); technical-writer (sổ tay vận hành chính thức) |
+| Hoàn thành khi | ADR-004 §9 mục 3–10 đạt trên staging; `docs/operations/` chuyển từ "BẢN NHÁP" sang bản chính thức chờ PO duyệt |
+
+### TASK-034: Đăng nhập, phân quyền, giới hạn tần suất (SP-02 phần A)
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | ADR-002 §4.1–4.5 và §4.7: Identity cục bộ (hoặc Windows Auth theo PO-A1), trang đăng nhập/đăng xuất/đổi mật khẩu/quản trị người dùng, 5 vai trò, ma trận quyền, fallback policy, thuộc tính + bộ lọc quyền theo handler, test quét handler, kiểm quyền trước `UploadRequestGuard`, rate limiting, giới hạn 4 lượt đọc bỏ đồng thời, gắn UserId vào bộ đệm xem trước, lệnh tạo Admin đầu tiên, cập nhật toàn bộ test |
+| Phụ thuộc | ADR-002 APPROVED; PO-A1 đến PO-A4, PO-A6; TASK-032 (Data Protection, HTTPS); nên sau TASK-036 (CSP) |
+| Vai trò | developer; qc-tester (ma trận vai trò × handler, khóa, phiên, 429, đọc bỏ); security-devops (cookie Secure qua HTTPS, đo giới hạn tần suất trên staging); technical-writer (hướng dẫn người dùng/quản trị) |
+| Hoàn thành khi | ADR-002 §9 mục 1–7, 11–13 đạt |
+
+### TASK-035: Nhật ký kiểm toán và người thực hiện (SP-02 phần B)
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | ADR-002 §4.6: bảng `AuditEvents` + trigger chỉ thêm, ghi trong giao dịch, cột `CreatedByUserId`/`UpdatedByUserId`/`ExecutedByUserId` nullable, hiển thị "Không xác định (trước khi có đăng nhập)" cho dữ liệu cũ, trang nhật ký kiểm toán, tab lịch sử thao tác của Study |
+| Phụ thuộc | TASK-034; PO-A5 |
+| Vai trò | developer; qc-tester; technical-writer |
+| Hoàn thành khi | ADR-002 §9 mục 8–10 đạt; CSDL bản sao trước nâng cấp mở được, run cũ hiển thị đúng |
+
+### TASK-036: CSP bỏ `unsafe-inline`
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | ADR-005: chuyển 9 khối script, 2 script một dòng, `onsubmit`, `<style>`, 3 thuộc tính `style` ra tệp; bỏ importmap rỗng; CSP đích; `Permissions-Policy`; test quét HTML; mở rộng phạm vi manifest cho `wwwroot/js/pages/*.js` |
+| Phụ thuộc | ADR-005 APPROVED (PO-C1) |
+| Vai trò | developer; qc-tester |
+| Hoàn thành khi | ADR-005 §9 đạt (0 vi phạm CSP, lớp chặn phía trình duyệt và biểu đồ hoạt động) |
+
+### TASK-037: Cập nhật gói và quét SCA
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | ADR-006 §4.2 nhóm #1–#5 (bản vá 10.0.x, SCA JS, xunit.v3, PDFsharp 6.5, ClosedXML nếu có bản mới) và §4.3 (Central Package Management, lock file, kiểm DLL công cụ thiết kế trong gói publish). Mỗi nhóm một commit/DEV-FIX |
+| Phụ thuộc | ADR-006 APPROVED (PO-P1 đến PO-P3); TASK-028 (mỗi nhóm một commit) |
+| Vai trò | developer; security-devops (SCA, kiểm gói publish); qc-tester (báo cáo chuẩn PDF/Excel, danh sách test) |
+| Hoàn thành khi | ADR-006 §9 đạt cho từng nhóm |
+
+### TASK-038: Đặc tả hệ thống in QR
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | Đặc tả `docs/specs/SPEC-QR-PRINT-v1.0.md` trả lời 8 câu hỏi của ADR-007 §2; sau đó cập nhật ADR-007 thành bản chi tiết. **Không code** |
+| Phụ thuộc | ADR-007 (hướng) APPROVED (PO-Q1, PO-Q2). Có thể làm song song với TASK-031 đến TASK-035 |
+| Vai trò | Project Owner (yêu cầu nghiệp vụ); msa-statistician (tiêu chí "đạt" GR&R/AR&R); solution-architect (luồng, outbox, tích hợp); security-devops (mạng/máy in) |
+| Hoàn thành khi | Project Owner duyệt đặc tả; ADR-007 chi tiết ở trạng thái Đề xuất |
+
+### TASK-039: Các quan sát còn mở (cần Project Owner quyết định)
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | (1) Sửa **chỉ mô tả** Study (tên, mã…) đang đổi `ConcurrencyToken`, làm run hiện hành thành "Kết quả lịch sử" dù dữ liệu phân tích không đổi. Đề xuất: tách "token dữ liệu phân tích" (đổi khi dữ liệu/cấu hình phân tích đổi) khỏi token chống ghi đè của form mô tả. Thêm cột nullable, không sửa run cũ. Cần review ADR-003 §4.1 vì bất biến token liên quan. (2) Lệnh SQL tính lại trạng thái cho Study cũ `Draft` + `AnalysisOutdated=1` chưa có run (sau sao lưu). (3) Trang 400 khi Host không hợp lệ hiển thị tiếng Anh (do middleware Host Filtering trả trước khi tới trang trạng thái) |
+| Phụ thuộc | Project Owner chọn làm/không làm từng mục. Mục (1) cần solution-architect bổ sung thiết kế trước khi giao developer |
+| Vai trò | developer; qc-tester |
+| Hoàn thành khi | Theo từng mục được duyệt |
+
+## 4. Thứ tự ưu tiên khuyến nghị
+
+```text
+Bước 0  Project Owner: quyết định TASK-027 thu hẹp; duyệt ADR-001
+Bước 1  TASK-028 Git                                   (security-devops + developer)
+Bước 2  TASK-029 BUG S4 + test                         (developer)           ║ song song: TASK-030 đặc tả (msa-statistician)
+Bước 3  TASK-031 SP-06                                 (developer)           ║ song song: TASK-038 đặc tả QR (PO, statistician, architect)
+Bước 4  TASK-032 sẵn sàng triển khai (mã)              (developer)
+Bước 5  TASK-033 staging + diễn tập                    (security-devops, QC) ║ song song: TASK-036 CSP (developer)
+Bước 6  TASK-034 đăng nhập/phân quyền                  (developer)
+Bước 7  TASK-035 kiểm toán                             (developer)
+Bước 8  TASK-030 phần mã (khi đặc tả đã duyệt; có thể chèn sớm hơn nếu đặc tả xong sớm)
+Bước 9  TASK-026 lịch sử phiên bản báo cáo; TASK-037 nâng gói; TASK-039 (nếu duyệt)
+```
+
+Lý do:
+- Git trước tiên: mọi TASK sau có commit/tag, rollback source dễ, nâng gói tách commit.
+- TASK-029 nhỏ, đóng hết BUG đang mở, bổ sung test chặn hồi quy cho phần gia cố HTTP vừa làm.
+- SP-06 trước đăng nhập: đăng nhập thêm ghi kiểm toán vào giao dịch; nên rút ngắn giao dịch phân tích trước.
+- Data Protection bền vững và HTTPS (TASK-032/033) là điều kiện kỹ thuật của cookie đăng nhập (ADR-002 §6).
+- CSP trước đăng nhập để các trang mới không phải viết lại.
+- SP-02 là mức High. Đây là **điều kiện go-live**, dù xếp sau về thứ tự kỹ thuật.
+
+**Cổng đưa vào dùng thật (go-live) đề xuất:** TASK-031, 032, 033, 034, 035 đạt QC và được Project Owner nghiệm thu; TASK-036 khuyến nghị.
+Trước đó chỉ chạy thử trong mạng giới hạn (VLAN/tường lửa, như `deployment.md` §9).
+
+Developer là một vai trò, nên các TASK của developer làm tuần tự theo thứ tự trên. Các TASK chỉ có tài liệu (030 đặc tả, 038) và vận hành (033) chạy song song.
+
+## 5. Quyết định Project Owner cần đưa ra
+
+Mỗi câu có lựa chọn khuyến nghị (**in đậm**). Nhóm "Cần ngay" chặn các bước 0–2.
+
+### Cần ngay
+
+| # | Câu hỏi | Khuyến nghị |
+|---|---|---|
+| Q1 | Tách TASK-027 thành phần "E2E + gia cố HTTP" (xem xét nghiệm thu trên manifest `25C41D25…FEF8D`) và chuyển phần còn lại sang TASK-028 đến TASK-039? | **Có** |
+| Q2 | Duyệt ADR-001 (Git, `* -text`, trunk + nhánh theo TASK, tag `qc/`, `accept/`, `release/`, giữ manifest SHA-256 song song)? | **Có** |
+| Q3 (PO-G1) | Có máy chủ Git nội bộ không? | **Dùng nếu có; nếu không, bare repo trên máy chủ nội bộ có sao lưu** |
+| Q4 (PO-G2) | Dựng lịch sử Git từ snapshot TASK-025 và DEV-FIX-027A nếu bản sao khớp manifest? | **Có** |
+| Q5 | Duyệt hướng xử lý BUG-019 bước 1 (`Console.OutputEncoding = UTF8`, không thêm thư viện) để đưa vào TASK-029? | **Có** |
+| Q6 | Giao msa-statistician đặc tả giới hạn GR&R (SP-05)? | **Có**, đồng bộ với giới hạn 10.000 dòng |
+
+### Cần trước TASK-031 đến TASK-033
+
+| # | Câu hỏi | Khuyến nghị |
+|---|---|---|
+| Q7 (PO-D1) | Số người dùng dự kiến 2 năm tới (tổng / đồng thời cao điểm / số trạm nhập liệu)? | Giả định ≤ 50 tài khoản, ≤ 20 đồng thời → **giữ SQLite** |
+| Q8 (PO-D3) | Duyệt ngưỡng hiệu năng N1–N8, chỉnh N8 thành "ghi p95 ≤ 2 s, max ≤ 5 s"? | **Duyệt** |
+| Q9 (PO-T1) | Máy chủ có/được cài IIS? | **IIS in-process**; không được thì Windows Service + Kestrel |
+| Q10 (PO-T2) | Tên DNS nội bộ cho ứng dụng; có CA nội bộ (AD CS)? | **Dùng chứng chỉ CA nội bộ** |
+| Q11 (PO-T3) | RPO/RTO? | **RPO ≤ 4 giờ trong ca, ≤ 24 giờ ngoài ca; RTO ≤ 1 giờ** |
+| Q12 (PO-T4) | Thêm Serilog cho log tệp UTF-8 xoay vòng? | **Có** |
+| Q13 (PO-T5) | Thời hạn giữ log ứng dụng? | **90 ngày** |
+| Q14 (PO-T7) | Công cụ sao lưu .NET trong repo thay vì cài `sqlite3.exe`? | **Có** |
+| Q15 (PO-T6) | IT dùng công cụ giám sát nào; có NAS để chép bản sao ra ngoài máy chủ? | (thông tin) |
+
+### Cần trước TASK-034/035/036
+
+| # | Câu hỏi | Khuyến nghị |
+|---|---|---|
+| Q16 (PO-A1) | Mọi người dùng (kể cả công nhân nhập liệu) có tài khoản AD riêng và không dùng chung máy Windows? | Nếu không chắc chắn → **Identity cục bộ** |
+| Q17 (PO-A2) | 5 vai trò: Quản trị, Kỹ sư MSA, Nhập liệu, Người phê duyệt, Người xem? | **Có** |
+| Q18 (PO-A3) | Người xem được xuất PDF/Excel? | **Không** (chỉ xem trước/in) |
+| Q19 (PO-A4) | Giới hạn người nhập liệu theo Study/bộ phận? | **Chưa** |
+| Q20 (PO-A5) | Thời hạn lưu nhật ký kiểm toán? | **Không tự xóa**, tối thiểu bằng thời hạn lưu hồ sơ MSA |
+| Q21 (PO-A6) | Phê duyệt bốn mắt (người phân tích không tự phê duyệt)? | **Bắt buộc** |
+| Q22 (PO-A7) | Dùng thật trước khi xong TASK-034/035? | **Không**, chỉ chạy thử mạng giới hạn |
+| Q23 (PO-C1) | CSP: chuyển script ra tệp (không nonce)? | **Có** |
+
+### Có thể quyết sau
+
+| # | Câu hỏi | Khuyến nghị |
+|---|---|---|
+| Q24 (PO-P1) | Ở lại .NET 10 LTS, hoãn EF Core 11? | **Có** |
+| Q25 (PO-P2) | Cập nhật bản vá hằng tháng thành việc định kỳ? | **Có** |
+| Q26 (PO-Q1) | In QR là mô-đun trong solution này (outbox)? | **Có** |
+| Q27 (PO-Q2) | Repo `calibration-management-system`? | **Dừng/đóng băng, không gộp mã**; mở ADR riêng nếu cần quản lý hiệu chuẩn |
+| Q28 | TASK-039: tách token "dữ liệu phân tích" khỏi token sửa mô tả? | **Có**, sau TASK-035 |
+| Q29 | TASK-026 làm sau TASK-035 (để có người tạo báo cáo)? | **Có** |
+
+## 6. Ghi chú cho các vai trò
+
+- **developer:** chưa có TASK nào trong tài liệu này được phép bắt đầu trước quyết định của Project Owner. Phát hiện ngoài phạm vi tiếp tục ghi vào báo cáo.
+- **qc-tester:** các ca NOT VERIFIED của TASK-027 (IIS, HTTPS, LAN, Chrome/Firefox, nhiều máy) chuyển sang TASK-033. Mutation còn sống chuyển sang TASK-029.
+- **security-devops:** `docs/operations/*` vẫn là bản nháp; cập nhật theo ADR-004 sau khi duyệt (TASK-032/033).
+- **msa-statistician:** TASK-030 (giới hạn GR&R), TASK-038 (tiêu chí "đạt" cho QR), ADR-006 nhóm #7 (MathNet).
+- **technical-writer:** hướng dẫn đăng nhập/vai trò (TASK-034/035), sổ tay vận hành (TASK-033), hướng dẫn Git (TASK-028, tùy chọn).
+- **Manifest:** các tệp mới `docs/architecture/*.md` của lượt này sẽ xuất hiện là "tệp mới" ở lượt baseline kế tiếp. Đây là thay đổi tài liệu hợp lệ của solution-architect.
