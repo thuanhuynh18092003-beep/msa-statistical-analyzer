@@ -2,12 +2,12 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **Đề xuất (PROPOSED)** |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) |
 | Ngày đề xuất | 06/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-06 trong `TASK-027_Security_Performance_Report.md` §3 và §5.3; `PERF-05-concurrency.txt`, `PERF-06-write-during-analysis.txt`; QC-RETEST-027B §4.4 (3,8 s CPU mỗi lần xem trước 10.000 dòng) |
 | Liên quan | ADR-002 (kiểm toán ghi cùng giao dịch, giới hạn phân tích đồng thời), ADR-004 (một tiến trình, sao lưu), ADR-007 (outbox lệnh in), TASK-031 |
-| Project Owner duyệt | (để trống) |
+| Project Owner duyệt | 07/12/2026: APPROVED theo khuyến nghị. PO-D1: giả định ≤ 50 tài khoản, ≤ 20 đồng thời → **giữ SQLite**. PO-D2: thông tin, chưa cung cấp (chỉ cần khi điều kiện 4.3 kích hoạt). PO-D3: **duyệt** ngưỡng N1–N8, N8 = "ghi p95 ≤ 2 s, max ≤ 5 s". |
 
 ## 1. Bối cảnh
 

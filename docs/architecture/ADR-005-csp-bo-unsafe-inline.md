@@ -2,12 +2,12 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **Đề xuất (PROPOSED)** |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) |
 | Ngày đề xuất | 06/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-03 (giai đoạn 2); DEV-FIX-027A §3 SP-03 và §7.4; QC-RETEST-027B §8 ("CSP còn `unsafe-inline`") |
 | Liên quan | ADR-002 (trang đăng nhập/quản trị mới), ADR-006 (nâng thư viện JS), TASK-036 |
-| Project Owner duyệt | (để trống) |
+| Project Owner duyệt | 07/12/2026: APPROVED theo khuyến nghị. PO-C1: lựa chọn A (chuyển script ra tệp), không dùng nonce. |
 
 ## 1. Bối cảnh
 

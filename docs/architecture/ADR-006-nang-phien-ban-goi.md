@@ -2,12 +2,12 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **Đề xuất (PROPOSED)** |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) |
 | Ngày đề xuất | 06/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-16; `Security_Performance\Test_Evidence\packages\outdated.txt`, `vulnerable.txt`, `deprecated.txt` (05/12/2026) |
 | Liên quan | ADR-001 (mỗi lần nâng là một commit), ADR-005 (thư viện JS không được cần `unsafe-eval`), TASK-037 |
-| Project Owner duyệt | (để trống; có thể duyệt từng dòng của bảng 4.2) |
+| Project Owner duyệt | 07/12/2026: APPROVED theo khuyến nghị. PO-P1: ở lại .NET 10 LTS, hoãn EF Core 11. PO-P2: cập nhật bản vá hằng tháng thành việc định kỳ (vẫn qua QC). PO-P3: xunit.v3 trước PDFsharp. |
 
 ## 1. Bối cảnh
 

@@ -2,12 +2,12 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **Đề xuất (PROPOSED)** |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) |
 | Ngày đề xuất | 06/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-02 (High) trong `TASK-027_Security_Performance_Report.md`; QC-RETEST-027B §4.3 ("bộ đọc bỏ chạy trước kiểm antiforgery") và §7.1, §7.4; DEV-FIX-027B §3.3, §7.6 |
 | Liên quan | ADR-004 (HTTPS, khóa Data Protection), ADR-003 (giao dịch ghi), ADR-005 (trang mới không có script nội tuyến), ADR-007 (phê duyệt, in QR), TASK-034, TASK-035 |
-| Project Owner duyệt | (để trống) |
+| Project Owner duyệt | 07/12/2026: APPROVED toàn bộ theo khuyến nghị. PO-A1: chưa xác nhận mọi người dùng có tài khoản AD riêng → **Identity cục bộ**. PO-A2: 5 vai trò. PO-A3: Viewer **không** xuất PDF/Excel (chỉ xem trước/in). PO-A4: **chưa** giới hạn theo Study/bộ phận. PO-A5: nhật ký kiểm toán **không tự xóa**, tối thiểu bằng thời hạn lưu hồ sơ MSA. PO-A6: phê duyệt bốn mắt **bắt buộc**. PO-A7: **không** go-live trước khi xong TASK-034/035, chỉ chạy thử mạng giới hạn. |
 
 ## 1. Bối cảnh
 

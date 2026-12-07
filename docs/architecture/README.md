@@ -18,12 +18,12 @@
 | Số | Tiêu đề | Trạng thái | Nguồn |
 |---|---|---|---|
 | [ADR-001](ADR-001-quan-ly-source-git.md) | Quản lý source bằng Git và quan hệ với manifest SHA-256 | APPROVED 07/12/2026 | Khoảng trống CLAUDE.md, TASK-027 §6 |
-| [ADR-002](ADR-002-dang-nhap-phan-quyen-kiem-toan.md) | Đăng nhập, phân quyền, nhật ký kiểm toán, giới hạn tần suất | Đề xuất | SP-02, QC-RETEST-027B §4.3 và §7 |
-| [ADR-003](ADR-003-csdl-nhieu-nguoi-dung-dong-thoi.md) | CSDL cho nhiều người dùng đồng thời | Đề xuất | SP-06, PERF-05/06 |
-| [ADR-004](ADR-004-trien-khai-may-chu-nha-may.md) | Triển khai máy chủ nhà máy, HTTPS, Data Protection, logging, sao lưu, phát hành | Đề xuất | SP-08/09/10/15, BUG-019, `docs/operations/` |
-| [ADR-005](ADR-005-csp-bo-unsafe-inline.md) | CSP bỏ `'unsafe-inline'` | Đề xuất | SP-03 giai đoạn 2 |
-| [ADR-006](ADR-006-nang-phien-ban-goi.md) | Nâng phiên bản gói major và chính sách cập nhật gói | Đề xuất | SP-16 |
-| [ADR-007](ADR-007-he-thong-in-qr-huong-kien-truc.md) | Hệ thống in QR tự động: hướng kiến trúc sơ bộ, số phận repo `calibration-management-system` | Đề xuất (sơ bộ, chờ đặc tả) | CLAUDE.md "Giai đoạn sau" |
+| [ADR-002](ADR-002-dang-nhap-phan-quyen-kiem-toan.md) | Đăng nhập, phân quyền, nhật ký kiểm toán, giới hạn tần suất | APPROVED 07/12/2026 | SP-02, QC-RETEST-027B §4.3 và §7 |
+| [ADR-003](ADR-003-csdl-nhieu-nguoi-dung-dong-thoi.md) | CSDL cho nhiều người dùng đồng thời | APPROVED 07/12/2026 | SP-06, PERF-05/06 |
+| [ADR-004](ADR-004-trien-khai-may-chu-nha-may.md) | Triển khai máy chủ nhà máy, HTTPS, Data Protection, logging, sao lưu, phát hành | APPROVED 07/12/2026 | SP-08/09/10/15, BUG-019, `docs/operations/` |
+| [ADR-005](ADR-005-csp-bo-unsafe-inline.md) | CSP bỏ `'unsafe-inline'` | APPROVED 07/12/2026 | SP-03 giai đoạn 2 |
+| [ADR-006](ADR-006-nang-phien-ban-goi.md) | Nâng phiên bản gói major và chính sách cập nhật gói | APPROVED 07/12/2026 | SP-16 |
+| [ADR-007](ADR-007-he-thong-in-qr-huong-kien-truc.md) | Hệ thống in QR tự động: hướng kiến trúc sơ bộ, số phận repo `calibration-management-system` | APPROVED (hướng) 07/12/2026, chi tiết chờ đặc tả TASK-038 | CLAUDE.md "Giai đoạn sau" |
 
 Kế hoạch tách TASK-027 và các TASK tiếp theo: [TASK-027-remaining-plan.md](TASK-027-remaining-plan.md).
 

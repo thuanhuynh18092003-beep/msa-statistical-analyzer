@@ -2,12 +2,12 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **Đề xuất (PROPOSED), sơ bộ.** Chỉ chốt **hướng**: xây trong solution này hay tách dịch vụ, và số phận repo `calibration-management-system`. Thiết kế chi tiết chờ đặc tả nghiệp vụ (TASK-038) |
+| Trạng thái | **APPROVED (hướng kiến trúc), Project Owner 07/12/2026, theo khuyến nghị.** Chỉ chốt **hướng**: xây trong solution này hay tách dịch vụ, và số phận repo `calibration-management-system`. Thiết kế chi tiết chờ đặc tả nghiệp vụ (TASK-038) |
 | Ngày đề xuất | 06/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | CLAUDE.md "Giai đoạn sau: hệ thống in QR tự động khi kết quả đạt (cần đặc tả trước khi code)"; `D:\thuancoder\calibration-management-system\PROJECT_CONTEXT.md` |
 | Liên quan | ADR-002 (phê duyệt, quyền `qr.print`, kiểm toán), ADR-003 (outbox trong cùng CSDL), ADR-004 (mạng tới máy in), TASK-038 |
-| Project Owner duyệt | (để trống) |
+| Project Owner duyệt | 07/12/2026: duyệt **hướng** theo khuyến nghị. PO-Q1: hướng A (mô-đun trong solution này, outbox). PO-Q2: dừng/đóng băng `calibration-management-system`, không gộp mã. PO-Q3: đặc tả QR (TASK-038) song song với TASK-034/035, chỉ tài liệu. Thiết kế chi tiết vẫn chờ đặc tả TASK-038. |
 
 ## 1. Bối cảnh
 

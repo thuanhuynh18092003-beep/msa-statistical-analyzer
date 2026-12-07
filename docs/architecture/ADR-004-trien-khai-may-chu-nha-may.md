@@ -2,12 +2,12 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **Đề xuất (PROPOSED)** |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) |
 | Ngày đề xuất | 06/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-08, SP-09, SP-10, SP-15 (`TASK-027_Security_Performance_Report.md`); BUG-019; QC-RETEST-027B §9 (IIS/limits NOT VERIFIED); DEV-FIX-027B §3.3 (bảng giới hạn theo tầng); bản nháp `docs/operations/deployment.md`, `docs/operations/backup-restore.md` |
 | Liên quan | ADR-001 (tag phát hành), ADR-002 (cookie Secure, khóa Data Protection), ADR-003 (một tiến trình SQLite), ADR-006 (runtime), TASK-032, TASK-033 |
-| Project Owner duyệt | (để trống; có thể duyệt từng mục 4.x) |
+| Project Owner duyệt | 07/12/2026: APPROVED toàn bộ theo khuyến nghị. PO-T1: **IIS in-process** (không được thì Windows Service + Kestrel). PO-T2: dùng chứng chỉ **CA nội bộ**; tên DNS chưa cung cấp. PO-T3: **RPO ≤ 4 giờ trong ca, ≤ 24 giờ ngoài ca; RTO ≤ 1 giờ**. PO-T4: **có** thêm Serilog. PO-T5: giữ log **90 ngày**. PO-T6: thông tin, chưa cung cấp. PO-T7: **có** công cụ sao lưu .NET trong repo. |
 
 ## 1. Bối cảnh
 
