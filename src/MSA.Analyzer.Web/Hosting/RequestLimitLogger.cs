@@ -7,10 +7,12 @@ public enum RequestLimitKind
 {
     /// <summary>Số trường của biểu mẫu (<c>FormOptions.ValueCountLimit</c>).</summary>
     FormValueCount,
-    /// <summary>Độ dài một giá trị/khóa hoặc phần đầu multipart của biểu mẫu.</summary>
+    /// <summary>Độ dài một giá trị (<c>FormOptions.ValueLengthLimit</c>) hoặc phần đầu multipart của biểu mẫu.</summary>
     FormValueLength,
     /// <summary>Dung lượng thân yêu cầu (<c>MaxRequestBodySize</c> hoặc giới hạn tải lên của ứng dụng).</summary>
-    BodySize
+    BodySize,
+    /// <summary>BUG-018: độ dài tên (khóa) của một trường biểu mẫu (<c>FormOptions.KeyLengthLimit</c>).</summary>
+    FormKeyLength
 }
 
 /// <summary>

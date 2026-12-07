@@ -7,7 +7,17 @@ using Microsoft.AspNetCore.Mvc.Core.Infrastructure;
 
 namespace MSA.Analyzer.Web.Hosting;
 
-public enum RequestFailureReason { None, FormFieldLimit, TooLarge, Antiforgery }
+/// <summary>Nguyên nhân yêu cầu bị từ chối trước khi tới handler.</summary>
+public enum RequestFailureReason
+{
+    None,
+    /// <summary>Vượt số trường của biểu mẫu (<c>FormOptions.ValueCountLimit</c>).</summary>
+    FormFieldLimit,
+    TooLarge,
+    Antiforgery,
+    /// <summary>BUG-018: tên/giá trị của một trường (hoặc phần đầu multipart) dài vượt giới hạn; không liên quan số trường.</summary>
+    FormValueLength
+}
 
 /// <summary>Kết quả chẩn đoán: nguyên nhân, và (nếu là vượt giới hạn) loại giới hạn cùng giá trị giới hạn.</summary>
 public sealed record RequestFailureDiagnosis(RequestFailureReason Reason, RequestLimitKind? Kind = null, long? Limit = null);
@@ -43,6 +53,41 @@ public sealed partial class RequestFailureFilter(RequestLimitLogger limitLogger)
     [GeneratedRegex(@"\d+")]
     private static partial Regex Number();
 
+    [GeneratedRegex(@"Form value count limit (\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex ValueCountLimit();
+
+    [GeneratedRegex(@"value length limit (\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex ValueLengthLimit();
+
+    [GeneratedRegex(@"key length limit (\d+)", RegexOptions.IgnoreCase)]
+    private static partial Regex KeyLengthLimit();
+
+    private static long? GroupValue(Match match) =>
+        long.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
+
+    /// <summary>
+    /// BUG-018: phân loại lỗi đọc biểu mẫu (<see cref="InvalidDataException"/> của FormReader/MultipartReader) theo thông điệp
+    /// và lấy đúng giá trị giới hạn của loại đó. Trước đây mọi lỗi được gộp vào "số trường" và Limit là số đầu tiên trong thông điệp.
+    /// <list type="bullet">
+    /// <item>"Form value count limit {n} exceeded." → <see cref="RequestFailureReason.FormFieldLimit"/>, <see cref="RequestLimitKind.FormValueCount"/>, Limit = n.</item>
+    /// <item>"Form value length limit {v} exceeded." và "Form key length limit {k} or value length limit {v} exceeded."
+    /// (một đoạn dài hơn bộ đệm đọc, FormReader không phân biệt khóa hay giá trị) → <see cref="RequestLimitKind.FormValueLength"/>, Limit = v.</item>
+    /// <item>"Form key length limit {k} exceeded." → <see cref="RequestLimitKind.FormKeyLength"/>, Limit = k.</item>
+    /// <item>Lỗi khác (giới hạn phần đầu multipart…) → <see cref="RequestLimitKind.FormValueLength"/>, Limit = số đầu tiên trong thông điệp.</item>
+    /// </list>
+    /// Ba trường hợp sau dùng <see cref="RequestFailureReason.FormValueLength"/>: trang 400 nói về độ dài trường, không nói về số ô dữ liệu.
+    /// </summary>
+    public static RequestFailureDiagnosis ClassifyFormError(string message)
+    {
+        if (ValueCountLimit().Match(message) is { Success: true } count)
+            return new(RequestFailureReason.FormFieldLimit, RequestLimitKind.FormValueCount, GroupValue(count));
+        if (ValueLengthLimit().Match(message) is { Success: true } value)
+            return new(RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, GroupValue(value));
+        if (KeyLengthLimit().Match(message) is { Success: true } key)
+            return new(RequestFailureReason.FormValueLength, RequestLimitKind.FormKeyLength, GroupValue(key));
+        return new(RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, LimitFrom(message));
+    }
+
     private static long? LimitFrom(string message) =>
         Number().Match(message) is { Success: true } m && long.TryParse(m.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
             ? value : null;
@@ -66,10 +111,7 @@ public sealed partial class RequestFailureFilter(RequestLimitLogger limitLogger)
         }
         catch (InvalidDataException e)
         {
-            // "Form value count limit {n} exceeded." hoặc giới hạn độ dài khóa/giá trị/phần đầu multipart.
-            var kind = e.Message.Contains("count limit", StringComparison.OrdinalIgnoreCase)
-                ? RequestLimitKind.FormValueCount : RequestLimitKind.FormValueLength;
-            return new(RequestFailureReason.FormFieldLimit, kind, LimitFrom(e.Message));
+            return ClassifyFormError(e.Message);
         }
         catch (BadHttpRequestException e) when (e.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {

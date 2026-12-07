@@ -32,6 +32,12 @@ public sealed class StatusCodeModel : PageModel
             (400, RequestFailureReason.FormFieldLimit) => new("Biểu mẫu vượt giới hạn số ô dữ liệu",
                 $"Biểu mẫu gửi lên có nhiều hơn {WorksheetModel.MaxFormFields - 32:N0} ô dữ liệu, vượt giới hạn của một lần lưu. " +
                 "Hãy điều chỉnh cấu hình nghiên cứu hoặc nhập dữ liệu bằng tệp CSV/XLSX.", true),
+            // BUG-018: một trường quá dài là nguyên nhân khác với vượt số ô dữ liệu.
+            (400, RequestFailureReason.FormValueLength) => new("Biểu mẫu có trường dữ liệu quá dài",
+                $"Một trường của biểu mẫu có tên hoặc giá trị dài vượt giới hạn cho phép của máy chủ (tên tối đa " +
+                $"{Microsoft.AspNetCore.WebUtilities.FormReader.DefaultKeyLengthLimit:N0} ký tự, giá trị tối đa " +
+                $"{Microsoft.AspNetCore.WebUtilities.FormReader.DefaultValueLengthLimit / (1024 * 1024)} MiB). " +
+                "Hãy kiểm tra lại nội dung đã nhập hoặc dán vào biểu mẫu.", true),
             (413, _) => new("Dữ liệu gửi lên vượt giới hạn dung lượng",
                 $"Tệp hoặc biểu mẫu vượt giới hạn cho phép (mỗi lần gửi tối đa {UploadLimits.MaxRequestBytes / (1024 * 1024)} MiB): tệp nhập GR&R tối đa {GrrFileService.MaxBytes / 1_000_000} MB, " +
                 $"tệp nhập AR&R tối đa {ArrFileService.MaximumBytes / (1024 * 1024)} MiB. Hãy chọn tệp nhỏ hơn hoặc chia tệp.", true),
