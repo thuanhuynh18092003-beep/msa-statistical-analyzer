@@ -14,8 +14,9 @@ public sealed class HistoryModel(GrrWorksheetService service) : PageModel
     {
         if (!ModelState.IsValid) return NotFound();
         var history = await service.GetHistoryAsync(studyId, pageNumber, ct);
-        if (history is null) return NotFound("Không tìm thấy nghiên cứu GR&R.");
-        if (pageNumber > 1 && history.Entries.Count == 0) return NotFound("Không tìm thấy trang lịch sử.");
+        // BUG-017: 404 không kèm nội dung để hiện trang "Không tìm thấy" tiếng Việt có bố cục.
+        if (history is null) return NotFound();
+        if (pageNumber > 1 && history.Entries.Count == 0) return NotFound();
 
         StudyId = studyId;
         PageNumber = pageNumber;

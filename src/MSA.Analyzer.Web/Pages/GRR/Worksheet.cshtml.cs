@@ -49,7 +49,8 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
             await LoadAsync(studyId, ct);
             return Page();
         }
-        catch (StudyOperationException e) { return NotFound(e.Message); }
+        // BUG-017: 404 không kèm nội dung để hiện trang "Không tìm thấy" tiếng Việt có bố cục.
+        catch (StudyOperationException) { return NotFound(); }
     }
 
     public async Task<IActionResult> OnPostSaveAsync(Guid studyId, CancellationToken ct)
@@ -178,7 +179,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         if (!ModelState.IsValid || format is not ("csv" or "xlsx")) return BadRequest();
         List<GrrWorksheetRow> rows;
         try { (_, rows) = await service.LoadAsync(studyId, ct); }
-        catch (StudyOperationException e) { return NotFound(e.Message); }
+        catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 HTML (tải tệp cũng vậy)
         return format == "csv" ? File(files.ExportCsv(rows), "text/csv; charset=utf-8", "GRR.csv") :
             File(files.ExportXlsx(rows, false), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR.xlsx");
     }
@@ -188,7 +189,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         if (!ModelState.IsValid) return NotFound();
         List<GrrWorksheetRow> rows;
         try { (_, rows) = await service.LoadAsync(studyId, ct); }
-        catch (StudyOperationException e) { return NotFound(e.Message); }
+        catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 HTML (tải tệp cũng vậy)
         return File(files.ExportXlsx(rows, true), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR_Template.xlsx");
     }
 

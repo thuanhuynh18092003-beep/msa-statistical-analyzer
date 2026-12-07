@@ -58,7 +58,7 @@ public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService fi
             await LoadAsync(studyId, ct);
             return Page();
         }
-        catch (StudyOperationException ex) { return NotFound(ex.Message); }
+        catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 tiếng Việt có bố cục
     }
 
     public async Task<IActionResult> OnPostPreviewAsync(Guid studyId, CancellationToken ct)

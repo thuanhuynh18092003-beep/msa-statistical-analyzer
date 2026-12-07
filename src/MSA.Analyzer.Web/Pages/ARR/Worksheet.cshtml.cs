@@ -29,7 +29,7 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
             Token = Worksheet.Study.ConcurrencyToken;
             return Page();
         }
-        catch (StudyOperationException ex) { return NotFound(ex.Message); }
+        catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 tiếng Việt có bố cục
     }
 
     public async Task<IActionResult> OnPostAnalyzeAsync(Guid studyId, int pageNumber, int datasetVersion, CancellationToken ct)

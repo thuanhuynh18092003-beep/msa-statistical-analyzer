@@ -12,7 +12,7 @@ public sealed class ResultsModel(ArrAnalysisService analysis) : PageModel
     public async Task<IActionResult> OnGetAsync(Guid studyId, Guid resultId, int pageNumber = 1, CancellationToken ct = default)
     {
         var result = await analysis.GetAsync(studyId, resultId, ct);
-        if (result is null) return NotFound("Không tìm thấy kết quả AR&R.");
+        if (result is null) return NotFound(); // BUG-017: trang 404 tiếng Việt có bố cục
         Analysis = result;
         PageNumber = pageNumber;
         return Page();
