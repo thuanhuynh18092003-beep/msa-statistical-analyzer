@@ -243,6 +243,15 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         if (Request.Method != "POST") RestoreWorksheetMeasurements();
     }
 
+    /// <summary>
+    /// TASK-030 (N2): lỗi của ô đo thứ <paramref name="index"/>, cho ra cùng HTML với <c>asp-validation-for="Measurements[i]"</c>
+    /// nhưng không tạo biểu thức mô hình cho từng dòng (10.000 lần ở cấu hình tối đa).
+    /// </summary>
+    public string? MeasurementError(int index) =>
+        ModelState.TryGetValue($"Measurements[{index}]", out var entry) && entry.Errors.Count > 0
+            ? (entry.Errors.FirstOrDefault(error => !string.IsNullOrEmpty(error.ErrorMessage)) ?? entry.Errors[0]).ErrorMessage
+            : null;
+
     /// <summary>LIM-023: từ chối POST Lưu/Kiểm tra/Xem trước/Xác nhận nhập/Phân tích của Study ngoài giới hạn; trả 200 kèm E-LIM-LEGACY, không ghi gì.</summary>
     private PageResult RejectOutsideLimits()
     {
