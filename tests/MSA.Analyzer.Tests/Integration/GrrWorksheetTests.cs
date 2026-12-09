@@ -238,6 +238,9 @@ public sealed class GrrWorksheetTests
         var request = Request("INVALID-DESIGN");
         request.NumberOfParts = parts; request.NumberOfAppraisers = ops; request.NumberOfTrials = trials;
         if (arr) { request.Type = StudyType.Arr; request.AnalysisMethod = AnalysisMethodCatalog.AttributeAgreement; }
+        // TASK-030 (SPEC-GRR-LIMITS LIM-001..003): GR&R có chiều = 1 không còn tạo được qua StudyService; tạo 2×2×2 đủ số đo,
+        // rồi đặt cấu hình cũ bằng SQL (mô phỏng CSDL trước TASK-030). Trước TASK-030 test này tạo trực tiếp qua CreateAsync.
+        if (!arr) request.NumberOfParts = request.NumberOfAppraisers = request.NumberOfTrials = 2;
         var id = await new StudyService(db).CreateAsync(request);
         var study = (await new StudyService(db).GetAsync(id))!;
         var service = new GrrWorksheetService(db);
@@ -245,11 +248,11 @@ public sealed class GrrWorksheetTests
         {
             var (_, rows) = await service.LoadAsync(id);
             await service.SaveAsync(id, study.ConcurrencyToken, rows.Select(x => x with { Measurement = 1m }).ToList());
+            await Task030.LegacyStudies.SetConfigurationAsync(db, id, parts, ops, trials);
             study = (await new StudyService(db).GetAsync(id))!;
-            Assert.Equal(parts * ops * trials, (await service.GetReadinessAsync(id)).ValidCombinations);
         }
         var error = await Assert.ThrowsAsync<StudyOperationException>(() => service.AnalyzeAsync(id, study.ConcurrencyToken, study.DatasetVersion, default));
-        Assert.Contains(arr ? "không thuộc loại GR&R" : "chưa sẵn sàng", error.Message);
+        Assert.Contains(arr ? "không thuộc loại GR&R" : GrrConfigurationLimits.LegacyMessage(parts, ops, trials), error.Message);
         Assert.Empty(await db.GrrAnalysisRuns.ToListAsync());
         Assert.Equal(study, await new StudyService(db).GetAsync(id));
     }
