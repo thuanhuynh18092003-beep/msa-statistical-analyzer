@@ -15,8 +15,8 @@ namespace MSA.Analyzer.Web.Pages.GRR;
 [RequestFormLimits(ValueCountLimit = WorksheetModel.MaxFormFields, MultipartBodyLengthLimit = WorksheetModel.MaxRequestBytes)]
 public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService files, GrrImportStore imports, ILogger<WorksheetModel> logger) : PageModel
 {
-    /// <summary>Số trường form tối đa: 10.000 ô đo cộng các trường phụ (Token, WorksheetMarker, antiforgery).</summary>
-    public const int MaxFormFields = GrrFileService.MaxRows + 32;
+    /// <summary>Số trường form tối đa: 10.000 ô đo (SPEC-GRR-LIMITS LIM-004) cộng các trường phụ (Token, WorksheetMarker, antiforgery).</summary>
+    public const int MaxFormFields = GrrConfigurationLimits.MaxTotalRows + 32;
     public const int MaxRequestBytes = UploadLimits.MaxRequestBytes;
     public string Code { get; private set; } = "";
     public string Name { get; private set; } = "";
@@ -39,6 +39,17 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     public string? ImportFileName { get; private set; }
     public string? ImportKey { get; private set; }
     [BindProperty] public IFormFile? ImportFile { get; set; }
+    /// <summary>LIM-022: cấu hình đã lưu nằm ngoài giới hạn GR&amp;R; trang không sinh lưới và khóa Lưu/Nhập/Phân tích/Xuất.</summary>
+    public bool IsOutsideLimits { get; private set; }
+    /// <summary>E-LIM-LEGACY cho Study ngoài giới hạn.</summary>
+    public string? LimitsMessage { get; private set; }
+    /// <summary>Thao tác (POST hoặc tải tệp) vừa bị từ chối vì Study ngoài giới hạn (LIM-023/LIM-024).</summary>
+    public bool LimitsRejected { get; private set; }
+    public Int128 ExpectedRows { get; private set; }
+    public int SavedCount { get; private set; }
+    public bool IsArchived { get; private set; }
+    /// <summary>Q4: cảnh báo không chặn khi thiết kế nhỏ hơn mức khuyến nghị.</summary>
+    public bool IsBelowRecommended { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(Guid studyId, CancellationToken ct, Guid? resultId = null)
     {
@@ -57,6 +68,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     {
         HasUnsavedDraft = true;
         if (!await TryLoadAsync(studyId, ct)) return NotFound();
+        if (IsOutsideLimits) return RejectOutsideLimits();
         try
         {
             if (WorksheetMarker != "complete" || Measurements.Count != Rows.Count ||
@@ -105,6 +117,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     public async Task<IActionResult> OnPostValidateAsync(Guid studyId, CancellationToken ct)
     {
         if (!await TryLoadAsync(studyId, ct)) return NotFound();
+        if (IsOutsideLimits) return RejectOutsideLimits();
         if (Measurements.Count != Rows.Count) RestoreWorksheetMeasurements();
         return Page();
     }
@@ -112,6 +125,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     public async Task<IActionResult> OnPostAnalyzeAsync(Guid studyId, CancellationToken ct)
     {
         if (!await TryLoadAsync(studyId, ct)) return NotFound();
+        if (IsOutsideLimits) return RejectOutsideLimits();
         try
         {
             RestoreWorksheetMeasurements();
@@ -131,6 +145,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     public async Task<IActionResult> OnPostPreviewAsync(Guid studyId, CancellationToken ct)
     {
         if (!await TryLoadAsync(studyId, ct)) return NotFound();
+        if (IsOutsideLimits) return RejectOutsideLimits();
         RestoreWorksheetMeasurements();
         if (ImportFile is null || ImportFile.Length == 0 || ImportFile.Length > GrrFileService.MaxBytes)
         { ModelState.AddModelError("", "Chọn tệp CSV/XLSX không rỗng và tối đa 2 MB."); return Page(); }
@@ -147,6 +162,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     public async Task<IActionResult> OnPostConfirmAsync(Guid studyId, string importKey, bool replaceExisting, CancellationToken ct)
     {
         if (!await TryLoadAsync(studyId, ct)) return NotFound();
+        if (IsOutsideLimits) return RejectOutsideLimits();
         RestoreWorksheetMeasurements();
         var pending = imports.Get(importKey, studyId);
         if (pending is null)
@@ -178,8 +194,10 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     {
         if (!ModelState.IsValid || format is not ("csv" or "xlsx")) return BadRequest();
         List<GrrWorksheetRow> rows;
-        try { (_, rows) = await service.LoadAsync(studyId, ct); }
+        bool outside;
+        try { (outside, rows) = await LoadForDownloadAsync(studyId, ct); }
         catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 HTML (tải tệp cũng vậy)
+        if (outside) return await RejectDownloadAsync(studyId, ct);
         return format == "csv" ? File(files.ExportCsv(rows), "text/csv; charset=utf-8", "GRR.csv") :
             File(files.ExportXlsx(rows, false), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR.xlsx");
     }
@@ -188,8 +206,10 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     {
         if (!ModelState.IsValid) return NotFound();
         List<GrrWorksheetRow> rows;
-        try { (_, rows) = await service.LoadAsync(studyId, ct); }
+        bool outside;
+        try { (outside, rows) = await LoadForDownloadAsync(studyId, ct); }
         catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 HTML (tải tệp cũng vậy)
+        if (outside) return await RejectDownloadAsync(studyId, ct);
         return File(files.ExportXlsx(rows, true), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR_Template.xlsx");
     }
 
@@ -204,10 +224,50 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         Operators = study.Configuration.NumberOfAppraisers;
         Trials = study.Configuration.NumberOfTrials;
         Token = Request.Method == "POST" ? Token : study.ConcurrencyToken;
-        Rows = rows;
-        Readiness = await service.GetReadinessAsync(studyId, ct);
         DatasetVersion = Request.Method == "POST" ? DatasetVersion : study.DatasetVersion;
+        IsArchived = study.IsArchived;
+        ExpectedRows = GrrConfigurationLimits.TotalRows(Parts, Operators, Trials);
+        IsOutsideLimits = !GrrConfigurationLimits.IsWithinLimits(Parts, Operators, Trials);
+        Rows = rows;
+        if (IsOutsideLimits)
+        {
+            // LIM-022: không sinh lưới, không tính "0/0 tổ hợp hợp lệ"; chỉ đếm số đo đã lưu. Không ghi gì (LIM-020).
+            LimitsMessage = GrrConfigurationLimits.LegacyMessage(Parts, Operators, Trials);
+            SavedCount = await service.CountObservationsAsync(studyId, ct);
+            Readiness = null;
+            Measurements = [];
+            return;
+        }
+        IsBelowRecommended = GrrConfigurationLimits.IsBelowRecommended(StudyType.Grr, Parts, Operators, Trials);
+        Readiness = await service.GetReadinessAsync(studyId, ct);
         if (Request.Method != "POST") RestoreWorksheetMeasurements();
+    }
+
+    /// <summary>LIM-023: từ chối POST Lưu/Kiểm tra/Xem trước/Xác nhận nhập/Phân tích của Study ngoài giới hạn; trả 200 kèm E-LIM-LEGACY, không ghi gì.</summary>
+    private PageResult RejectOutsideLimits()
+    {
+        LimitsRejected = true;
+        HasUnsavedDraft = false;
+        logger.LogInformation("Từ chối thao tác {Handler} trên Worksheet GR&R ngoài giới hạn cấu hình {StudyId}",
+            Request.Query["handler"].ToString(), StudyId);
+        return Page();
+    }
+
+    /// <summary>Nạp lưới cho Xuất CSV/XLSX và Tải mẫu; <c>true</c> nếu Study nằm ngoài giới hạn (lưới không được sinh).</summary>
+    private async Task<(bool OutsideLimits, List<GrrWorksheetRow> Rows)> LoadForDownloadAsync(Guid studyId, CancellationToken ct)
+    {
+        var (study, rows) = await service.LoadAsync(studyId, ct);
+        var c = study.Configuration;
+        return (!GrrConfigurationLimits.IsWithinLimits(c.NumberOfParts, c.NumberOfAppraisers, c.NumberOfTrials), rows);
+    }
+
+    /// <summary>LIM-024 (Q6): Xuất/Tải mẫu của Study ngoài giới hạn bị từ chối: 409 kèm trang Worksheet có E-LIM-LEGACY, không sinh tệp.</summary>
+    private async Task<IActionResult> RejectDownloadAsync(Guid studyId, CancellationToken ct)
+    {
+        await LoadAsync(studyId, ct);
+        var page = RejectOutsideLimits();
+        page.StatusCode = StatusCodes.Status409Conflict;
+        return page;
     }
 
     /// <summary>

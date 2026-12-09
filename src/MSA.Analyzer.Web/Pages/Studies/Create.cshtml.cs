@@ -22,6 +22,8 @@ public sealed class CreateModel(IStudyService studyService, ILogger<CreateModel>
 
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
+        // SPEC-GRR-LIMITS: hiện lỗi giới hạn GR&R cùng các lỗi khác; StudyService.CreateAsync vẫn kiểm lại (LIM-010).
+        StudyFormErrors.ApplyGrrLimits(ModelState, Input, stored: null);
         if (!ModelState.IsValid)
         {
             return Page();
@@ -36,7 +38,8 @@ public sealed class CreateModel(IStudyService studyService, ILogger<CreateModel>
         catch (StudyOperationException exception)
         {
             logger.LogWarning(exception, "Không thể tạo nghiên cứu {StudyCode}", Input.Code);
-            ModelState.AddModelError(string.Empty, exception.Message);
+            // TASK-030: khóa "Input" (tiền tố của partial _StudyForm) để thông báo hiện trong tóm tắt lỗi đầu form.
+            StudyFormErrors.AddServiceErrors(ModelState, exception);
             return Page();
         }
     }

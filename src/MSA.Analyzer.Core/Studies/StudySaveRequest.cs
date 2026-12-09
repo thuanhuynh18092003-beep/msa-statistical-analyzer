@@ -4,6 +4,21 @@ namespace MSA.Analyzer.Core.Studies;
 
 public sealed class StudySaveRequest : IValidatableObject
 {
+    // Giới hạn chung GR&R/AR&R (AR&R giữ nguyên). Với GR&R, lỗi các khoảng này được thay bằng thông điệp của
+    // GrrConfigurationLimits (SPEC-GRR-LIMITS §3.1) vì khoảng GR&R nằm trong khoảng chung.
+    public const string PartsRangeMessage = "Số lượng chi tiết phải từ 1 đến 500.";
+    public const string AppraisersRangeMessage = "Số người đánh giá phải từ 1 đến 100.";
+    public const string TrialsRangeMessage = "Số lần thử phải từ 1 đến 20.";
+
+    /// <summary>Thông điệp <c>[Range]</c> chung của một trường kích thước, hoặc <c>null</c> nếu không phải trường kích thước.</summary>
+    public static string? RangeMessageFor(string field) => field switch
+    {
+        nameof(NumberOfParts) => PartsRangeMessage,
+        nameof(NumberOfAppraisers) => AppraisersRangeMessage,
+        nameof(NumberOfTrials) => TrialsRangeMessage,
+        _ => null
+    };
+
     [Display(Name = "Mã nghiên cứu")]
     public string? Code { get; set; }
 
@@ -33,15 +48,15 @@ public sealed class StudySaveRequest : IValidatableObject
     public string? Description { get; set; }
 
     [Display(Name = "Số lượng chi tiết")]
-    [Range(1, 500, ErrorMessage = "Số lượng chi tiết phải từ 1 đến 500.")]
+    [Range(1, 500, ErrorMessage = PartsRangeMessage)]
     public int NumberOfParts { get; set; } = 10;
 
     [Display(Name = "Số người đánh giá")]
-    [Range(1, 100, ErrorMessage = "Số người đánh giá phải từ 1 đến 100.")]
+    [Range(1, 100, ErrorMessage = AppraisersRangeMessage)]
     public int NumberOfAppraisers { get; set; } = 3;
 
     [Display(Name = "Số lần thử")]
-    [Range(1, 20, ErrorMessage = "Số lần thử phải từ 1 đến 20.")]
+    [Range(1, 20, ErrorMessage = TrialsRangeMessage)]
     public int NumberOfTrials { get; set; } = 3;
 
     [Display(Name = "Đơn vị đo")]

@@ -42,6 +42,8 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
         // SQLite's non-deferred transaction reserves the writer lock before reading the snapshot.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var readiness = await GetReadinessAsync(studyId, ct);
+        // LIM-023: Study cũ ngoài giới hạn bị từ chối với E-LIM-LEGACY, không tạo run.
+        if (await GetLimitViolationMessageAsync(studyId, ct) is string legacy) throw new StudyOperationException(legacy);
         if (readiness.ConcurrencyToken != token || readiness.DatasetVersion != version)
             throw new StudyOperationException("Dữ liệu hoặc cấu hình đã thay đổi. Hãy tải lại bảng.");
         if (!readiness.IsReady) throw new StudyOperationException("Dữ liệu chưa sẵn sàng để phân tích.");
@@ -108,9 +110,13 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
         var study = await db.AnalysisStudies.Include(x => x.Configuration).SingleOrDefaultAsync(x => x.Id == studyId, ct)
             ?? throw new StudyOperationException("Không tìm thấy nghiên cứu.");
         if (study.Type != StudyType.Grr) throw new StudyOperationException("Nghiên cứu này không thuộc loại GR&R.");
+        var rows = new List<GrrWorksheetRow>();
+        // LIM-022/LIM-024: Study cũ ngoài giới hạn không sinh lưới a×b×r (tránh tải tới 1.000.000 dòng), không đọc số đo.
+        if (!GrrConfigurationLimits.IsWithinLimits(study.Configuration.NumberOfParts, study.Configuration.NumberOfAppraisers,
+                study.Configuration.NumberOfTrials))
+            return (study, rows);
         var saved = await db.GrrObservations.AsNoTracking().Where(x => x.StudyId == studyId).ToListAsync(ct);
         var map = saved.ToDictionary(x => (x.PartId, x.OperatorId, x.Trial));
-        var rows = new List<GrrWorksheetRow>();
         for (var p = 1; p <= study.Configuration.NumberOfParts; p++)
         for (var o = 1; o <= study.Configuration.NumberOfAppraisers; o++)
         for (var t = 1; t <= study.Configuration.NumberOfTrials; t++)
@@ -129,8 +135,9 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
         if (study.Type != StudyType.Grr || study.IsArchived) throw new StudyOperationException("Không thể lưu dữ liệu cho nghiên cứu này.");
         if (study.ConcurrencyToken != token) throw new StudyOperationException("Dữ liệu đã thay đổi. Hãy tải lại bảng trước khi lưu.");
         var c = study.Configuration;
-        if (c.NumberOfParts < 1 || c.NumberOfAppraisers < 1 || c.NumberOfTrials < 1 || c.NumberOfParts * (long)c.NumberOfAppraisers * c.NumberOfTrials > 10000)
-            throw new StudyOperationException("Cấu hình số dòng không hợp lệ.");
+        // LIM-015/LIM-023: giữ kiểm tra phòng thủ, theo cùng hằng số giới hạn (kể cả a/b/r = 1 của Study cũ).
+        if (!GrrConfigurationLimits.IsWithinLimits(c.NumberOfParts, c.NumberOfAppraisers, c.NumberOfTrials))
+            throw new StudyOperationException(GrrConfigurationLimits.LegacyMessage(c.NumberOfParts, c.NumberOfAppraisers, c.NumberOfTrials));
         if (c.LowerSpecificationLimit is decimal l && c.UpperSpecificationLimit is decimal u && l >= u)
             throw new StudyOperationException("LSL phải nhỏ hơn USL.");
         if (rows.Count != c.NumberOfParts * c.NumberOfAppraisers * c.NumberOfTrials)
@@ -190,6 +197,11 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
         var errors = new List<string>();
         var issueCodes = new List<string>();
         var c = study.Configuration;
+        if (!GrrConfigurationLimits.IsWithinLimits(c.NumberOfParts, c.NumberOfAppraisers, c.NumberOfTrials))
+        {
+            issueCodes.Add(GrrConfigurationLimits.OutOfLimitsIssueCode);
+            errors.Add(GrrConfigurationLimits.LegacyMessage(c.NumberOfParts, c.NumberOfAppraisers, c.NumberOfTrials));
+        }
         if (!AnalysisMethodCatalog.IsSupported(study.Type, c.AnalysisMethod))
         {
             issueCodes.Add("UNSUPPORTED_ANALYSIS_METHOD");
@@ -200,11 +212,11 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
         if (c.LowerSpecificationLimit is decimal l && c.UpperSpecificationLimit is decimal u && l >= u)
             errors.Add("LSL phải nhỏ hơn USL.");
         var requiredLong = (long)c.NumberOfParts * c.NumberOfAppraisers * c.NumberOfTrials;
-        if (requiredLong < 1 || requiredLong > 10000)
-            errors.Add("Cấu hình số dòng không hợp lệ hoặc vượt quá 10.000 dòng được hỗ trợ.");
+        if (requiredLong < 1 || requiredLong > GrrConfigurationLimits.MaxTotalRows)
+            errors.Add($"Cấu hình số dòng không hợp lệ hoặc vượt quá {GrrConfigurationLimits.FormatNumber(GrrConfigurationLimits.MaxTotalRows)} dòng được hỗ trợ.");
         var saved = await db.GrrObservations.AsNoTracking().Where(x => x.StudyId == studyId).ToListAsync(ct);
         var expected = new HashSet<(string Part, string Operator, int Trial)>();
-        if (requiredLong is > 0 and <= 10000)
+        if (requiredLong is > 0 and <= GrrConfigurationLimits.MaxTotalRows)
             for (var p = 1; p <= c.NumberOfParts; p++)
             for (var o = 1; o <= c.NumberOfAppraisers; o++)
             for (var t = 1; t <= c.NumberOfTrials; t++)
@@ -222,6 +234,20 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
         return new(expected.Count, valid, missing.Count, study.DatasetVersion, study.ConcurrencyToken, errors)
         { IssueCodes = issueCodes };
     }
+
+    /// <summary>E-LIM-LEGACY nếu Study GR&amp;R có cấu hình đã lưu ngoài giới hạn, ngược lại <c>null</c>. Chỉ đọc.</summary>
+    public async Task<string?> GetLimitViolationMessageAsync(Guid studyId, CancellationToken ct = default)
+    {
+        var c = await db.AnalysisStudies.AsNoTracking().Where(x => x.Id == studyId && x.Type == StudyType.Grr)
+            .Select(x => new { x.Configuration.NumberOfParts, x.Configuration.NumberOfAppraisers, x.Configuration.NumberOfTrials })
+            .SingleOrDefaultAsync(ct);
+        return c is null || GrrConfigurationLimits.IsWithinLimits(c.NumberOfParts, c.NumberOfAppraisers, c.NumberOfTrials)
+            ? null : GrrConfigurationLimits.LegacyMessage(c.NumberOfParts, c.NumberOfAppraisers, c.NumberOfTrials);
+    }
+
+    /// <summary>Số số đo đã lưu (đếm trong CSDL, không nạp dữ liệu), dùng cho trang Worksheet của Study ngoài giới hạn.</summary>
+    public Task<int> CountObservationsAsync(Guid studyId, CancellationToken ct = default) =>
+        db.GrrObservations.AsNoTracking().CountAsync(x => x.StudyId == studyId, ct);
 
     public async Task<IReadOnlyList<string>> ValidateAnalysisReadinessAsync(Guid studyId, CancellationToken ct = default) =>
         (await GetReadinessAsync(studyId, ct)).Issues;

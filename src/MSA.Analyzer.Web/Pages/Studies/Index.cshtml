@@ -39,7 +39,7 @@
                     <tr class="@(study.IsArchived ? "archived-row" : null)">
                         <td><a class="study-code" asp-page="/Studies/Details" asp-route-id="@study.Id">@study.Code</a><small class="study-name">@study.Name</small></td>
                         <td><span class="type-chip @study.Type.ToString().ToLowerInvariant()">@UiText.TypeLabel(study.Type)</span></td>
-                        <td><span class="status-chip @study.Status.ToString().ToLowerInvariant()">@UiText.StatusLabel(study.Status)</span>@if(study.IsArchived){<span class="archived-chip">Đã lưu trữ</span>}</td>
+                        <td><span class="status-chip @study.Status.ToString().ToLowerInvariant()">@UiText.StatusLabel(study.Status)</span>@if(study.IsArchived){<span class="archived-chip">Đã lưu trữ</span>}@if(study.IsOutsideConfigurationLimits){<span class="archived-chip limits-chip" title="Cấu hình GR&amp;R nằm ngoài giới hạn hiện hành">Ngoài giới hạn cấu hình</span>}</td>
                         <td>@study.UpdatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
                         <td class="text-end actions-cell">
                             <a class="btn btn-sm btn-light border" asp-page="/Studies/Details" asp-route-id="@study.Id">Xem</a>

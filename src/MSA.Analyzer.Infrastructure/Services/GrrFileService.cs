@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using ClosedXML.Excel;
 using MSA.Analyzer.Core.GRR;
+using MSA.Analyzer.Core.Studies;
 
 namespace MSA.Analyzer.Infrastructure.Services;
 
@@ -16,7 +17,9 @@ public sealed class GrrFileService
 {
     private static readonly string[] Headers = ["Part", "Operator", "Trial", "Measurement"];
     public const int MaxBytes = 2_000_000;
-    public const int MaxRows = 10_000;
+    /// <summary>SPEC-GRR-LIMITS LIM-004: cùng hằng số với giới hạn cấu hình, lưu và phân tích.</summary>
+    public const int MaxRows = GrrConfigurationLimits.MaxTotalRows;
+    private static readonly string TooManyRowsMessage = $"Tệp vượt quá {GrrConfigurationLimits.FormatNumber(MaxRows)} dòng dữ liệu.";
     public const int MaxXlsxEntries = 256;
     public const long MaxXlsxExpandedBytes = 32L * 1024 * 1024;
     // Giới hạn thô trên phần tử <row>/<c> của mọi trang tính, kiểm bằng đọc luồng trước khi nạp ClosedXML.
@@ -37,7 +40,7 @@ public sealed class GrrFileService
         var records = fileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) ? ReadCsv(bytes, errors) :
             fileName.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) ? ReadXlsx(bytes, errors) : [];
         if (records.Count == 0 && errors.Count == 0) errors.Add("Định dạng tệp phải là CSV hoặc XLSX.");
-        if (records.Count > MaxRows + 1) errors.Add("Tệp vượt quá 10.000 dòng dữ liệu.");
+        if (records.Count > MaxRows + 1) errors.Add(TooManyRowsMessage);
         if (records.Count == 0 || errors.Count > 0) return new(rows, errors, 0, Math.Max(0, records.Count - 1), 0);
         if (records[0].Length != 4 || !records[0].SequenceEqual(Headers, StringComparer.OrdinalIgnoreCase))
             errors.Add("Header phải là Part,Operator,Trial,Measurement theo đúng thứ tự.");
@@ -96,7 +99,7 @@ public sealed class GrrFileService
                     errors.Add($"Tệp XLSX vượt giới hạn {MaxXlsxExpandedBytes / (1024 * 1024)} MiB sau giải nén hoặc {MaxXlsxEntries} mục đóng gói. Hãy lưu lại tệp chỉ gồm dữ liệu cần nhập.");
                     return [];
                 case XlsxPackageGuard.Violation.SheetTooLarge:
-                    errors.Add("Tệp vượt quá 10.000 dòng dữ liệu.");
+                    errors.Add(TooManyRowsMessage);
                     return [];
                 case XlsxPackageGuard.Violation.MacroOrExternalLink:
                     errors.Add("Tệp XLSX có macro hoặc liên kết ngoài, không được hỗ trợ.");
@@ -117,7 +120,7 @@ public sealed class GrrFileService
                 }
                 if (values.Any(x => !string.IsNullOrWhiteSpace(x))) output.Add(values);
             }
-            if (last > MaxRows + 1) errors.Add("Tệp vượt quá 10.000 dòng dữ liệu.");
+            if (last > MaxRows + 1) errors.Add(TooManyRowsMessage);
             return output;
         }
         catch (Exception) { errors.Add("Không thể đọc tệp XLSX hợp lệ."); return []; }

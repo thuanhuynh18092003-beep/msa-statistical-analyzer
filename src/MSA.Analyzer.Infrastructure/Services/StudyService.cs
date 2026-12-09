@@ -21,7 +21,20 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
             .OrderByDescending(study => study.UpdatedAtUtc)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .Select(study => ToSummary(study))
+            .Select(study => new StudySummary(
+                study.Id,
+                study.Code,
+                study.Name,
+                study.Type,
+                study.Status,
+                study.CreatedAtUtc,
+                study.UpdatedAtUtc,
+                study.IsArchived,
+                study.AnalysisOutdated,
+                study.ConcurrencyToken,
+                // LIM-027: nhãn "Ngoài giới hạn cấu hình" cho Study GR&R cũ (tính trên máy khách từ cấu hình đã lưu).
+                GrrConfigurationLimits.IsOutsideLimits(study.Type, study.Configuration.NumberOfParts,
+                    study.Configuration.NumberOfAppraisers, study.Configuration.NumberOfTrials)))
             .ToListAsync(cancellationToken);
 
         return new PagedResult<StudySummary>(items, totalCount, page, pageSize);
@@ -100,12 +113,16 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
         Guid concurrencyToken,
         CancellationToken cancellationToken = default)
     {
-        Validate(request);
+        ArgumentNullException.ThrowIfNull(request);
         var study = await dbContext.AnalysisStudies
             .Include(item => item.Configuration)
             .SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
             ?? throw new StudyOperationException("Không tìm thấy nghiên cứu.");
 
+        // LIM-011/LIM-025: giới hạn GR&R áp theo loại trong yêu cầu; Study cũ giữ nguyên loại/a/b/r thì được sửa trường khác.
+        // Bị từ chối thì thực thể chưa bị đổi và không SaveChanges (LIM-013).
+        Validate(request, new StoredStudyConfiguration(study.Type, study.Configuration.NumberOfParts,
+            study.Configuration.NumberOfAppraisers, study.Configuration.NumberOfTrials));
         EnsureCurrent(study, concurrencyToken);
         if (study.IsArchived)
         {
@@ -167,6 +184,19 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
             .Include(study => study.Configuration)
             .SingleOrDefaultAsync(study => study.Id == id, cancellationToken)
             ?? throw new StudyOperationException("Không tìm thấy nghiên cứu.");
+
+        // LIM-026: không tạo thêm Study GR&R ngoài giới hạn bằng đường nhân bản.
+        var sourceConfiguration = source.Configuration;
+        if (GrrConfigurationLimits.IsOutsideLimits(source.Type, sourceConfiguration.NumberOfParts,
+                sourceConfiguration.NumberOfAppraisers, sourceConfiguration.NumberOfTrials))
+        {
+            var message = GrrConfigurationLimits.DuplicateMessage(sourceConfiguration.NumberOfParts,
+                sourceConfiguration.NumberOfAppraisers, sourceConfiguration.NumberOfTrials);
+            throw new StudyOperationException(message)
+            {
+                FieldErrors = [new StudyFieldError(null, GrrConfigurationLimits.DuplicateCode, message)]
+            };
+        }
 
         var now = DateTime.UtcNow;
         var code = await CreateCopyCodeAsync(source.Code, cancellationToken);
@@ -284,11 +314,25 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
         throw new StudyOperationException("Không thể tạo mã duy nhất cho bản sao nghiên cứu.");
     }
 
-    private static void Validate(StudySaveRequest request)
+    private static void Validate(StudySaveRequest request, StoredStudyConfiguration? stored = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         var results = new List<ValidationResult>();
-        if (!Validator.TryValidateObject(request, new ValidationContext(request), results, true))
+        var valid = Validator.TryValidateObject(request, new ValidationContext(request), results, true);
+        // SPEC-GRR-LIMITS LIM-010: kiểm ở máy chủ cho mọi đường ghi cấu hình, không phụ thuộc kiểm tra phía trình duyệt.
+        var limitErrors = GrrConfigurationLimits.ValidateRequest(request, stored);
+        if (limitErrors.Count > 0)
+        {
+            // Khoảng GR&R nằm trong khoảng [Range] chung: lỗi [Range] của trường kích thước được thay bằng lỗi GR&R cùng trường.
+            results.RemoveAll(result => result.MemberNames.Any(member => StudySaveRequest.RangeMessageFor(member) == result.ErrorMessage));
+            var fieldErrors = results
+                .Select(result => new StudyFieldError(result.MemberNames.FirstOrDefault(), "VALIDATION", result.ErrorMessage ?? ""))
+                .Concat(limitErrors)
+                .ToList();
+            throw new StudyOperationException(string.Join(" ", fieldErrors.Select(error => error.Message))) { FieldErrors = fieldErrors };
+        }
+
+        if (!valid)
         {
             throw new StudyOperationException(string.Join(" ", results.Select(result => result.ErrorMessage)));
         }
@@ -321,18 +365,6 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
         configuration.LowerSpecificationLimit = request.LowerSpecificationLimit;
         configuration.UpperSpecificationLimit = request.UpperSpecificationLimit;
     }
-
-    private static StudySummary ToSummary(AnalysisStudy study) => new(
-        study.Id,
-        study.Code,
-        study.Name,
-        study.Type,
-        study.Status,
-        study.CreatedAtUtc,
-        study.UpdatedAtUtc,
-        study.IsArchived,
-        study.AnalysisOutdated,
-        study.ConcurrencyToken);
 
     private static void EnsureCurrent(AnalysisStudy study, Guid concurrencyToken)
     {

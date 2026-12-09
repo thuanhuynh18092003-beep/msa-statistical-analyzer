@@ -11,6 +11,10 @@ public sealed class EditModel(IStudyService studyService, ILogger<EditModel> log
     [BindProperty] public Guid Id { get; set; }
     [BindProperty] public Guid ConcurrencyToken { get; set; }
     public StudyStatus CurrentStatus { get; private set; }
+    /// <summary>Cấu hình đã lưu (LIM-025: giữ nguyên loại/a/b/r thì Study cũ ngoài giới hạn vẫn sửa được trường khác).</summary>
+    public StoredStudyConfiguration? Stored { get; private set; }
+    /// <summary>LIM-025: cảnh báo Study GR&amp;R cũ có cấu hình đã lưu ngoài giới hạn.</summary>
+    public string? LimitsWarning { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -28,7 +32,7 @@ public sealed class EditModel(IStudyService studyService, ILogger<EditModel> log
 
         Id = study.Id;
         ConcurrencyToken = study.ConcurrencyToken;
-        CurrentStatus = study.Status;
+        SetCurrent(study);
         Input = Map(study);
         return Page();
     }
@@ -41,7 +45,9 @@ public sealed class EditModel(IStudyService studyService, ILogger<EditModel> log
             return NotFound();
         }
 
-        CurrentStatus = current.Status;
+        SetCurrent(current);
+        // SPEC-GRR-LIMITS: hiện lỗi giới hạn GR&R cùng các lỗi khác; StudyService.UpdateAsync vẫn kiểm lại (LIM-010).
+        StudyFormErrors.ApplyGrrLimits(ModelState, Input, Stored);
         if (!ModelState.IsValid)
         {
             return Page();
@@ -56,8 +62,20 @@ public sealed class EditModel(IStudyService studyService, ILogger<EditModel> log
         catch (StudyOperationException exception)
         {
             logger.LogWarning(exception, "Không thể cập nhật nghiên cứu {StudyId}", Id);
-            ModelState.AddModelError(nameof(Input), exception.Message);
+            StudyFormErrors.AddServiceErrors(ModelState, exception);
             return Page();
+        }
+    }
+
+    private void SetCurrent(StudyDetails study)
+    {
+        CurrentStatus = study.Status;
+        Stored = new StoredStudyConfiguration(study.Type, study.NumberOfParts, study.NumberOfAppraisers, study.NumberOfTrials);
+        if (GrrConfigurationLimits.IsOutsideLimits(study.Type, study.NumberOfParts, study.NumberOfAppraisers, study.NumberOfTrials))
+        {
+            LimitsWarning = GrrConfigurationLimits.LegacyMessage(study.NumberOfParts, study.NumberOfAppraisers, study.NumberOfTrials) +
+                " Bạn vẫn có thể sửa các thông tin khác nếu giữ nguyên loại nghiên cứu, số chi tiết, số người đánh giá và số lần thử; " +
+                "nếu đổi một trong các giá trị này thì cấu hình mới phải nằm trong giới hạn.";
         }
     }
 

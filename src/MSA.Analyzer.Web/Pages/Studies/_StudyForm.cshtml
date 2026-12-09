@@ -32,6 +32,14 @@
         <div class="col-md-4"><label asp-for="LowerSpecificationLimit" class="form-label">LSL (không bắt buộc)</label><input asp-for="LowerSpecificationLimit" class="form-control" type="text" inputmode="decimal" data-val="false" /><span asp-validation-for="LowerSpecificationLimit" class="text-danger"></span></div>
         <div class="col-md-4"><label asp-for="UpperSpecificationLimit" class="form-label">USL (không bắt buộc)</label><input asp-for="UpperSpecificationLimit" class="form-control" type="text" inputmode="decimal" data-val="false" /><span asp-validation-for="UpperSpecificationLimit" class="text-danger"></span></div>
     </div>
+    <div id="grr-limits-hint" class="mt-3" aria-live="polite" hidden
+         data-min-parts="@GrrConfigurationLimits.MinParts" data-max-parts="@GrrConfigurationLimits.MaxParts"
+         data-min-appraisers="@GrrConfigurationLimits.MinAppraisers" data-max-appraisers="@GrrConfigurationLimits.MaxAppraisers"
+         data-min-trials="@GrrConfigurationLimits.MinTrials" data-max-trials="@GrrConfigurationLimits.MaxTrials"
+         data-max-total="@GrrConfigurationLimits.MaxTotalRows"
+         data-recommended-parts="@GrrConfigurationLimits.RecommendedParts" data-recommended-appraisers="@GrrConfigurationLimits.RecommendedAppraisers" data-recommended-trials="@GrrConfigurationLimits.RecommendedTrials"
+         data-parts-message="@GrrConfigurationLimits.PartsMessage" data-appraisers-message="@GrrConfigurationLimits.AppraisersMessage"
+         data-trials-message="@GrrConfigurationLimits.TrialsMessage" data-recommended-message="@GrrConfigurationLimits.BelowRecommendedMessage"></div>
 </div>
 <script>
 (() => {
@@ -41,5 +49,38 @@
   if(changed) { const first=[...method.options].find(option=>option.dataset.studyType===type.value); if(first) method.value=first.value; }
  };
  type.addEventListener('change',()=>refresh(true)); refresh(false);
+
+ // TASK-030 LIM-014: hiện tích N và báo lỗi giới hạn GR&R trước khi gửi (tiện cho người dùng; máy chủ vẫn kiểm lại).
+ const hint=document.getElementById('grr-limits-hint'), form=hint.closest('form'), d=hint.dataset, s=form.dataset;
+ const fields=['Input_NumberOfParts','Input_NumberOfAppraisers','Input_NumberOfTrials'].map(id=>document.getElementById(id));
+ const value=input => /^\s*-?\d+\s*$/.test(input.value) ? Number(input.value) : NaN;
+ const fmt=n => n.toLocaleString('vi-VN');
+ const line=(text, css) => { const p=document.createElement('div'); p.className=css; p.textContent=text; return p; };
+ const check=() => {
+  hint.replaceChildren();
+  if(type.value!=='Grr') { hint.hidden=true; return []; }
+  const [a,b,r]=fields.map(value), errors=[];
+  const keeps=s.storedType===type.value && Number(s.storedParts)===a && Number(s.storedAppraisers)===b && Number(s.storedTrials)===r;
+  const known=[a,b,r].every(x=>Number.isInteger(x) && x>=1), total=known ? a*b*r : NaN;
+  if(!keeps) {
+   if(!(a>=Number(d.minParts) && a<=Number(d.maxParts))) errors.push(d.partsMessage);
+   if(!(b>=Number(d.minAppraisers) && b<=Number(d.maxAppraisers))) errors.push(d.appraisersMessage);
+   if(!(r>=Number(d.minTrials) && r<=Number(d.maxTrials))) errors.push(d.trialsMessage);
+   if(known && total>Number(d.maxTotal)) errors.push('Tổng số dòng đo = '+a+' × '+b+' × '+r+' = '+fmt(total)+' vượt giới hạn '+fmt(Number(d.maxTotal))+' dòng của nghiên cứu GR&R. Hãy giảm số chi tiết, số người đánh giá hoặc số lần thử.');
+  }
+  if(known) hint.append(line('Tổng số dòng đo: '+a+' × '+b+' × '+r+' = '+fmt(total)+' (tối đa '+fmt(Number(d.maxTotal))+' dòng cho GR&R).', 'small text-muted'));
+  for(const error of errors) hint.append(line(error, 'text-danger'));
+  if(!errors.length && !keeps && known && (a<Number(d.recommendedParts) || b<Number(d.recommendedAppraisers) || r<Number(d.recommendedTrials)))
+   hint.append(line(d.recommendedMessage, 'alert alert-info py-2 mt-2 mb-0'));
+  hint.hidden=!hint.childElementCount;
+  return errors;
+ };
+ for(const input of [type, ...fields]) { input.addEventListener('input', check); input.addEventListener('change', check); }
+ form.addEventListener('submit', event => {
+  if(!check().length) return;
+  event.preventDefault();
+  hint.scrollIntoView({block:'center'});
+ });
+ check();
 })();
 </script>

@@ -18,6 +18,14 @@
 @if (TempData["Error"] is string error) { <div class="alert alert-danger">@error</div> }
 @if (Model.Study.IsArchived) { <div class="alert alert-secondary">Nghiên cứu này đã được lưu trữ và chỉ có thể xem.</div> }
 @if (Model.Study.AnalysisOutdated) { <div class="alert alert-warning">Kết quả phân tích đã lỗi thời do dữ liệu đầu vào thay đổi. Hãy xác thực dữ liệu và chạy phân tích lại.</div> }
+@if (GrrConfigurationLimits.IsOutsideLimits(Model.Study.Type, Model.Study.NumberOfParts, Model.Study.NumberOfAppraisers, Model.Study.NumberOfTrials))
+{
+    <div class="alert alert-warning" id="limits-warning" role="alert"><strong>Ngoài giới hạn cấu hình.</strong> @GrrConfigurationLimits.LegacyMessage(Model.Study.NumberOfParts, Model.Study.NumberOfAppraisers, Model.Study.NumberOfTrials)</div>
+}
+else if (GrrConfigurationLimits.IsBelowRecommended(Model.Study.Type, Model.Study.NumberOfParts, Model.Study.NumberOfAppraisers, Model.Study.NumberOfTrials))
+{
+    <div class="alert alert-info" id="design-recommendation">@GrrConfigurationLimits.BelowRecommendedMessage</div>
+}
 
 <div class="row g-4">
     <div class="col-lg-8">

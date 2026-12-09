@@ -10,4 +10,5 @@ public sealed record StudySummary(
     DateTime UpdatedAtUtc,
     bool IsArchived,
     bool AnalysisOutdated,
-    Guid ConcurrencyToken);
+    Guid ConcurrencyToken,
+    bool IsOutsideConfigurationLimits = false);

@@ -4,7 +4,8 @@
     ViewData["Title"] = "Chỉnh sửa nghiên cứu";
 }
 <div class="page-heading"><div><span class="eyebrow">Quản lý nghiên cứu</span><h1>Chỉnh sửa nghiên cứu</h1><p>Cập nhật thông tin và cấu hình. Trạng thái quy trình được quyết định bởi dữ liệu đã xác thực.</p></div><span class="status-chip @Model.CurrentStatus.ToString().ToLowerInvariant()">@UiText.StatusLabel(Model.CurrentStatus)</span></div>
-<form method="post" class="study-form panel">
+@if (Model.LimitsWarning is string limitsWarning) { <div class="alert alert-warning" id="limits-warning" role="alert"><strong>Ngoài giới hạn cấu hình.</strong> @limitsWarning</div> }
+<form method="post" class="study-form panel" data-stored-type="@Model.Stored?.Type" data-stored-parts="@Model.Stored?.NumberOfParts" data-stored-appraisers="@Model.Stored?.NumberOfAppraisers" data-stored-trials="@Model.Stored?.NumberOfTrials">
     <input type="hidden" asp-for="Id" /><input type="hidden" asp-for="ConcurrencyToken" />
     <partial name="_StudyForm" for="Input" />
     <div class="form-actions"><a class="btn btn-light border" asp-page="/Studies/Details" asp-route-id="@Model.Id">Hủy</a><button class="btn btn-primary app-button" type="submit">Lưu thay đổi</button></div>

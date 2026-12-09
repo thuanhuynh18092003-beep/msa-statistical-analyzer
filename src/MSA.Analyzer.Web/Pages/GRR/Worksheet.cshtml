@@ -2,7 +2,21 @@
 @model MSA.Analyzer.Web.Pages.GRR.WorksheetModel
 @{ ViewData["Title"] = "Bảng dữ liệu GR&R"; }
 <div class="page-heading"><div><span class="eyebrow">Bảng dữ liệu GR&amp;R</span><h1>@Model.Name</h1><p>@Model.Code</p></div><a class="btn btn-light border" asp-page="/Studies/Details" asp-route-id="@Model.StudyId">Về nghiên cứu</a></div>
+@if (Model.IsOutsideLimits) {
+<section class="panel p-3 mb-3"><div class="d-flex flex-wrap gap-4"><span>Chi tiết: <strong>@Model.Parts</strong></span><span>Người vận hành: <strong>@Model.Operators</strong></span><span>Lần thử: <strong>@Model.Trials</strong></span><span>Đơn vị: <strong>@Model.Unit</strong></span><span>Dự kiến: <strong>@MSA.Analyzer.Core.Studies.GrrConfigurationLimits.FormatNumber(Model.ExpectedRows)</strong></span><span>Số đo đã lưu: <strong id="saved-count">@Model.SavedCount.ToString("N0")</strong></span></div></section>
+@if (TempData["Success"] is string legacySuccess) { <div class="alert alert-success">@legacySuccess</div> }
+<section class="alert @(Model.LimitsRejected ? "alert-danger" : "alert-warning")" id="limits-message" role="alert" data-limit-code="@MSA.Analyzer.Core.Studies.GrrConfigurationLimits.LegacyCode">
+ <strong>@(Model.LimitsRejected ? "Thao tác bị từ chối — ngoài giới hạn cấu hình" : "Ngoài giới hạn cấu hình")</strong>
+ <p class="mb-2">@Model.LimitsMessage</p>
+ @if (!Model.IsArchived) { <a class="btn btn-primary btn-sm" asp-page="/Studies/Edit" asp-route-id="@Model.StudyId" id="edit-configuration">Chỉnh sửa cấu hình</a> }
+</section>
+<p class="d-flex flex-wrap gap-3">
+    <a asp-page="./Results" asp-route-studyId="@Model.StudyId">Xem kết quả phân tích</a>
+    <a asp-page="./History" asp-route-studyId="@Model.StudyId" id="analysis-history">Lịch sử phân tích</a>
+</p>
+} else {
 <section class="panel p-3 mb-3"><div class="d-flex flex-wrap gap-4"><span>Chi tiết: <strong>@Model.Parts</strong></span><span>Người vận hành: <strong>@Model.Operators</strong></span><span>Lần thử: <strong>@Model.Trials</strong></span><span>Đơn vị: <strong>@Model.Unit</strong></span><span>Dự kiến: <strong>@Model.Rows.Count</strong></span><span>Đã nhập: <strong id="completed-count">@Model.Measurements.Count(x => !string.IsNullOrWhiteSpace(x))</strong></span></div></section>
+@if (Model.IsBelowRecommended) { <div class="alert alert-info" id="design-recommendation">@MSA.Analyzer.Core.Studies.GrrConfigurationLimits.BelowRecommendedMessage</div> }
 @if (TempData["Success"] is string success) { <div class="alert alert-success">@success</div> }
 @if (Model.AnalysisMessage is string analysisMessage) { <div class="alert alert-info">@analysisMessage</div> }
 @if (Model.Readiness is { } readiness) {
@@ -76,7 +90,7 @@
             state.textContent = 'Chưa lưu: bảng vượt giới hạn số ô';
             alert('Bảng có ' + inputs.length.toLocaleString('vi-VN') + ' ô, vượt giới hạn lưu một lần (' +
                 (maxFields - 32).toLocaleString('vi-VN') + ' ô). Dữ liệu chưa được gửi và vẫn còn trên trang. ' +
-                'Hãy điều chỉnh cấu hình nghiên cứu (tối đa 10.000 dòng).');
+                'Hãy điều chỉnh cấu hình nghiên cứu (tối đa ' + (maxFields - 32).toLocaleString('vi-VN') + ' dòng).');
             return;
         }
         submitting = true;
@@ -118,3 +132,4 @@
     });
 })();
 </script>
+}
