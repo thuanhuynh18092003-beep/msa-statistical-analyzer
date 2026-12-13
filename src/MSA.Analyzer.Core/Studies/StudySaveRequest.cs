@@ -10,6 +10,14 @@ public sealed class StudySaveRequest : IValidatableObject
     public const string AppraisersRangeMessage = "Số người đánh giá phải từ 1 đến 100.";
     public const string TrialsRangeMessage = "Số lần thử phải từ 1 đến 20.";
 
+    // Khoảng chung của [Range]; BUG-024: form Tạo/Sửa dùng lại cho data-val-range phía trình duyệt (AR&R, hoặc GR&R giữ nguyên cấu hình đã lưu).
+    public const int CommonMinParts = 1;
+    public const int CommonMaxParts = 500;
+    public const int CommonMinAppraisers = 1;
+    public const int CommonMaxAppraisers = 100;
+    public const int CommonMinTrials = 1;
+    public const int CommonMaxTrials = 20;
+
     /// <summary>Thông điệp <c>[Range]</c> chung của một trường kích thước, hoặc <c>null</c> nếu không phải trường kích thước.</summary>
     public static string? RangeMessageFor(string field) => field switch
     {
@@ -48,15 +56,15 @@ public sealed class StudySaveRequest : IValidatableObject
     public string? Description { get; set; }
 
     [Display(Name = "Số lượng chi tiết")]
-    [Range(1, 500, ErrorMessage = PartsRangeMessage)]
+    [Range(CommonMinParts, CommonMaxParts, ErrorMessage = PartsRangeMessage)]
     public int NumberOfParts { get; set; } = 10;
 
     [Display(Name = "Số người đánh giá")]
-    [Range(1, 100, ErrorMessage = AppraisersRangeMessage)]
+    [Range(CommonMinAppraisers, CommonMaxAppraisers, ErrorMessage = AppraisersRangeMessage)]
     public int NumberOfAppraisers { get; set; } = 3;
 
     [Display(Name = "Số lần thử")]
-    [Range(1, 20, ErrorMessage = TrialsRangeMessage)]
+    [Range(CommonMinTrials, CommonMaxTrials, ErrorMessage = TrialsRangeMessage)]
     public int NumberOfTrials { get; set; } = 3;
 
     [Display(Name = "Đơn vị đo")]

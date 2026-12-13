@@ -1,5 +1,9 @@
 @using MSA.Analyzer.Core.Studies
 @model StudySaveRequest
+@{
+    // BUG-024: khoảng phía trình duyệt khi render theo loại Study (script đổi lại khi đổi loại hoặc khi giữ nguyên cấu hình đã lưu, LIM-025).
+    var grrRange = Model.Type == StudyType.Grr;
+}
 
 <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
 <div class="form-section">
@@ -16,9 +20,24 @@
 <div class="form-section">
     <div class="form-section-heading"><span>02</span><div><h2>Cấu hình nghiên cứu</h2><p>Thiết lập kích thước bảng dữ liệu và phương pháp phân tích.</p></div></div>
     <div class="row g-3">
-        <div class="col-md-4"><label asp-for="NumberOfParts" class="form-label"></label><input asp-for="NumberOfParts" class="form-control" /><span asp-validation-for="NumberOfParts" class="text-danger"></span></div>
-        <div class="col-md-4"><label asp-for="NumberOfAppraisers" class="form-label"></label><input asp-for="NumberOfAppraisers" class="form-control" /><span asp-validation-for="NumberOfAppraisers" class="text-danger"></span></div>
-        <div class="col-md-4"><label asp-for="NumberOfTrials" class="form-label"></label><input asp-for="NumberOfTrials" class="form-control" /><span asp-validation-for="NumberOfTrials" class="text-danger"></span></div>
+        @* BUG-024: data-val-range-* khai báo tường minh nên được giữ thay cho thuộc tính tag helper sinh từ [Range] chung.
+           GR&R: khoảng và thông điệp SPEC-GRR-LIMITS §3.1 (E-LIM-*); AR&R: khoảng chung. data-range-grr-*/data-range-common-*
+           để script bên dưới đổi theo loại Study đang chọn. *@
+        <div class="col-md-4"><label asp-for="NumberOfParts" class="form-label"></label><input asp-for="NumberOfParts" class="form-control"
+            data-val-range-min="@(grrRange ? GrrConfigurationLimits.MinParts : StudySaveRequest.CommonMinParts)" data-val-range-max="@(grrRange ? GrrConfigurationLimits.MaxParts : StudySaveRequest.CommonMaxParts)"
+            data-val-range="@(grrRange ? GrrConfigurationLimits.PartsMessage : StudySaveRequest.PartsRangeMessage)"
+            data-range-grr-min="@GrrConfigurationLimits.MinParts" data-range-grr-max="@GrrConfigurationLimits.MaxParts" data-range-grr-msg="@GrrConfigurationLimits.PartsMessage"
+            data-range-common-min="@StudySaveRequest.CommonMinParts" data-range-common-max="@StudySaveRequest.CommonMaxParts" data-range-common-msg="@StudySaveRequest.PartsRangeMessage" /><span asp-validation-for="NumberOfParts" class="text-danger"></span></div>
+        <div class="col-md-4"><label asp-for="NumberOfAppraisers" class="form-label"></label><input asp-for="NumberOfAppraisers" class="form-control"
+            data-val-range-min="@(grrRange ? GrrConfigurationLimits.MinAppraisers : StudySaveRequest.CommonMinAppraisers)" data-val-range-max="@(grrRange ? GrrConfigurationLimits.MaxAppraisers : StudySaveRequest.CommonMaxAppraisers)"
+            data-val-range="@(grrRange ? GrrConfigurationLimits.AppraisersMessage : StudySaveRequest.AppraisersRangeMessage)"
+            data-range-grr-min="@GrrConfigurationLimits.MinAppraisers" data-range-grr-max="@GrrConfigurationLimits.MaxAppraisers" data-range-grr-msg="@GrrConfigurationLimits.AppraisersMessage"
+            data-range-common-min="@StudySaveRequest.CommonMinAppraisers" data-range-common-max="@StudySaveRequest.CommonMaxAppraisers" data-range-common-msg="@StudySaveRequest.AppraisersRangeMessage" /><span asp-validation-for="NumberOfAppraisers" class="text-danger"></span></div>
+        <div class="col-md-4"><label asp-for="NumberOfTrials" class="form-label"></label><input asp-for="NumberOfTrials" class="form-control"
+            data-val-range-min="@(grrRange ? GrrConfigurationLimits.MinTrials : StudySaveRequest.CommonMinTrials)" data-val-range-max="@(grrRange ? GrrConfigurationLimits.MaxTrials : StudySaveRequest.CommonMaxTrials)"
+            data-val-range="@(grrRange ? GrrConfigurationLimits.TrialsMessage : StudySaveRequest.TrialsRangeMessage)"
+            data-range-grr-min="@GrrConfigurationLimits.MinTrials" data-range-grr-max="@GrrConfigurationLimits.MaxTrials" data-range-grr-msg="@GrrConfigurationLimits.TrialsMessage"
+            data-range-common-min="@StudySaveRequest.CommonMinTrials" data-range-common-max="@StudySaveRequest.CommonMaxTrials" data-range-common-msg="@StudySaveRequest.TrialsRangeMessage" /><span asp-validation-for="NumberOfTrials" class="text-danger"></span></div>
         <div class="col-md-4"><label asp-for="MeasurementUnit" class="form-label"></label><input asp-for="MeasurementUnit" class="form-control" placeholder="mm, kg, N..." /><span asp-validation-for="MeasurementUnit" class="text-danger"></span></div>
         <div class="col-md-8"><label asp-for="AnalysisMethod" class="form-label"></label>
             <select asp-for="AnalysisMethod" class="form-select" id="analysisMethod">
@@ -56,11 +75,26 @@
  const value=input => /^\s*-?\d+\s*$/.test(input.value) ? Number(input.value) : NaN;
  const fmt=n => n.toLocaleString('vi-VN');
  const line=(text, css) => { const p=document.createElement('div'); p.className=css; p.textContent=text; return p; };
+ // BUG-024: khoảng data-val-range của ba trường kích thước giống máy chủ: GR&R dùng giới hạn và thông điệp E-LIM-*
+ // (SPEC-GRR-LIMITS §3.1); AR&R, hoặc GR&R giữ nguyên loại/a/b/r đã lưu (LIM-025), dùng khoảng [Range] chung.
+ // Trước khi jQuery unobtrusive phân tích form (DOM ready) chỉ cần đổi thuộc tính; sau đó cập nhật luật của validator.
+ const syncRanges=grrLimits => {
+  const jq=window.jQuery, validator=jq && jq.validator ? jq(form).data('validator') : undefined, k=grrLimits ? 'grr' : 'common';
+  for(const input of fields) {
+   const min=input.getAttribute('data-range-'+k+'-min'), max=input.getAttribute('data-range-'+k+'-max'), msg=input.getAttribute('data-range-'+k+'-msg');
+   if(input.getAttribute('data-val-range-min')===min && input.getAttribute('data-val-range-max')===max && input.getAttribute('data-val-range')===msg) continue;
+   input.setAttribute('data-val-range-min', min); input.setAttribute('data-val-range-max', max); input.setAttribute('data-val-range', msg);
+   if(!validator) continue;
+   jq(input).rules('add', { range:[Number(min), Number(max)], messages:{ range:msg } });
+   if(input.classList.contains('input-validation-error')) validator.element(input);
+  }
+ };
  const check=() => {
   hint.replaceChildren();
-  if(type.value!=='Grr') { hint.hidden=true; return []; }
   const [a,b,r]=fields.map(value), errors=[];
   const keeps=s.storedType===type.value && Number(s.storedParts)===a && Number(s.storedAppraisers)===b && Number(s.storedTrials)===r;
+  syncRanges(type.value==='Grr' && !keeps);
+  if(type.value!=='Grr') { hint.hidden=true; return []; }
   const known=[a,b,r].every(x=>Number.isInteger(x) && x>=1), total=known ? a*b*r : NaN;
   if(!keeps) {
    if(!(a>=Number(d.minParts) && a<=Number(d.maxParts))) errors.push(d.partsMessage);
