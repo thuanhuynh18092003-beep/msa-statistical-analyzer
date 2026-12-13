@@ -21,7 +21,8 @@ public sealed class PreviewModel(GrrWorksheetService grr, ArrAnalysisService arr
             "arr" when await arr.GetAsync(studyId, resultId, ct) is { } run => AnalysisReport.Arr(studyId, run),
             _ => null
         };
-        if (report is null) return NotFound("Không tìm thấy kết quả đã lưu cho nghiên cứu này.");
+        // BUG-023: không kèm nội dung để trang 404 tiếng Việt có bố cục hiện ra (xem trước, PDF, Excel, kind sai/không khớp run).
+        if (report is null) return NotFound();
         Response.Headers.CacheControl = "no-store";
         Report = report;
         Kind = kind;
