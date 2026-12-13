@@ -21,6 +21,8 @@ public sealed partial class WebAppProcess : IAsyncDisposable
     public string DatabasePath { get; }
     public Uri BaseAddress { get; private set; } = null!;
     public string Log { get { lock (log) return log.ToString(); } }
+    /// <summary>Dòng đầu tiên trên stdout của tiến trình con (với <c>consoleCodePage</c>: kết quả lệnh <c>chcp</c>).</summary>
+    public string? FirstOutputLine { get; private set; }
 
     private WebAppProcess(string workDirectory, string databasePath, Process process)
     {
@@ -34,25 +36,47 @@ public sealed partial class WebAppProcess : IAsyncDisposable
 
     /// <param name="extraArgs">Tham số dòng lệnh bổ sung.</param>
     /// <param name="connectionString">Chuỗi kết nối; mặc định là tệp tuyệt đối trong thư mục tạm.</param>
-    public static async Task<WebAppProcess> StartAsync(string[]? extraArgs = null, string? connectionString = null)
+    /// <param name="consoleCodePage">
+    /// BUG-021: nếu có, chạy ứng dụng qua <c>cmd /d /s /c "chcp N&gt;nul &amp;&amp; chcp &amp;&amp; dotnet …"</c> để console riêng của
+    /// tiến trình con ở đúng code page N trước khi ứng dụng khởi động (dòng log đầu là kết quả <c>chcp</c>, để test xác nhận điều kiện).
+    /// </param>
+    public static async Task<WebAppProcess> StartAsync(string[]? extraArgs = null, string? connectionString = null, int? consoleCodePage = null)
     {
         var work = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "msa-devfix027a-http-" + Guid.NewGuid().ToString("N"))).FullName;
         var database = Path.Combine(work, "isolated.db");
-        var info = new ProcessStartInfo("dotnet")
+        var appArgs = new List<string> { Path.Combine(AppContext.BaseDirectory, "MSA.Analyzer.Web.dll"),
+            "--urls", "http://127.0.0.1:0", "--environment", "Production",
+            "--ConnectionStrings:AnalyzerDatabase", connectionString ?? $"Data Source={database}" };
+        appArgs.AddRange(extraArgs ?? []);
+        var info = new ProcessStartInfo
         {
             // Thư mục làm việc cố ý khác thư mục ứng dụng (SP-07).
             WorkingDirectory = work,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
+            // BUG-021: console ẩn riêng cho tiến trình con. Không dùng chung console với tiến trình chạy test, nên
+            // SetConsoleOutputCP(65001) của ứng dụng không còn để lại code page UTF-8 cho các lần chạy sau trong cùng phiên.
+            CreateNoWindow = true,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-        info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "MSA.Analyzer.Web.dll"));
-        foreach (var arg in new[] { "--urls", "http://127.0.0.1:0", "--environment", "Production",
-                     "--ConnectionStrings:AnalyzerDatabase", connectionString ?? $"Data Source={database}" })
-            info.ArgumentList.Add(arg);
-        foreach (var arg in extraArgs ?? []) info.ArgumentList.Add(arg);
+        if (consoleCodePage is { } codePage)
+        {
+            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Đặt code page console chỉ áp dụng trên Windows.");
+            // /s: cmd bỏ cặp ngoặc kép ngoài cùng và chạy phần còn lại nguyên văn; /d: không chạy AutoRun.
+            // Trong ngoặc kép, & | < > ^ là chữ thường với cmd; chỉ % và ! (mở rộng biến) và " không dùng được.
+            foreach (var arg in appArgs)
+                if (arg.IndexOfAny(['"', '%', '!']) >= 0)
+                    throw new ArgumentException("Tham số chứa ký tự không an toàn cho cmd: " + arg);
+            info.FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
+            info.Arguments = $"/d /s /c \"chcp {codePage}>nul && chcp && \"dotnet\" {string.Join(' ', appArgs.Select(a => $"\"{a}\""))}\"";
+        }
+        else
+        {
+            info.FileName = "dotnet";
+            foreach (var arg in appArgs) info.ArgumentList.Add(arg);
+        }
         foreach (var name in new[] { "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT", "ASPNETCORE_CONTENTROOT", "DOTNET_CONTENTROOT", "ASPNETCORE_URLS" })
             info.Environment.Remove(name);
 
@@ -66,7 +90,11 @@ public sealed partial class WebAppProcess : IAsyncDisposable
             var match = Listening().Match(line);
             if (match.Success) listening.TrySetResult(match.Groups[1].Value);
         }
-        process.OutputDataReceived += (_, e) => OnLine(e.Data);
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is not null && app.FirstOutputLine is null) app.FirstOutputLine = e.Data;
+            OnLine(e.Data);
+        };
         process.ErrorDataReceived += (_, e) => OnLine(e.Data);
         process.Exited += (_, _) => listening.TrySetException(new InvalidOperationException("Ứng dụng đã dừng khi khởi động:\n" + app.Log));
         process.Start();

@@ -84,19 +84,31 @@ public sealed class Task029LogHttpTests(WebAppFixture fixture) : IClassFixture<W
     /// <summary>
     /// BUG-019 bước 1 (ADR-004 §4.5): tiến trình Production chạy với stdout/stderr chuyển hướng (pipe, đọc bằng UTF-8, như khi chuyển
     /// hướng ra tệp). Kích hoạt log tiếng Việt có sẵn (nhân bản Study không tồn tại) rồi so đúng chuỗi có dấu; không có ký tự thay thế.
+    /// BUG-021: tiến trình riêng, console ẩn riêng được ép về code page 437 (OEM, không phải UTF-8) ngay trước khi ứng dụng khởi động.
+    /// Nhờ vậy test FAIL xác định khi bỏ dòng <c>Console.OutputEncoding = UTF8</c> trong Program.cs, bất kể code page của console
+    /// chạy test, code page OEM của máy (kể cả 65001) hay lần chạy trước trong cùng phiên.
     /// </summary>
     [Fact]
     public async Task VietnameseLog_WithRedirectedStdout_IsWrittenAsUtf8()
     {
-        await DevFix027bHttpTests.CreateArrStudyAsync(App); // để trang /Studies có biểu mẫu kèm antiforgery
-        using var client = App.CreateClient();
+        await using var app = await WebAppProcess.StartAsync(consoleCodePage: 437);
+        // Điều kiện tiên quyết: dòng đầu là kết quả "chcp" trong console của tiến trình con, tức console đang ở 437 trước khi ứng dụng chạy.
+        var firstLine = app.FirstOutputLine ?? "";
+        Assert.Matches(new Regex(@"\b437\b"), firstLine);
+        Assert.DoesNotMatch(new Regex(@"\b65001\b"), firstLine);
+
+        await DevFix027bHttpTests.CreateArrStudyAsync(app); // để trang /Studies có biểu mẫu kèm antiforgery
+        using var client = app.CreateClient();
         var html = await client.GetStringAsync("/Studies");
         var missing = Guid.Parse("00000000-0000-0000-0000-0000000019b2");
         using var response = await client.PostAsync("/Studies?handler=Duplicate", new FormUrlEncodedContent(
             [new("__RequestVerificationToken", WebAppProcess.Antiforgery(html)), new("id", missing.ToString())]));
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
 
-        var log = await WaitForLogAsync($"nghiên cứu {missing}", "Không tìm thấy nghiên cứu.");
+        // Chờ theo phần ASCII của dòng log (GUID), để bản lỗi mã cũng kết thúc chờ rồi FAIL ở phép so chuỗi có dấu.
+        for (var i = 0; i < 50 && !(app.Log.Contains(missing.ToString()) && app.Log.Contains("StudyOperationException")); i++)
+            await Task.Delay(100);
+        var log = app.Log;
         Assert.Contains($"Không thể nhân bản nghiên cứu {missing}", log);
         Assert.Contains("MSA.Analyzer.Core.Studies.StudyOperationException: Không tìm thấy nghiên cứu.", log);
         Assert.DoesNotContain("�", log);
