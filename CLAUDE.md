@@ -49,9 +49,13 @@ Một vai trò không làm thay việc của vai trò khác. Developer không t�
 6. **Phạm vi:** chỉ làm đúng phạm vi TASK. Phát hiện ngoài phạm vi thì ghi vào báo cáo, không tự sửa.
 7. **Thay đổi kiến trúc** (đổi CSDL, thêm đăng nhập, đổi cấu trúc project, thêm thư viện lớn) phải có ADR của `solution-architect` và Project Owner duyệt trước.
 
-## Việc còn lại (tính đến 05/12/2026)
+## Việc còn lại (tính đến 13/12/2026)
 
-- TASK-025 Xem trước/in/xuất PDF, Excel — Nghiệm thu 05/12/2026, snapshot SHA-256 `74C32FD19E78E925FF7781D5126A406D5F318DD3E9DDBE0B03B427DDCFF7E2DB` (manifest `Report_progress\TASK-025\DEV-FIX-009\Test_Evidence\source-manifest.txt`, baseline cho TASK tiếp theo).
+- TASK-030 Giới hạn cấu hình GR&R (SP-05) — Nghiệm thu 13/12/2026, commit `ca71fa0` (tag `accept/TASK-030`, `main`), snapshot SHA-256 `B49B64CF5CDFD78BCFA7B7ACA5DE73132330C996A05131B0C730FEFD5F44F468` (manifest `Report_progress\TASK-030\Test_Evidence\source-manifest.txt`, 182 tệp, `scripts/make-manifest.ps1` phạm vi DEV-FIX-027A; baseline cho việc tiếp theo). Hồ sơ: `Report_progress\TASK-030\TASK-030_Nghiem_thu.md`.
+- BUG-024 (S4, form GR&R hiện hai thông điệp "1 đến 500" và "2 đến 500") — Project Owner yêu cầu sửa ngay: DEV-FIX-030A trên nhánh `task/TASK-030-gioi-han-cau-hinh-grr`, sau đó QC-RETEST-024.
+- TASK-031 trở đi (kế hoạch `docs/architecture/TASK-027-remaining-plan.md`) — tạm hoãn theo quyết định Project Owner 13/12/2026.
+- TASK-028, TASK-029 — QC READY FOR ACCEPTANCE, chưa ghi nghiệm thu riêng (đã nằm trong cây nghiệm thu TASK-030). BUG-021/022/023 (S4) còn OPEN.
+- TASK-025 Xem trước/in/xuất PDF, Excel — Nghiệm thu 05/12/2026, snapshot SHA-256 `74C32FD19E78E925FF7781D5126A406D5F318DD3E9DDBE0B03B427DDCFF7E2DB` (manifest `Report_progress\TASK-025\DEV-FIX-009\Test_Evidence\source-manifest.txt`).
 - TASK-026 Lịch sử phiên bản báo cáo — chưa thực hiện.
 - TASK-027 Kiểm thử E2E, bảo mật, hiệu năng — chưa thực hiện, ưu tiên cao.
 - Khoảng trống cần ADR: đăng nhập và phân quyền, quản lý phiên bản source bằng Git, triển khai lên máy chủ nhà máy và sao lưu, CSDL cho nhiều người dùng đồng thời.
