@@ -102,10 +102,10 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
             var mime = xlsx ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv; charset=utf-8";
             return File(stream, mime, $"ARR-{(template ? "mau" : studyId.ToString("N"))}.{format}");
         }
-        catch (StudyOperationException ex)
+        catch (StudyOperationException)
         {
             await stream.DisposeAsync();
-            return NotFound(ex.Message);
+            return NotFound(); // BUG-022: trang 404 tiếng Việt có bố cục, thống nhất với GR&R (BUG-017)
         }
         catch
         {
