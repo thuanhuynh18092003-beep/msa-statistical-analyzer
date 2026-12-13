@@ -51,8 +51,8 @@ Một vai trò không làm thay việc của vai trò khác. Developer không t�
 
 ## Việc còn lại (tính đến 13/12/2026)
 
-- TASK-030 Giới hạn cấu hình GR&R (SP-05) — Nghiệm thu 13/12/2026, commit `ca71fa0` (tag `accept/TASK-030`, `main`), snapshot SHA-256 `B49B64CF5CDFD78BCFA7B7ACA5DE73132330C996A05131B0C730FEFD5F44F468` (manifest `Report_progress\TASK-030\Test_Evidence\source-manifest.txt`, 182 tệp, `scripts/make-manifest.ps1` phạm vi DEV-FIX-027A; baseline cho việc tiếp theo). Hồ sơ: `Report_progress\TASK-030\TASK-030_Nghiem_thu.md`.
-- BUG-024 (S4, form GR&R hiện hai thông điệp "1 đến 500" và "2 đến 500") — Project Owner yêu cầu sửa ngay: DEV-FIX-030A trên nhánh `task/TASK-030-gioi-han-cau-hinh-grr`, sau đó QC-RETEST-024.
+- DEV-FIX-030A (sửa BUG-024, TASK-030) — Nghiệm thu 13/12/2026, commit `a4c5526` (tag `accept/DEV-FIX-030A`, `main`), snapshot SHA-256 `B90D80FC6B4B9B6C33FE352CB61266F2CBFA25CFD793BC7CAC27ED47EBF1C983` (manifest `Report_progress\TASK-030\DEV-FIX-030A\Test_Evidence\source-manifest.txt`, 183 tệp, `scripts/make-manifest.ps1` phạm vi DEV-FIX-027A; **baseline cho TASK tiếp theo**). BUG-024 CLOSED. Giữ thông điệp E-LIM lặp (dưới ô và `#grr-limits-hint`) như hiện tại. Hồ sơ: `Report_progress\TASK-030\DEV-FIX-030A\DEV-FIX-030A_Nghiem_thu.md`.
+- TASK-030 Giới hạn cấu hình GR&R (SP-05) — Nghiệm thu 13/12/2026, commit `ca71fa0` (tag `accept/TASK-030`), snapshot SHA-256 `B49B64CF5CDFD78BCFA7B7ACA5DE73132330C996A05131B0C730FEFD5F44F468`. Hồ sơ: `Report_progress\TASK-030\TASK-030_Nghiem_thu.md`.
 - TASK-031 trở đi (kế hoạch `docs/architecture/TASK-027-remaining-plan.md`) — tạm hoãn theo quyết định Project Owner 13/12/2026.
 - TASK-028, TASK-029 — QC READY FOR ACCEPTANCE, chưa ghi nghiệm thu riêng (đã nằm trong cây nghiệm thu TASK-030). BUG-021/022/023 (S4) còn OPEN.
 - TASK-025 Xem trước/in/xuất PDF, Excel — Nghiệm thu 05/12/2026, snapshot SHA-256 `74C32FD19E78E925FF7781D5126A406D5F318DD3E9DDBE0B03B427DDCFF7E2DB` (manifest `Report_progress\TASK-025\DEV-FIX-009\Test_Evidence\source-manifest.txt`).
