@@ -246,10 +246,51 @@ namespace MSA.Analyzer.Infrastructure.Migrations
                     b.Property<int>("AnalysisResultVersion")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("FileName")
+                        .HasMaxLength(120)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Format")
+                        .HasMaxLength(4)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("GeneratedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("GeneratedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LayoutVersion")
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReportCode")
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("ReportVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RunAlgorithmVersion")
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RunKind")
+                        .HasMaxLength(3)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool?>("RunWasHistorical")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Sha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("SizeBytes")
                         .HasColumnType("INTEGER");
 
                     b.Property<Guid>("StudyId")
@@ -257,10 +298,32 @@ namespace MSA.Analyzer.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("GeneratedAtUtc");
+
+                    b.HasIndex("ReportCode")
+                        .IsUnique()
+                        .HasFilter("\"ReportCode\" IS NOT NULL");
+
+                    b.HasIndex("RunKind", "RunId");
+
                     b.HasIndex("StudyId", "ReportVersion")
                         .IsUnique();
 
                     b.ToTable("ReportRecords");
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.ReportRecordContent", b =>
+                {
+                    b.Property<Guid>("ReportRecordId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.HasKey("ReportRecordId");
+
+                    b.ToTable("ReportRecordContents");
                 });
 
             modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.StudyConfiguration", b =>
@@ -353,6 +416,15 @@ namespace MSA.Analyzer.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Study");
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.ReportRecordContent", b =>
+                {
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.ReportRecord", null)
+                        .WithOne()
+                        .HasForeignKey("MSA.Analyzer.Infrastructure.Entities.ReportRecordContent", "ReportRecordId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.StudyConfiguration", b =>

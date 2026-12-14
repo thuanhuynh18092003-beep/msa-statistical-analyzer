@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Infrastructure.Services;
@@ -27,7 +28,21 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ArrAnalysisService>();
         services.AddScoped<IAttributeAgreementCalculator, MSA.Analyzer.Core.ARR.AttributeAgreementCalculator>();
         services.AddScoped<GrrFileService>();
+        // TASK-026: phát hành và lưu phiên bản báo cáo. IReportDocumentRenderer do tầng Web đăng ký.
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(ReadReportStorageOptions(configuration));
+        services.AddScoped<ReportVersionService>();
 
         return services;
+    }
+
+    /// <summary><c>Reports:MaxStoredFileBytes</c>: số nguyên dương (byte); không cấu hình thì 10 MB.</summary>
+    public static ReportStorageOptions ReadReportStorageOptions(IConfiguration configuration)
+    {
+        var value = configuration["Reports:MaxStoredFileBytes"];
+        if (string.IsNullOrWhiteSpace(value)) return new();
+        if (long.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var bytes) && bytes > 0)
+            return new(bytes);
+        throw new InvalidOperationException($"Cấu hình 'Reports:MaxStoredFileBytes' = '{value}' không hợp lệ: phải là số nguyên dương (byte).");
     }
 }

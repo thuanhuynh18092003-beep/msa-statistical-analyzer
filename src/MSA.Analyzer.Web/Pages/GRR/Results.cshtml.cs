@@ -1,14 +1,17 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Infrastructure.Services;
+using MSA.Analyzer.Web.ViewModels;
 
 namespace MSA.Analyzer.Web.Pages.GRR;
 
-public sealed class ResultsModel(GrrWorksheetService service) : PageModel
+public sealed class ResultsModel(GrrWorksheetService service, ReportVersionService reports) : PageModel
 {
     public Guid StudyId { get; private set; }
     public GrrAnalysisView? Analysis { get; private set; }
     public bool MissingRun { get; private set; }
+    /// <summary>TASK-026: 5 phiên bản báo cáo mới nhất lập từ run đang xem.</summary>
+    public IssuedReportsBlock? IssuedReports { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(Guid studyId, Guid? resultId, CancellationToken ct)
     {
@@ -16,6 +19,8 @@ public sealed class ResultsModel(GrrWorksheetService service) : PageModel
         Analysis = ModelState.IsValid ? await service.GetAnalysisAsync(studyId, resultId, ct) : null;
         MissingRun = Analysis is null && (resultId.HasValue || !ModelState.IsValid);
         if (MissingRun) Response.StatusCode = StatusCodes.Status404NotFound;
+        if (Analysis is not null)
+            IssuedReports = new(studyId, Analysis.Id, await reports.RecentAsync(studyId, Analysis.Id, IssuedReportsBlock.Size, ct));
         return Page();
     }
 }

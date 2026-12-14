@@ -1,13 +1,82 @@
 @page "/Reports"
+@using MSA.Analyzer.Infrastructure.Services
+@model MSA.Analyzer.Web.Pages.Reports.IndexModel
 @{
-    ViewData["Title"] = "Báo cáo";
+    ViewData["Title"] = "Lịch sử báo cáo";
+    var versions = Model.Versions;
+    Dictionary<string, string> Route(int page)
+    {
+        var values = new Dictionary<string, string>();
+        void Add(string key, string? value) { if (!string.IsNullOrWhiteSpace(value)) values[key] = value; }
+        Add("search", Model.Search); Add("type", Model.Type); Add("format", Model.Format);
+        Add("fromDate", Model.FromDate); Add("toDate", Model.ToDate);
+        Add("studyId", Model.StudyId?.ToString()); Add("runId", Model.RunId?.ToString());
+        values["pageNumber"] = page.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return values;
+    }
+    var first = Math.Max(1, versions.Page - 2);
+    var last = Math.Min(versions.TotalPages, versions.Page + 2);
 }
 
 <div class="page-heading">
-    <div><h1>Báo cáo</h1><p>Xem trước, in và xuất báo cáo từ kết quả GR&amp;R và AR&amp;R đã lưu.</p></div>
+    <div><h1>Lịch sử báo cáo</h1><p>Các phiên bản báo cáo đã phát hành (Xuất PDF hoặc Xuất Excel). Tải lại trả đúng tệp đã phát hành. Để tạo báo cáo mới, mở kết quả phân tích của nghiên cứu rồi chọn <strong>Xem báo cáo</strong>.</p></div>
     <span class="module-tag report-tag">Báo cáo</span>
 </div>
-<section class="panel p-3">
-    <p>Mở nghiên cứu, chọn kết quả phân tích cần báo cáo rồi chọn <strong>Xem báo cáo</strong>.</p>
-    <a class="btn btn-primary" asp-page="/Studies/Index">Mở danh sách nghiên cứu</a>
+
+<form method="get" class="filter-bar mb-3 flex-wrap" id="report-filter">
+    <div class="filter-search"><input asp-for="Search" class="form-control" placeholder="Mã hoặc tên nghiên cứu" aria-label="Mã hoặc tên nghiên cứu" /></div>
+    <select asp-for="Type" class="form-select" aria-label="Loại"><option value="">Tất cả loại</option><option value="Grr">GR&amp;R</option><option value="Arr">AR&amp;R</option></select>
+    <select asp-for="Format" class="form-select" aria-label="Định dạng"><option value="">Tất cả định dạng</option><option value="pdf">PDF</option><option value="xlsx">Excel</option></select>
+    <label class="d-flex align-items-center gap-1 small">Từ ngày (UTC) <input type="date" name="fromDate" value="@Model.FromDate" class="form-control" /></label>
+    <label class="d-flex align-items-center gap-1 small">Đến ngày (UTC) <input type="date" name="toDate" value="@Model.ToDate" class="form-control" /></label>
+    @if (Model.StudyId is Guid studyId) { <input type="hidden" name="studyId" value="@studyId" /> }
+    @if (Model.RunId is Guid runId) { <input type="hidden" name="runId" value="@runId" /> }
+    <button class="btn btn-dark" type="submit">Lọc</button>
+    <a class="btn btn-light border" asp-page="/Reports/Index">Đặt lại</a>
+</form>
+@if (Model.StudyId is not null || Model.RunId is not null)
+{
+    <p class="small mb-3" id="scope-filter">Đang lọc theo @(Model.RunId is not null ? "một lần phân tích" : "một nghiên cứu"). <a asp-page="/Reports/Index" asp-route-search="@Model.Search" asp-route-type="@Model.Type" asp-route-format="@Model.Format" asp-route-fromDate="@Model.FromDate" asp-route-toDate="@Model.ToDate">Xem tất cả nghiên cứu</a></p>
+}
+@if (Model.FilterError is string filterError) { <div class="alert alert-warning" id="filter-error">@filterError</div> }
+
+<section class="panel">
+    <div class="panel-heading"><div><span class="eyebrow">Phiên bản đã phát hành</span><h2 id="report-total">@versions.TotalCount.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")) phiên bản</h2></div><span class="count-badge" id="report-page">Trang @versions.Page / @versions.TotalPages</span></div>
+    @if (versions.Items.Count == 0)
+    {
+        <div class="empty-state" id="report-empty">
+            <div class="empty-icon">B</div>
+            <h3>@(Model.HasFilter ? "Không có phiên bản phù hợp bộ lọc" : "Chưa có báo cáo nào được phát hành")</h3>
+            <p>@(Model.HasFilter ? "Hãy điều chỉnh hoặc đặt lại bộ lọc." : "Mở nghiên cứu, chọn kết quả phân tích, chọn Xem báo cáo rồi Xuất PDF hoặc Xuất Excel.")</p>
+            <a class="btn btn-primary mt-3" asp-page="/Studies/Index">Mở danh sách nghiên cứu</a>
+        </div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table app-table align-middle mb-0" id="report-versions">
+                <thead><tr><th scope="col">Mã báo cáo</th><th scope="col">Nghiên cứu</th><th scope="col">Loại</th><th scope="col">Định dạng</th><th scope="col">Lần phân tích</th><th scope="col">Phiên bản dữ liệu</th><th scope="col">Thời điểm xuất (UTC)</th><th scope="col">Người tạo</th><th scope="col" class="text-end">Kích thước</th><th scope="col">SHA-256</th><th scope="col" class="text-end">Thao tác</th></tr></thead>
+                <tbody>
+                @foreach (var row in versions.Items)
+                {
+                    <partial name="_ReportVersionRow" model="row" />
+                }
+                </tbody>
+            </table>
+        </div>
+    }
 </section>
+
+@if (versions.TotalPages > 1)
+{
+    <nav class="mt-4" aria-label="Phân trang lịch sử báo cáo"><ul class="pagination justify-content-end flex-wrap">
+        <li class="page-item @(versions.Page == 1 ? "disabled" : null)"><a class="page-link" asp-page="/Reports/Index" asp-all-route-data="Route(1)">Đầu</a></li>
+        <li class="page-item @(versions.Page == 1 ? "disabled" : null)"><a class="page-link" asp-page="/Reports/Index" asp-all-route-data="Route(Math.Max(1, versions.Page - 1))">Trước</a></li>
+        @for (var pageIndex = first; pageIndex <= last; pageIndex++)
+        {
+            <li class="page-item @(pageIndex == versions.Page ? "active" : null)"><a class="page-link" asp-page="/Reports/Index" asp-all-route-data="Route(pageIndex)">@pageIndex</a></li>
+        }
+        <li class="page-item @(versions.Page == versions.TotalPages ? "disabled" : null)"><a class="page-link" asp-page="/Reports/Index" asp-all-route-data="Route(Math.Min(versions.TotalPages, versions.Page + 1))">Sau</a></li>
+        <li class="page-item @(versions.Page == versions.TotalPages ? "disabled" : null)"><a class="page-link" asp-page="/Reports/Index" asp-all-route-data="Route(versions.TotalPages)">Cuối</a></li>
+    </ul></nav>
+}

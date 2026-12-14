@@ -21,19 +21,42 @@ public sealed record AnalysisReport(string Type, Guid StudyId, Guid ResultId, bo
     };
 
     private static ReportRatio? Percent(double? value) => value is double number ? new(number) : null;
-    private static ReportTable Trace(Guid studyId, Guid runId, int version, DateTime executed, string algorithm, bool historical) =>
+    /// <summary>TASK-026: phiên bản bố cục báo cáo, lưu cùng mỗi phiên bản đã phát hành. Tăng khi đổi bố cục.</summary>
+    public const string LayoutVersion = "REPORT-1.1";
+    public const string PreviewNotice = "Bản xem trước, chưa phát hành";
+
+    /// <summary>
+    /// TASK-026 (R3): 3 dòng định danh phát hành ở đầu bảng "Thông tin lần phân tích". Bản xem trước (chưa phát hành)
+    /// chỉ có một dòng "Mã báo cáo" = <see cref="PreviewNotice"/> ở vị trí đó. Chân trang không đổi (BUG-009).
+    /// </summary>
+    private static object?[][] Issue(ReportStamp? stamp) => stamp is null
+        ? [["Mã báo cáo", PreviewNotice]]
+        : [["Mã báo cáo", stamp.ReportCode], ["Phiên bản báo cáo", stamp.ReportVersion],
+           ["Thời điểm xuất (UTC)", MSA.Analyzer.Web.ViewModels.DisplayFormat.UtcTimestamp(stamp.GeneratedAtUtc)]];
+
+    private static ReportTable Trace(Guid studyId, Guid runId, int version, DateTime executed, string algorithm, bool historical,
+        ReportStamp? stamp) =>
         new("Thông tin lần phân tích", ["Thông tin", "Giá trị"],
-            [["Nghiên cứu", studyId.ToString()], ["Lần phân tích", runId.ToString()], ["Phiên bản dữ liệu", version],
+            [.. Issue(stamp),
+             ["Nghiên cứu", studyId.ToString()], ["Lần phân tích", runId.ToString()], ["Phiên bản dữ liệu", version],
              ["Thời điểm chạy (UTC)", MSA.Analyzer.Web.ViewModels.DisplayFormat.UtcTimestamp(executed)],
              ["Thuật toán", algorithm], ["Trạng thái", historical ? "Kết quả lịch sử" : "Kết quả hiện hành"]]);
 
-    public static AnalysisReport Grr(Guid studyId, GrrAnalysisView view)
+    /// <summary>Báo cáo từ run nguồn đã kiểm (<see cref="ReportVersionService.GetSourceAsync"/>).</summary>
+    public static AnalysisReport From(ReportSource source, ReportStamp? stamp) => source switch
+    {
+        { Grr: { } grr } => Grr(source.StudyId, grr, stamp),
+        { Arr: { } arr } => Arr(source.StudyId, arr, stamp),
+        _ => throw new ArgumentException("Run nguồn không có dữ liệu GR&R hoặc AR&R.", nameof(source))
+    };
+
+    public static AnalysisReport Grr(Guid studyId, GrrAnalysisView view, ReportStamp? stamp = null)
     {
         var snapshot = view.Snapshot;
         var stats = snapshot.Statistics;
         var tables = new List<ReportTable>
         {
-            Trace(studyId, view.Id, view.DatasetVersion, view.ExecutedAtUtc, view.AlgorithmVersion, view.IsHistorical),
+            Trace(studyId, view.Id, view.DatasetVersion, view.ExecutedAtUtc, view.AlgorithmVersion, view.IsHistorical, stamp),
             new("Tóm tắt GR&R", ["Chỉ số", "Giá trị"],
                 [["%GR&R", Percent(stats.Components.FirstOrDefault(x => x.Name == "Total GR&R")?.StudyVariationRatio)],
                  ["ndc", snapshot.Classification.NdcInteger], ["ndc thô", stats.NdcRaw],
@@ -56,7 +79,7 @@ public sealed record AnalysisReport(string Type, Guid StudyId, Guid ResultId, bo
         return new("GR&R", studyId, view.Id, view.IsHistorical, tables);
     }
 
-    public static AnalysisReport Arr(Guid studyId, ArrAnalysisView view)
+    public static AnalysisReport Arr(Guid studyId, ArrAnalysisView view, ReportStamp? stamp = null)
     {
         var x = view.Result;
         var people = x.Appraisers.OrderBy(a => int.TryParse(a.Appraiser, out var id) ? id : int.MaxValue)
@@ -91,7 +114,7 @@ public sealed record AnalysisReport(string Type, Guid StudyId, Guid ResultId, bo
 
         return new("AR&R", studyId, view.Run.Id, view.IsHistorical,
         [
-            Trace(studyId, view.Run.Id, view.Run.DatasetVersion, view.Run.ExecutedAtUtc, view.Run.AlgorithmVersion, view.IsHistorical),
+            Trace(studyId, view.Run.Id, view.Run.DatasetVersion, view.Run.ExecutedAtUtc, view.Run.AlgorithmVersion, view.IsHistorical, stamp),
             new("Thiết kế tại lần chạy", ["Thông tin", "Giá trị"],
                 [["Số mẫu", x.Parts], ["Số người đánh giá", people.Length], ["Số lần thử", x.Trials], ["Mẫu có chuẩn", x.PartsWithStandard]]),
             new("Đồng thuận", ["Phạm vi", "Chỉ số", "Số khớp", "Tổng", "Tỷ lệ", "CI 95% dưới", "CI 95% trên"], agreement),

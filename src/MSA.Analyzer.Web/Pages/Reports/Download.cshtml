@@ -1,0 +1,16 @@
+@page "/Reports/Versions/{id:guid}/Download"
+@model MSA.Analyzer.Web.Pages.Reports.DownloadModel
+@{
+    ViewData["Title"] = "Không thể tải lại báo cáo";
+}
+<section class="panel">
+    <div class="empty-state reports-empty" id="report-integrity-error" data-status-code="500">
+        <div class="empty-icon">!</div>
+        <h1 class="h4 text-danger">Không thể tải lại báo cáo</h1>
+        <p>@DownloadModel.IntegrityMessage</p>
+        <p class="text-muted small">Mã lỗi HTTP: 500</p>
+        <div class="d-flex gap-2 justify-content-center mt-3">
+            <a class="btn btn-primary app-button" asp-page="/Reports/Index">Về lịch sử báo cáo</a>
+        </div>
+    </div>
+</section>

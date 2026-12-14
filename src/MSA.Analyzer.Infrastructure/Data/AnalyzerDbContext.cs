@@ -9,6 +9,7 @@ public sealed class AnalyzerDbContext(DbContextOptions<AnalyzerDbContext> option
     public DbSet<AnalysisStudy> AnalysisStudies => Set<AnalysisStudy>();
     public DbSet<StudyConfiguration> StudyConfigurations => Set<StudyConfiguration>();
     public DbSet<ReportRecord> ReportRecords => Set<ReportRecord>();
+    public DbSet<ReportRecordContent> ReportRecordContents => Set<ReportRecordContent>();
     public DbSet<GrrObservation> GrrObservations => Set<GrrObservation>();
     public DbSet<GrrAnalysisRun> GrrAnalysisRuns => Set<GrrAnalysisRun>();
     public DbSet<ArrAssessment> ArrAssessments => Set<ArrAssessment>();
@@ -69,9 +70,28 @@ public sealed class AnalyzerDbContext(DbContextOptions<AnalyzerDbContext> option
         {
             entity.HasKey(report => report.Id);
             entity.HasIndex(report => new { report.StudyId, report.ReportVersion }).IsUnique();
+            // TASK-026: cột bổ sung đều nullable (dòng cũ giữ nguyên), không FK tới bảng run (phạm vi §4).
+            entity.Property(report => report.ReportCode).HasMaxLength(60);
+            entity.Property(report => report.RunKind).HasMaxLength(3);
+            entity.Property(report => report.RunAlgorithmVersion).HasMaxLength(50);
+            entity.Property(report => report.Format).HasMaxLength(4);
+            entity.Property(report => report.FileName).HasMaxLength(120);
+            entity.Property(report => report.Sha256).HasMaxLength(64);
+            entity.Property(report => report.LayoutVersion).HasMaxLength(20);
+            entity.Property(report => report.GeneratedByUserId).HasMaxLength(450);
+            entity.HasIndex(report => report.GeneratedAtUtc);
+            entity.HasIndex(report => new { report.RunKind, report.RunId });
+            entity.HasIndex(report => report.ReportCode).IsUnique().HasFilter("\"ReportCode\" IS NOT NULL");
             entity.HasOne(report => report.Study)
                 .WithMany(study => study.Reports)
                 .HasForeignKey(report => report.StudyId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<ReportRecordContent>(entity =>
+        {
+            entity.HasKey(content => content.ReportRecordId);
+            entity.Property(content => content.Content).IsRequired();
+            entity.HasOne<ReportRecord>().WithOne().HasForeignKey<ReportRecordContent>(content => content.ReportRecordId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<GrrObservation>(entity =>

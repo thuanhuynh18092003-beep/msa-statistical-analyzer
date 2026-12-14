@@ -353,28 +353,39 @@ public sealed partial class Task030HttpTests(WebAppFixture fixture, ITestOutputH
             {
                 using var response = await client.GetAsync(url);
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-                captured.Add(Regex.Replace(await response.Content.ReadAsStringAsync(), "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"[^\"]+\"", ""));
+                var html = Regex.Replace(await response.Content.ReadAsStringAsync(), "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"[^\"]+\"", "");
+                // TASK-026: khối "Báo cáo đã phát hành" thay đổi theo số lần xuất của chính test này; không thuộc phạm vi so sánh.
+                captured.Add(Regex.Replace(html, "<section class=\"panel detail-panel mt-4\" id=\"issued-reports\">.*?</section>", "", RegexOptions.Singleline));
             }
-            using (var xlsx = await client.GetAsync($"/Reports/grr/{id}/{runId}?format=xlsx"))
+            // TASK-026 R1: xuất là POST và mỗi lần xuất là một phiên bản mới (mã báo cáo, phiên bản, thời điểm xuất in trong tệp).
+            // So nội dung: mọi ô Excel (giá trị + định dạng số) và mọi dòng chữ PDF, trừ 3 dòng định danh phát hành.
+            using (var xlsx = await Task026.Task026Http.ExportAsync(client, "grr", id, runId, "xlsx"))
             {
                 Assert.Equal(HttpStatusCode.OK, xlsx.StatusCode);
-                using var zip = new ZipArchive(new MemoryStream(await xlsx.Content.ReadAsByteArrayAsync()));
-                // So nội dung sổ tính (xl/**); metadata gói (docProps, package/services, _rels gốc) có thời điểm/tên ngẫu nhiên.
-                foreach (var entry in zip.Entries.Where(x => x.FullName.StartsWith("xl/", StringComparison.Ordinal)).OrderBy(x => x.FullName, StringComparer.Ordinal))
+                using var workbook = new ClosedXML.Excel.XLWorkbook(new MemoryStream(await xlsx.Content.ReadAsByteArrayAsync()));
+                foreach (var sheet in workbook.Worksheets)
+                foreach (var row in sheet.RowsUsed())
                 {
-                    using var reader = new StreamReader(entry.Open());
-                    // Id quan hệ "R" + 16 hex do ClosedXML sinh ngẫu nhiên mỗi lần xuất (kể cả trước TASK-030): chuẩn hóa trước khi so.
-                    captured.Add(entry.FullName + "\n" + Regex.Replace(await reader.ReadToEndAsync(), "\"R[0-9a-f]{16}\"", "\"R*\""));
+                    if (row.Cell(1).GetString() is "Mã báo cáo" or "Phiên bản báo cáo" or "Thời điểm xuất (UTC)") continue;
+                    captured.Add(sheet.Name + "!" + row.RowNumber() + ": " + string.Join(" | ",
+                        row.CellsUsed().Select(c => $"{c.Address.ColumnLetter}={c.DataType}:{c.Value}:{c.Style.NumberFormat.Format}")));
                 }
             }
-            using (var pdf = await client.GetAsync($"/Reports/grr/{id}/{runId}?format=pdf"))
+            using (var pdf = await Task026.Task026Http.ExportAsync(client, "grr", id, runId, "pdf"))
             {
                 captured.Add(((int)pdf.StatusCode).ToString());
-                var text = Encoding.Latin1.GetString(await pdf.Content.ReadAsByteArrayAsync());
-                // Bỏ thời điểm tạo tệp, /ID và tiền tố subset phông (6 chữ in hoa ngẫu nhiên của PDFsharp).
-                text = Regex.Replace(text, @"/(CreationDate|ModDate)\s*\([^)]*\)|/ID\s*\[[^\]]*\]", "");
-                text = Regex.Replace(text, @"uuid:[0-9a-fA-F-]{36}|<xmp:(CreateDate|ModifyDate|MetadataDate)>[^<]*<", "XMP");
-                captured.Add(Regex.Replace(text, @"/[A-Z]{6}\+", "/SUBSET+"));
+                var code = pdf.Content.Headers.ContentDisposition?.FileName?.Trim('"').Replace(".pdf", "", StringComparison.Ordinal);
+                Assert.Matches("^HTTP-B30-BC\\d{3}$", code);
+                var pages = Reporting.PdfLayoutInspector.Read(await pdf.Content.ReadAsByteArrayAsync());
+                captured.Add(pages.Count.ToString());
+                foreach (var page in pages)
+                {
+                    var lines = page.Lines.Select(l => l.Text.Replace(" ", "", StringComparison.Ordinal)).ToList();
+                    var at = page.Number == 1 ? lines.FindIndex(l => l.Contains(code!, StringComparison.Ordinal)) : -1;
+                    if (page.Number == 1) Assert.True(at >= 0, "Không thấy dòng Mã báo cáo trong PDF.");
+                    for (var i = 0; i < lines.Count; i++)
+                        if (at < 0 || i < at || i > at + 2) captured.Add($"PDF {page.Number}.{i}: {lines[i]}");
+                }
             }
             return captured;
         }

@@ -148,15 +148,22 @@ public sealed class Bug022023HttpTests(WebAppFixture fixture)
                 Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
                 Assert.DoesNotContain("data-status-code=\"404\"", await page.Content.ReadAsStringAsync());
             }
-            using (var xlsx = await client.GetAsync($"/Reports/{kind}/{id}/{run}?format=xlsx"))
+            // TASK-026 R1: xuất là POST (handler Export); GET ?format= cũ chuyển 303 về trang xem trước, không trả tệp.
+            using (var xlsx = await Task026.Task026Http.ExportAsync(client, kind, id, run, "xlsx"))
             {
                 Assert.Equal(HttpStatusCode.OK, xlsx.StatusCode);
                 Assert.Equal(Xlsx, xlsx.Content.Headers.ContentType?.MediaType);
             }
-            using (var pdf = await client.GetAsync($"/Reports/{kind}/{id}/{run}?format=pdf"))
+            using (var pdf = await Task026.Task026Http.ExportAsync(client, kind, id, run, "pdf"))
             {
                 Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
                 Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+            }
+            foreach (var format in new[] { "pdf", "xlsx" })
+            {
+                using var old = await client.GetAsync($"/Reports/{kind}/{id}/{run}?format={format}");
+                Assert.Equal(HttpStatusCode.SeeOther, old.StatusCode);
+                Assert.Equal($"/Reports/{kind}/{id}/{run}", old.Headers.Location?.OriginalString);
             }
             Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/Reports/{kind}/{id}/{run}?format=doc")).StatusCode);
         }
@@ -186,13 +193,19 @@ public sealed class Bug022023HttpTests(WebAppFixture fixture)
             Assert.Equal(1, await db.GrrAnalysisRuns.CountAsync(x => x.StudyId == id));
         }
         using var client = app.CreateClient();
-        using (var pdf = await client.GetAsync($"/Reports/grr/{id}/{runId}?format=pdf"))
+        // TASK-026 R1: xuất PDF là POST; thiếu phông vẫn 503 chữ thô, không tạo phiên bản.
+        using (var pdf = await Task026.Task026Http.ExportAsync(client, "grr", id, runId, "pdf"))
         {
             Assert.Equal(HttpStatusCode.ServiceUnavailable, pdf.StatusCode);
             Assert.Equal("text/plain", pdf.Content.Headers.ContentType?.MediaType);
             Assert.Equal("Chưa có phông TrueType để xuất PDF. Liên hệ quản trị hoặc dùng In trên trang xem trước.",
                 await pdf.Content.ReadAsStringAsync());
         }
+        Assert.Equal((0, 0), await Task026.Task026Http.CountAsync(app));
+        // Excel không cần phông: vẫn phát hành được khi thiếu phông.
+        using (var xlsx = await Task026.Task026Http.ExportAsync(client, "grr", id, runId, "xlsx"))
+            Assert.Equal(HttpStatusCode.OK, xlsx.StatusCode);
+        Assert.Equal((1, 1), await Task026.Task026Http.CountAsync(app));
         Assert.Null(await Not404LayoutPageAsync(client, $"/Reports/grr/{id}/{Task029Http.Missing}?format=pdf"));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/Reports/grr/{id}/{runId}")).StatusCode);
     }

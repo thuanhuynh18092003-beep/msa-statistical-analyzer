@@ -109,6 +109,7 @@
     <script type="application/json" id="arr-chart-data">@Html.Raw(JsonSerializer.Serialize(chart))</script>
 </section>
 <p>N/A: chỉ số không xác định hoặc chưa đủ mẫu để ước lượng khoảng tin cậy.</p>
+<partial name="_IssuedReports" model="Model.IssuedReports" />
 @section Scripts {
     <script src="~/lib/chartjs/chart.umd.min.js"></script>
     <script>

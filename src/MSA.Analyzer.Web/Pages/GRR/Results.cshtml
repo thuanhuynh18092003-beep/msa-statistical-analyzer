@@ -95,6 +95,7 @@
         <script type="application/json" id="grr-chart-data">@Html.Raw(JsonSerializer.Serialize(chart))</script>
     </section>
 }
+@if (Model.IssuedReports is { } issued) { <partial name="_IssuedReports" model="issued" /> }
 @section Scripts {
     <script src="~/lib/chartjs/chart.umd.min.js"></script>
     <script>

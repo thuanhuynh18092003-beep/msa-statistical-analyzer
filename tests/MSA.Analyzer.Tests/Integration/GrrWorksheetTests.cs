@@ -361,8 +361,10 @@ public sealed class GrrWorksheetTests
         var studies = new StudyService(db);
         request.Code = "MIGRATION-ARR"; request.Type = StudyType.Arr; request.AnalysisMethod = AnalysisMethodCatalog.AttributeAgreement;
         var arr = await studies.CreateAsync(request);
-        db.ReportRecords.Add(new ReportRecord { Id = Guid.NewGuid(), StudyId = id, AnalysisResultVersion = 1,
-            ReportVersion = 1, GeneratedAtUtc = DateTime.UtcNow });
+        // TASK-026: entity ReportRecord có thêm cột mới, nên dòng của lược đồ cũ được chèn bằng SQL đúng các cột cũ.
+        await db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 1, {2})",
+            Guid.NewGuid(), id, DateTime.UtcNow);
         var service = new GrrWorksheetService(db);
         rows[0] = rows[0] with { Measurement = 6.25000000000000000001m };
         await SaveAsPreviousVersionAsync(db, id, rows);

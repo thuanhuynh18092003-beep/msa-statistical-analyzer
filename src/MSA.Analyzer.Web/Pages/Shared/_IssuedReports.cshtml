@@ -1,0 +1,37 @@
+@using MSA.Analyzer.Infrastructure.Services
+@model IssuedReportsBlock
+@* TASK-026: khối "Báo cáo đã phát hành" (5 bản mới nhất) trên trang Study và trang Results. *@
+<section class="panel detail-panel mt-4" id="issued-reports">
+    <div class="panel-heading">
+        <div><span class="eyebrow">Phiên bản báo cáo</span><h2>Báo cáo đã phát hành</h2></div>
+        <a class="btn btn-sm btn-light border" asp-page="/Reports/Index" asp-route-studyId="@Model.StudyId" asp-route-runId="@Model.RunId">Xem tất cả</a>
+    </div>
+    @if (Model.Rows.Count == 0)
+    {
+        <p class="p-3 mb-0 text-muted" id="issued-reports-empty">Chưa có phiên bản báo cáo nào được phát hành@(Model.RunId is null ? "" : " từ lần phân tích này"). Dùng Xem báo cáo rồi Xuất PDF hoặc Xuất Excel.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table app-table align-middle mb-0">
+                <thead><tr><th scope="col">Mã báo cáo</th><th scope="col">Định dạng</th><th scope="col">Thời điểm xuất (UTC)</th><th scope="col">Lần phân tích</th><th scope="col" class="text-end">Kích thước</th><th scope="col" class="text-end">Thao tác</th></tr></thead>
+                <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    <tr data-report-id="@row.Id">
+                        <td class="fw-semibold">@ReportVersionDisplay.Code(row)</td>
+                        <td>@ReportVersionDisplay.Format(row)</td>
+                        <td class="text-nowrap">@DisplayFormat.UtcTimestamp(row.GeneratedAtUtc)</td>
+                        <td>@ReportVersionDisplay.RunState(row)</td>
+                        <td class="text-end text-nowrap">@ReportVersionDisplay.Size(row)</td>
+                        <td class="text-end">
+                            @if (row.HasContent) { <a class="btn btn-sm btn-light border" asp-page="/Reports/Download" asp-route-id="@row.Id">Tải lại</a> }
+                            else { <small class="text-muted">@ReportVersionDisplay.NoStoredFile</small> }
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

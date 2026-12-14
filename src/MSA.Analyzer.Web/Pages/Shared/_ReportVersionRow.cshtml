@@ -1,0 +1,40 @@
+@using MSA.Analyzer.Infrastructure.Services
+@model ReportVersionRow
+@* TASK-026: một dòng của bảng Lịch sử báo cáo. Thời điểm UTC theo vi-VN dd/MM/yyyy HH:mm:ss (BUG-012). *@
+@{
+    var row = Model;
+    var resultsPage = ReportVersionDisplay.ResultsPage(row);
+}
+<tr class="@(row.StudyArchived ? "archived-row" : null)" data-report-id="@row.Id">
+    <td class="fw-semibold report-code">@ReportVersionDisplay.Code(row)</td>
+    <td><a class="study-code" asp-page="/Studies/Details" asp-route-id="@row.StudyId">@row.StudyCode</a><small class="study-name">@row.StudyName</small>@if (row.StudyArchived) { <span class="archived-chip">Đã lưu trữ</span> }</td>
+    <td>@ReportVersionDisplay.Kind(row)</td>
+    <td>@ReportVersionDisplay.Format(row)</td>
+    <td>
+        @if (resultsPage is not null && row.RunId is Guid runId)
+        {
+            <a asp-page="@resultsPage" asp-route-studyId="@row.StudyId" asp-route-resultId="@runId" title="@runId">Xem kết quả</a>
+            <span class="badge @(row.RunWasHistorical == true ? "text-bg-warning" : "text-bg-success") ms-1">@ReportVersionDisplay.RunState(row)</span>
+        }
+        else
+        {
+            <span class="text-muted">@ReportVersionDisplay.RunState(row)</span>
+        }
+    </td>
+    <td>v@(row.AnalysisResultVersion)</td>
+    <td class="text-nowrap">@DisplayFormat.UtcTimestamp(row.GeneratedAtUtc)</td>
+    <td>@ReportVersionDisplay.Creator(row)</td>
+    <td class="text-end text-nowrap">@ReportVersionDisplay.Size(row)</td>
+    <td><code title="@row.Sha256">@ReportVersionDisplay.ShortSha(row)</code></td>
+    <td class="text-end">
+        @if (row.HasContent)
+        {
+            <a class="btn btn-sm btn-light border text-nowrap" asp-page="/Reports/Download" asp-route-id="@row.Id">Tải lại</a>
+        }
+        else
+        {
+            <button type="button" class="btn btn-sm btn-light border text-nowrap" disabled>Tải lại</button>
+            <small class="d-block text-muted">@ReportVersionDisplay.NoStoredFile</small>
+        }
+    </td>
+</tr>

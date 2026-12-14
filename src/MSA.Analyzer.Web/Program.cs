@@ -55,6 +55,8 @@ builder.Services.AddRazorPages().AddMvcOptions(options =>
     messages.SetValueMustNotBeNullAccessor(field => $"Vui lòng nhập trường {field}.");
 });
 builder.Services.AddAnalyzerInfrastructure(builder.Configuration);
+// TASK-026: dựng tệp báo cáo cho việc phát hành phiên bản (Infrastructure không phụ thuộc tầng Web).
+builder.Services.AddSingleton<MSA.Analyzer.Infrastructure.Services.IReportDocumentRenderer, MSA.Analyzer.Web.Reporting.ReportDocumentRenderer>();
 builder.Services.AddSingleton(TimeProvider.System);
 // BUG-014: log cảnh báo (có giới hạn tần suất) khi từ chối yêu cầu vượt giới hạn số trường/dung lượng.
 builder.Services.AddSingleton<RequestLimitLogger>();

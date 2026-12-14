@@ -37,7 +37,11 @@ public sealed class ReportExportTests
         Assert.True(footerTopCm + 0.3 <= setup.BottomMargin.Centimeter, $"Đỉnh chân trang {footerTopCm:F3} cm quá sát lề dưới.");
     }
 
-    public static TheoryData<string> Fixtures => new() { "grr", "grr-no-limits", "grr-historical", "arr-small", "arr-20x3x2", "arr-large-100x30x3" };
+    // TASK-026: thêm bản đã phát hành (3 dòng định danh trong bảng "Thông tin lần phân tích") để kiểm bố cục BUG-009 vẫn đúng.
+    public static TheoryData<string> Fixtures => new() { "grr", "grr-no-limits", "grr-historical", "arr-small", "arr-20x3x2", "arr-large-100x30x3",
+        "grr-issued", "arr-large-100x30x3-issued" };
+    private static readonly MSA.Analyzer.Infrastructure.Services.ReportStamp IssuedStamp =
+        new("REPORT-GRR-BC001", 1, new DateTime(2026, 12, 14, 8, 30, 15, DateTimeKind.Utc));
 
     [Theory]
     [MemberData(nameof(Fixtures))]
@@ -198,6 +202,8 @@ public sealed class ReportExportTests
             case "arr-small": { var (id, view) = await ReportFixtures.ArrSmallAsync(); return AnalysisReport.Arr(id, view); }
             case "arr-20x3x2": { var (id, view) = ReportFixtures.ArrLarge(3, 20, 2); return AnalysisReport.Arr(id, view); }
             case "arr-large-100x30x3": { var (id, view) = ReportFixtures.ArrLarge(); return AnalysisReport.Arr(id, view); }
+            case "grr-issued": { var (id, view) = await ReportFixtures.GrrBenchmarkAsync(true); return AnalysisReport.Grr(id, view, IssuedStamp); }
+            case "arr-large-100x30x3-issued": { var (id, view) = ReportFixtures.ArrLarge(); return AnalysisReport.Arr(id, view, IssuedStamp); }
             default: throw new ArgumentOutOfRangeException(nameof(fixture));
         }
     }

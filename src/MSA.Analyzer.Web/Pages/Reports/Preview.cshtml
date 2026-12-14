@@ -35,9 +35,20 @@
         <nav class="d-flex flex-wrap gap-2 d-print-none" aria-label="Thao tác báo cáo">
             <a class="btn btn-outline-secondary" asp-page="@resultsPage" asp-route-studyId="@report.StudyId" asp-route-resultId="@report.ResultId" asp-route-pageNumber="@Model.PageNumber">Về kết quả</a>
             <button type="button" id="print-report" class="btn btn-outline-primary">In báo cáo</button>
-            <a class="btn btn-primary" asp-route-kind="@Model.Kind" asp-route-studyId="@report.StudyId" asp-route-resultId="@report.ResultId" asp-route-format="pdf">Xuất PDF</a>
-            <a class="btn btn-primary" asp-route-kind="@Model.Kind" asp-route-studyId="@report.StudyId" asp-route-resultId="@report.ResultId" asp-route-format="xlsx">Xuất Excel</a>
+            @* TASK-026 R1: xuất là phát hành một phiên bản, gửi bằng POST có antiforgery. *@
+            <form method="post" asp-page-handler="Export" asp-route-kind="@Model.Kind" asp-route-studyId="@report.StudyId" asp-route-resultId="@report.ResultId" class="d-flex flex-wrap gap-2" id="export-report">
+                <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
+                <button type="submit" name="format" value="pdf" class="btn btn-primary" id="export-pdf">Xuất PDF</button>
+                <button type="submit" name="format" value="xlsx" class="btn btn-primary" id="export-xlsx">Xuất Excel</button>
+            </form>
+            <a class="btn btn-outline-secondary" asp-page="/Reports/Index" asp-route-runId="@report.ResultId" id="report-history-link">Phiên bản đã phát hành</a>
         </nav>
+        <p class="text-muted small mt-2 mb-0 d-print-none" id="print-notice">Bản in từ trình duyệt không được lưu thành phiên bản. Để có hồ sơ, dùng Xuất PDF.</p>
+        <p class="text-muted small mb-0 d-print-none">Mỗi lần Xuất PDF hoặc Xuất Excel tạo một phiên bản báo cáo mới (mã báo cáo, phiên bản, thời điểm xuất được in trong tệp) và lưu nguyên tệp để tải lại.</p>
+        @if (Model.ExportError is string exportError)
+        {
+            <div class="alert alert-danger mt-3 mb-0" role="alert" id="export-error">@exportError</div>
+        }
     </header>
     @foreach (var table in report.Tables)
     {
