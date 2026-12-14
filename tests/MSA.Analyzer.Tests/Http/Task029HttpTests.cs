@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Web.Hosting;
+using Xunit.Abstractions;
 
 namespace MSA.Analyzer.Tests.Http;
 
@@ -25,42 +26,85 @@ internal static partial class Task029Http
         return (WebAppProcess.Antiforgery(html), WebAppProcess.StudyToken(html));
     }
 
-    /// <summary>Kết quả đọc thô một phản hồi HTTP qua socket.</summary>
-    public sealed record RawResult(string Text, Exception? WriteError, Exception? ReadError, TimeSpan SendTime);
+    /// <summary>
+    /// Kết quả gửi/đọc thô một yêu cầu HTTP qua socket.
+    /// <paramref name="BytesStartedAtFirstResponseByte"/>: số byte thân đã bắt đầu ghi vào socket tại lúc nhận byte phản hồi đầu tiên
+    /// (null nếu không nhận được byte nào). <paramref name="BytesStarted"/>: tổng số byte thân đã bắt đầu ghi khi dừng gửi.
+    /// </summary>
+    public sealed record RawResult(string Text, Exception? WriteError, Exception? ReadError, TimeSpan SendTime,
+        long BytesStarted, long? BytesStartedAtFirstResponseByte, TimeSpan? FirstResponseByteTime);
 
     /// <summary>
-    /// Gửi một yêu cầu thô qua TCP: phần đầu, rồi thân theo từng khối (có thể chậm), rồi đọc phản hồi cho tới khi máy chủ đóng kết nối.
-    /// Không ném lỗi khi kết nối bị cắt: lỗi được trả về để test quyết định.
+    /// BUG-026: gửi một yêu cầu thô qua TCP, thân <paramref name="length"/> byte chia khối <paramref name="chunkSize"/> byte, phát đều
+    /// theo <b>lịch thời gian cố định</b>: khối thứ i (0..n-1) không được gửi trước mốc <c>i × sendDuration / (n − 1)</c> tính từ lúc bắt đầu thân.
+    /// Khi máy bận làm <c>Task.Delay</c>/luồng tiếp nối trễ, khối sau gửi bù ngay (không chờ thêm), nên trễ không cộng dồn qua từng khối
+    /// như cách cũ "ghi rồi chờ cố định 48 ms" (cách cũ: 256 lần chờ, độ phân giải bộ định thời Windows ~15,6 ms làm 12,3 s danh định
+    /// thành 15–16 s khi rảnh và tới 30 s khi máy bận). Thời gian gửi luôn ≥ <paramref name="sendDuration"/> và chỉ vượt thêm bằng lần trễ cuối cùng.
+    /// <para>Phản hồi được đọc song song ngay từ đầu để ghi nhận thời điểm máy chủ bắt đầu trả lời so với số byte đã gửi
+    /// (máy chủ có bộ chặn chỉ trả lời sau khi đọc bỏ hết thân). Đọc tới khi máy chủ đóng kết nối, tối đa <paramref name="readTimeout"/>
+    /// sau khi dừng gửi. Không ném lỗi khi kết nối bị cắt: lỗi được trả về để test quyết định.</para>
     /// </summary>
-    public static async Task<RawResult> SendRawAsync(Uri baseAddress, string head, IEnumerable<ReadOnlyMemory<byte>> body,
-        TimeSpan delayBetweenChunks, TimeSpan readTimeout)
+    public static async Task<RawResult> SendRawPacedAsync(Uri baseAddress, string head, long length, int chunkSize,
+        TimeSpan sendDuration, TimeSpan readTimeout)
     {
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(baseAddress.Host, baseAddress.Port);
         await using var stream = tcp.GetStream();
-        Exception? writeError = null, readError = null;
         var watch = Stopwatch.StartNew();
+        long bytesStarted = 0;
+        long firstResponseAtBytes = -1;
+        long firstResponseTicks = -1;
+        using var readCancel = new CancellationTokenSource();
+        var buffer = new MemoryStream();
+        var reader = Task.Run(async () =>
+        {
+            var read = new byte[8192];
+            try
+            {
+                int n;
+                while ((n = await stream.ReadAsync(read, readCancel.Token)) > 0)
+                {
+                    if (firstResponseAtBytes < 0)
+                    {
+                        Interlocked.Exchange(ref firstResponseAtBytes, Interlocked.Read(ref bytesStarted));
+                        Interlocked.Exchange(ref firstResponseTicks, watch.Elapsed.Ticks);
+                    }
+                    buffer.Write(read, 0, n);
+                }
+                return (Exception?)null;
+            }
+            catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException) { return e; }
+        });
+
+        Exception? writeError = null;
+        var chunk = new byte[chunkSize];
+        Array.Fill(chunk, (byte)'a');
+        var chunks = (int)((length + chunkSize - 1) / chunkSize);
         try
         {
             await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-            foreach (var chunk in body)
+            var bodyStart = watch.Elapsed;
+            for (var i = 0; i < chunks; i++)
             {
-                await stream.WriteAsync(chunk);
-                if (delayBetweenChunks > TimeSpan.Zero) await Task.Delay(delayBetweenChunks);
+                if (i > 0)
+                {
+                    var due = bodyStart + sendDuration * i / (chunks - 1);
+                    var wait = due - watch.Elapsed;
+                    if (wait > TimeSpan.Zero) await Task.Delay(wait);
+                }
+                var size = (int)Math.Min(chunkSize, length - (long)i * chunkSize);
+                Interlocked.Add(ref bytesStarted, size);
+                await stream.WriteAsync(chunk.AsMemory(0, size));
             }
         }
         catch (IOException e) { writeError = e; }
         var sendTime = watch.Elapsed;
-        var buffer = new MemoryStream();
-        try
-        {
-            using var timeout = new CancellationTokenSource(readTimeout);
-            var read = new byte[8192];
-            int n;
-            while ((n = await stream.ReadAsync(read, timeout.Token)) > 0) buffer.Write(read, 0, n);
-        }
-        catch (Exception e) when (e is IOException or OperationCanceledException) { readError = e; }
-        return new(WebUtility.HtmlDecode(Encoding.UTF8.GetString(buffer.ToArray())), writeError, readError, sendTime);
+        readCancel.CancelAfter(readTimeout);
+        var readError = await reader;
+        var atBytes = Interlocked.Read(ref firstResponseAtBytes);
+        var atTicks = Interlocked.Read(ref firstResponseTicks);
+        return new(WebUtility.HtmlDecode(Encoding.UTF8.GetString(buffer.ToArray())), writeError, readError, sendTime,
+            Interlocked.Read(ref bytesStarted), atBytes < 0 ? null : atBytes, atTicks < 0 ? null : TimeSpan.FromTicks(atTicks));
     }
 
     public static IEnumerable<ReadOnlyMemory<byte>> Filler(long length, int chunkSize = 64 * 1024, byte value = (byte)'a')
@@ -324,15 +368,30 @@ public sealed class Task029HttpTests(WebAppFixture fixture)
 }
 
 /// <summary>
-/// M31: trang nhập AR&amp;R với máy khách chậm. Tiến trình riêng để chạy song song với các test khác (khoảng 15 giây).
+/// M31: trang nhập AR&amp;R với máy khách chậm. Tiến trình riêng để chạy song song với các test khác (gửi thân 10 giây).
 /// </summary>
-public sealed class Task029ArrSlowClientTests(WebAppFixture fixture) : IClassFixture<WebAppFixture>
+public sealed class Task029ArrSlowClientTests(WebAppFixture fixture, ITestOutputHelper output) : IClassFixture<WebAppFixture>
 {
     /// <summary>
-    /// Thân 16 MiB gửi chậm (~1 MB/s, khoảng 13–17 giây). Có bộ chặn: thân được đọc bỏ hết (≤ 30 giây) rồi trả 413 tiếng Việt.
-    /// Nếu bỏ bộ chặn ở trang AR&amp;R (mutant M31): máy chủ trả lời sau khi đọc 8 MiB, Kestrel chỉ đọc bỏ phần còn lại tối đa 5 giây
-    /// rồi cắt kết nối, nên máy khách bị lỗi khi đang gửi và không nhận được trang 413.
-    /// (Thân 9 MiB như test GR&amp;R không phân biệt được, vì phần còn lại chỉ 1 MiB, đọc bỏ kịp trong 5 giây.)
+    /// Thời gian gửi thân theo lịch cố định (BUG-026). Chọn để có biên rõ ở cả hai phía:
+    /// cách <see cref="UploadLimits.DrainTimeout"/> (30 giây, máy chủ có bộ chặn cắt kết nối nếu đọc bỏ quá hạn) 20 giây,
+    /// và dài gấp đôi thời gian Kestrel đọc bỏ phần thân còn lại sau khi đã trả lời (5 giây) — điều kiện để mutant M31 làm máy khách bị cắt.
+    /// </summary>
+    internal static readonly TimeSpan SlowSendDuration = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Thân 16 MiB gửi chậm, phát đều trong <see cref="SlowSendDuration"/> (~1,7 MB/s). Có bộ chặn: thân được đọc bỏ hết (≤ 30 giây)
+    /// rồi mới trả 413 tiếng Việt; máy khách gửi xong không bị cắt.
+    /// Nếu bỏ bộ chặn ở trang AR&amp;R (mutant M31), hai dấu hiệu độc lập cùng làm test FAIL:
+    /// (1) máy chủ trả lời ngay khi đọc form thất bại, trước khi máy khách gửi xong thân — kiểm bằng số byte đã gửi tại lúc nhận byte
+    /// phản hồi đầu tiên, không phụ thuộc tốc độ máy; (2) sau khi trả lời, Kestrel chỉ đọc bỏ phần còn lại tối đa 5 giây rồi cắt kết nối,
+    /// nên máy khách bị lỗi khi đang gửi.
+    /// (Thân 9 MiB như test GR&amp;R không phân biệt được bằng dấu hiệu (2), vì phần còn lại chỉ 1 MiB, đọc bỏ kịp trong 5 giây.)
+    /// <para>BUG-026: cách cũ ghi 256 khối, mỗi khối chờ cố định 48 ms, nên trễ của bộ định thời và của luồng khi máy bận cộng dồn
+    /// (15,6–30,4 s trong 30 lượt của QC, 1 lượt vượt 30 s và bị máy chủ cắt đúng theo <see cref="UploadLimits.DrainTimeout"/>).
+    /// Nay gửi theo lịch thời gian cố định: trễ không cộng dồn, thời gian gửi ≈ <see cref="SlowSendDuration"/>.
+    /// Nếu máy quá tải tới mức vẫn gửi chậm gần <see cref="UploadLimits.DrainTimeout"/>, test vẫn FAIL (không bỏ qua), kèm thông điệp phân biệt
+    /// "máy chủ cắt vì quá hạn đọc bỏ" với "máy chủ trả lời sớm/cắt sớm (bộ chặn không chạy)".</para>
     /// </summary>
     [Fact]
     public async Task ArrImport_SixteenMebibytes_SlowClient_StillReceives413VietnamesePage()
@@ -342,14 +401,31 @@ public sealed class Task029ArrSlowClientTests(WebAppFixture fixture) : IClassFix
         const long length = 16 * 1024 * 1024;
         var head = $"POST /ARR/{id}/Import?handler=Preview HTTP/1.1\r\nHost: {app.BaseAddress.Authority}\r\n" +
             $"Content-Type: multipart/form-data; boundary=msa\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n";
-        var result = await Task029Http.SendRawAsync(app.BaseAddress, head, Task029Http.Filler(length),
-            TimeSpan.FromMilliseconds(48), TimeSpan.FromSeconds(30));
-        Assert.True(result.WriteError is null, $"Kết nối bị cắt khi đang gửi thân (sau {result.SendTime.TotalSeconds:F1} s): {result.WriteError?.Message}");
-        Assert.True(result.SendTime > TimeSpan.FromSeconds(10), $"Thân phải được gửi chậm hơn 10 giây (thực tế {result.SendTime.TotalSeconds:F1} s).");
+        var result = await Task029Http.SendRawPacedAsync(app.BaseAddress, head, length, 64 * 1024,
+            SlowSendDuration, TimeSpan.FromSeconds(30));
+        var diagnostics = Describe(result, length);
+        output.WriteLine(diagnostics);
+
+        // Dấu hiệu (1): máy chủ có bộ chặn chỉ trả lời sau khi nhận hết thân, nên mọi byte thân đã được đưa vào socket trước đó.
+        Assert.True(result.BytesStartedAtFirstResponseByte is null || result.BytesStartedAtFirstResponseByte == length,
+            $"Máy chủ trả lời trước khi máy khách gửi hết thân (bộ chặn AR&R không đọc bỏ thân?). {diagnostics}");
+        // Dấu hiệu (2): máy khách chậm không bị cắt khi đang gửi.
+        Assert.True(result.WriteError is null,
+            (result.SendTime >= UploadLimits.DrainTimeout - TimeSpan.FromSeconds(1)
+                ? $"Kết nối bị cắt vì gửi thân chậm tới gần/vượt DrainTimeout {UploadLimits.DrainTimeout.TotalSeconds:F0} s (máy quá tải). "
+                : "Kết nối bị cắt sớm khi đang gửi thân (bộ chặn AR&R không đọc bỏ thân?). ") + diagnostics);
+        Assert.True(result.SendTime >= SlowSendDuration, $"Thân phải được gửi chậm trong ít nhất {SlowSendDuration.TotalSeconds:F0} s. {diagnostics}");
+        Assert.Equal(length, result.BytesStarted);
         Assert.StartsWith("HTTP/1.1 413", result.Text);
         Assert.Contains("Dữ liệu gửi lên vượt giới hạn dung lượng", result.Text);
         Assert.Contains("lang=\"vi\"", result.Text);
     }
+
+    private static string Describe(Task029Http.RawResult r, long length) =>
+        string.Create(CultureInfo.InvariantCulture,
+            $"Gửi {r.BytesStarted}/{length} B trong {r.SendTime.TotalSeconds:F1} s (lịch {SlowSendDuration.TotalSeconds:F0} s, DrainTimeout {UploadLimits.DrainTimeout.TotalSeconds:F0} s); " +
+            $"byte phản hồi đầu tiên: {(r.FirstResponseByteTime is { } t ? string.Create(CultureInfo.InvariantCulture, $"{t.TotalSeconds:F1} s, khi đã gửi {r.BytesStartedAtFirstResponseByte} B") : "không có")}; " +
+            $"lỗi ghi: {r.WriteError?.Message ?? "không"}; lỗi đọc: {r.ReadError?.Message ?? "không"}.");
 }
 
 /// <summary>
