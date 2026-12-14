@@ -187,3 +187,10 @@ a { text-decoration: none; }
   .detail-grid > div:nth-child(odd) { padding-right: 0; }
   .detail-wide { grid-column: auto; }
 }
+
+/* TASK-026: bảng Lịch sử báo cáo có 11 cột; thu gọn khoảng đệm để nút Tải lại nằm trong khung nhìn ở màn hình 1366–1400 px. */
+#report-versions thead th, #report-versions tbody td { padding: 10px 8px; }
+#report-versions thead th { letter-spacing: .02em; }
+#report-versions .report-code, #report-versions .study-code { white-space: nowrap; }
+#report-versions td:nth-child(8) { min-width: 9rem; font-size: .72rem; }
+#report-versions code { font-size: .72rem; }

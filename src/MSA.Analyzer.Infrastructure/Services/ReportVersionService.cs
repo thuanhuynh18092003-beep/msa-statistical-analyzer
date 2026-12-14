@@ -138,6 +138,10 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
                 // Bước 2: số dự kiến và mã Study hiện tại.
                 var plan = await PlanAsync(studyId, ct);
                 var stamp = new ReportStamp(BuildReportCode(plan.Code, plan.Version), plan.Version, clock.GetUtcNow().UtcDateTime);
+                // Kiểm trước (ngoài giao dịch) đúng các điều kiện sẽ kiểm lại trong giao dịch: mã báo cáo trùng thì báo ngay,
+                // không phải dựng tệp; đồng thời các truy vấn này đã được EF biên dịch trước khi giữ khóa ghi (giao dịch ngắn).
+                await CheckAsync(source, stamp.ReportCode, ct);
+                db.ChangeTracker.Clear();
                 // Bước 3: dựng tệp ngoài giao dịch.
                 var content = renderer.Render(source, stamp, format);
                 if (content.LongLength > options.MaxStoredFileBytes)
@@ -172,6 +176,25 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
         return new(max + 1, code);
     }
 
+    /// <summary>
+    /// Study (được theo dõi, để R5 đổi Status) và run hiện tại có còn là lịch sử không; mã báo cáo đã có thì ném
+    /// <see cref="ReportIssueFailure.CodeConflict"/>. Gọi trước khi dựng tệp và gọi lại trong giao dịch.
+    /// </summary>
+    private async Task<(AnalysisStudy Study, bool Historical)> CheckAsync(ReportSource source, string reportCode, CancellationToken ct)
+    {
+        var study = await db.AnalysisStudies.AsTracking().SingleAsync(x => x.Id == source.StudyId, ct);
+        var snapshotToken = source.RunKind == "GRR"
+            ? await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.Id == source.RunId).Select(x => x.SnapshotToken).SingleAsync(ct)
+            : await db.ArrAnalysisRuns.AsNoTracking().Where(x => x.Id == source.RunId).Select(x => x.SnapshotToken).SingleAsync(ct);
+        if (await db.ReportRecords.AsNoTracking().AnyAsync(x => x.ReportCode == reportCode, ct))
+        {
+            logger.LogWarning("Không phát hành báo cáo {ReportCode}: mã đã được dùng cho Study khác.", reportCode);
+            throw new ReportIssueException(ReportIssueFailure.CodeConflict,
+                $"Mã báo cáo {reportCode} đã được dùng cho một nghiên cứu khác (Mã nghiên cứu từng được đổi). Liên hệ quản trị.");
+        }
+        return (study, snapshotToken != study.ConcurrencyToken);
+    }
+
     private async Task<IssuedReport?> TryCommitAsync(ReportSource source, ReportStamp stamp, Plan plan, string format,
         byte[] content, CancellationToken ct)
     {
@@ -184,19 +207,9 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
             // SQLite: giao dịch không hoãn giữ khóa ghi ngay từ đầu, nên các lần đọc kiểm tra bên dưới không bị chen ngang.
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             if (await PlanAsync(source.StudyId, ct) != plan) return null;
-            var study = await db.AnalysisStudies.AsTracking().SingleAsync(x => x.Id == source.StudyId, ct);
-            var snapshotToken = source.RunKind == "GRR"
-                ? await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.Id == source.RunId).Select(x => x.SnapshotToken).SingleAsync(ct)
-                : await db.ArrAnalysisRuns.AsNoTracking().Where(x => x.Id == source.RunId).Select(x => x.SnapshotToken).SingleAsync(ct);
-            var historical = snapshotToken != study.ConcurrencyToken;
+            var (study, historical) = await CheckAsync(source, stamp.ReportCode, ct);
             // Dữ liệu đổi giữa lúc dựng tệp và lúc ghi: tệp in sai nhãn hiện hành/lịch sử, dựng lại.
             if (historical != source.IsHistorical) return null;
-            if (await db.ReportRecords.AsNoTracking().AnyAsync(x => x.ReportCode == stamp.ReportCode, ct))
-            {
-                logger.LogWarning("Không phát hành báo cáo {ReportCode}: mã đã được dùng cho Study khác.", stamp.ReportCode);
-                throw new ReportIssueException(ReportIssueFailure.CodeConflict,
-                    $"Mã báo cáo {stamp.ReportCode} đã được dùng cho một nghiên cứu khác (Mã nghiên cứu từng được đổi). Liên hệ quản trị.");
-            }
 
             var record = new ReportRecord
             {
