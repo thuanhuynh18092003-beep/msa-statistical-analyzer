@@ -21,8 +21,15 @@ public sealed partial class WebAppProcess : IAsyncDisposable
     public string DatabasePath { get; }
     public Uri BaseAddress { get; private set; } = null!;
     public string Log { get { lock (log) return log.ToString(); } }
-    /// <summary>Dòng đầu tiên trên stdout của tiến trình con (với <c>consoleCodePage</c>: kết quả lệnh <c>chcp</c>).</summary>
-    public string? FirstOutputLine { get; private set; }
+    /// <summary>
+    /// BUG-025: dòng kết quả của đầu dò console (chỉ có khi dùng <c>consoleCodePage</c>), dạng
+    /// <c>MSA-CONSOLE-PROBE outCP=N inCP=M</c>. Đầu dò chạy trong đúng console của tiến trình ứng dụng, ngay trước <c>dotnet</c>.
+    /// </summary>
+    public string? ConsoleProbeLine { get; private set; }
+    /// <summary>Code page <b>đầu ra</b> của console (GetConsoleOutputCP, chính là <c>Console.OutputEncoding</c> mà ứng dụng .NET thấy).</summary>
+    public int? ConsoleOutputCodePage { get; private set; }
+    /// <summary>Code page đầu vào của console (GetConsoleCP, cũng là giá trị lệnh <c>chcp</c> hiện ra). Chỉ để chẩn đoán.</summary>
+    public int? ConsoleInputCodePage { get; private set; }
 
     private WebAppProcess(string workDirectory, string databasePath, Process process)
     {
@@ -34,11 +41,35 @@ public sealed partial class WebAppProcess : IAsyncDisposable
     [GeneratedRegex(@"Now listening on: (http://127\.0\.0\.1:\d+)")]
     private static partial Regex Listening();
 
+    private const string ProbePrefix = "MSA-CONSOLE-PROBE";
+
+    [GeneratedRegex(@"^MSA-CONSOLE-PROBE outCP=(\d+) inCP=(\d+)$")]
+    private static partial Regex ProbeLine();
+
+    /// <summary>
+    /// BUG-025: lệnh PowerShell (Windows PowerShell 5.1 có sẵn trong Windows) in code page đầu ra và đầu vào của console.
+    /// <c>[Console]::OutputEncoding</c> của .NET đọc GetConsoleOutputCP, cùng nguồn với <c>Console.OutputEncoding</c> của ứng dụng.
+    /// Không dùng <c>chcp</c> hay <c>mode con cp</c>: cả hai chỉ hiện code page đầu vào (GetConsoleCP).
+    /// Mã hóa base64 UTF-16LE (<c>-EncodedCommand</c>) để không phải trích dẫn lồng trong dòng lệnh cmd.
+    /// </summary>
+    private static string ConsoleProbeCommand()
+    {
+        const string script =
+            "try { $o = [Console]::OutputEncoding.CodePage; $i = [Console]::InputEncoding.CodePage; " +
+            "[Console]::Out.WriteLine('" + ProbePrefix + " outCP=' + $o + ' inCP=' + $i); exit 0 } " +
+            "catch { [Console]::Error.WriteLine('" + ProbePrefix + " error: ' + $_); exit 1 }";
+        var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        return $"\"{powershell}\" -NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}";
+    }
+
     /// <param name="extraArgs">Tham số dòng lệnh bổ sung.</param>
     /// <param name="connectionString">Chuỗi kết nối; mặc định là tệp tuyệt đối trong thư mục tạm.</param>
     /// <param name="consoleCodePage">
-    /// BUG-021: nếu có, chạy ứng dụng qua <c>cmd /d /s /c "chcp N&gt;nul &amp;&amp; chcp &amp;&amp; dotnet …"</c> để console riêng của
-    /// tiến trình con ở đúng code page N trước khi ứng dụng khởi động (dòng log đầu là kết quả <c>chcp</c>, để test xác nhận điều kiện).
+    /// BUG-021/BUG-025: nếu có, chạy ứng dụng qua <c>cmd /d /s /c "chcp N&gt;nul &amp;&amp; &lt;đầu dò&gt; &amp;&amp; dotnet …"</c>.
+    /// <c>chcp N</c> đặt cả code page đầu vào lẫn đầu ra của console riêng của tiến trình con; đầu dò (PowerShell) đọc lại
+    /// code page <b>đầu ra</b> thật trong đúng console đó, ngay trước khi ứng dụng khởi động, và ghi vào <see cref="ConsoleOutputCodePage"/>
+    /// để test xác nhận điều kiện tiên quyết. Lệnh nào trong chuỗi lỗi thì ứng dụng không khởi động và <c>StartAsync</c> ném lỗi.
     /// </param>
     public static async Task<WebAppProcess> StartAsync(string[]? extraArgs = null, string? connectionString = null, int? consoleCodePage = null)
     {
@@ -70,7 +101,7 @@ public sealed partial class WebAppProcess : IAsyncDisposable
                 if (arg.IndexOfAny(['"', '%', '!']) >= 0)
                     throw new ArgumentException("Tham số chứa ký tự không an toàn cho cmd: " + arg);
             info.FileName = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
-            info.Arguments = $"/d /s /c \"chcp {codePage}>nul && chcp && \"dotnet\" {string.Join(' ', appArgs.Select(a => $"\"{a}\""))}\"";
+            info.Arguments = $"/d /s /c \"chcp {codePage}>nul && {ConsoleProbeCommand()} && \"dotnet\" {string.Join(' ', appArgs.Select(a => $"\"{a}\""))}\"";
         }
         else
         {
@@ -92,7 +123,15 @@ public sealed partial class WebAppProcess : IAsyncDisposable
         }
         process.OutputDataReceived += (_, e) =>
         {
-            if (e.Data is not null && app.FirstOutputLine is null) app.FirstOutputLine = e.Data;
+            if (e.Data is not null && app.ConsoleProbeLine is null && e.Data.StartsWith(ProbePrefix, StringComparison.Ordinal))
+            {
+                app.ConsoleProbeLine = e.Data;
+                if (ProbeLine().Match(e.Data) is { Success: true } probe)
+                {
+                    app.ConsoleOutputCodePage = int.Parse(probe.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    app.ConsoleInputCodePage = int.Parse(probe.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
             OnLine(e.Data);
         };
         process.ErrorDataReceived += (_, e) => OnLine(e.Data);

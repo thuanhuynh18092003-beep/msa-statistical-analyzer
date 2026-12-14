@@ -87,15 +87,20 @@ public sealed class Task029LogHttpTests(WebAppFixture fixture) : IClassFixture<W
     /// BUG-021: tiến trình riêng, console ẩn riêng được ép về code page 437 (OEM, không phải UTF-8) ngay trước khi ứng dụng khởi động.
     /// Nhờ vậy test FAIL xác định khi bỏ dòng <c>Console.OutputEncoding = UTF8</c> trong Program.cs, bất kể code page của console
     /// chạy test, code page OEM của máy (kể cả 65001) hay lần chạy trước trong cùng phiên.
+    /// BUG-025: điều kiện tiên quyết đo code page <b>đầu ra</b> (GetConsoleOutputCP, thứ ứng dụng dùng để ghi log) bằng đầu dò chạy trong
+    /// đúng console của ứng dụng. Lệnh <c>chcp</c> chỉ hiện code page đầu vào nên không dùng để xác nhận được.
     /// </summary>
     [Fact]
     public async Task VietnameseLog_WithRedirectedStdout_IsWrittenAsUtf8()
     {
         await using var app = await WebAppProcess.StartAsync(consoleCodePage: 437);
-        // Điều kiện tiên quyết: dòng đầu là kết quả "chcp" trong console của tiến trình con, tức console đang ở 437 trước khi ứng dụng chạy.
-        var firstLine = app.FirstOutputLine ?? "";
-        Assert.Matches(new Regex(@"\b437\b"), firstLine);
-        Assert.DoesNotMatch(new Regex(@"\b65001\b"), firstLine);
+        // Điều kiện tiên quyết (BUG-025): code page ĐẦU RA của console mà ứng dụng sắp dùng phải là 437, không phải UTF-8.
+        // Không đạt thì FAIL rõ ràng (không SKIP): khi đó test không phân biệt được bản đúng với bản bỏ Console.OutputEncoding.
+        Assert.True(app.ConsoleOutputCodePage is not null,
+            "Điều kiện tiên quyết: không đọc được code page đầu ra của console (thiếu dòng đầu dò MSA-CONSOLE-PROBE). Log:\n" + app.Log);
+        Assert.True(app.ConsoleOutputCodePage == 437,
+            $"Điều kiện tiên quyết: code page đầu ra của console phải là 437, thực tế {app.ConsoleOutputCodePage} " +
+            $"(đầu vào {app.ConsoleInputCodePage}; dòng đầu dò: {app.ConsoleProbeLine}).");
 
         await DevFix027bHttpTests.CreateArrStudyAsync(app); // để trang /Studies có biểu mẫu kèm antiforgery
         using var client = app.CreateClient();
