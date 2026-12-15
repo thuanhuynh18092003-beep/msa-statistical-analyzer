@@ -30,17 +30,21 @@ internal static partial class Task029Http
     /// Kết quả gửi/đọc thô một yêu cầu HTTP qua socket.
     /// <paramref name="BytesStartedAtFirstResponseByte"/>: số byte thân đã bắt đầu ghi vào socket tại lúc nhận byte phản hồi đầu tiên
     /// (null nếu không nhận được byte nào). <paramref name="BytesStarted"/>: tổng số byte thân đã bắt đầu ghi khi dừng gửi.
+    /// <paramref name="MaxLag"/>: độ trễ lớn nhất của một khối so với lịch (do luồng gửi bị hệ điều hành cho chờ hoặc lần Send trước bị chặn).
+    /// <paramref name="SendBlocked"/>: tổng thời gian nằm trong lệnh Send (máy chủ đọc chậm làm đầy bộ đệm TCP).
     /// </summary>
     public sealed record RawResult(string Text, Exception? WriteError, Exception? ReadError, TimeSpan SendTime,
-        long BytesStarted, long? BytesStartedAtFirstResponseByte, TimeSpan? FirstResponseByteTime);
+        long BytesStarted, long? BytesStartedAtFirstResponseByte, TimeSpan? FirstResponseByteTime, TimeSpan MaxLag, TimeSpan SendBlocked);
 
     /// <summary>
     /// BUG-026: gửi một yêu cầu thô qua TCP, thân <paramref name="length"/> byte chia khối <paramref name="chunkSize"/> byte, phát đều
     /// theo <b>lịch thời gian cố định</b>: khối thứ i (0..n-1) không được gửi trước mốc <c>i × sendDuration / (n − 1)</c> tính từ lúc bắt đầu thân.
-    /// Khi máy bận làm <c>Task.Delay</c>/luồng tiếp nối trễ, khối sau gửi bù ngay (không chờ thêm), nên trễ không cộng dồn qua từng khối
-    /// như cách cũ "ghi rồi chờ cố định 48 ms" (cách cũ: 256 lần chờ, độ phân giải bộ định thời Windows ~15,6 ms làm 12,3 s danh định
-    /// thành 15–16 s khi rảnh và tới 30 s khi máy bận). Thời gian gửi luôn ≥ <paramref name="sendDuration"/> và chỉ vượt thêm bằng lần trễ cuối cùng.
-    /// <para>Phản hồi được đọc song song ngay từ đầu để ghi nhận thời điểm máy chủ bắt đầu trả lời so với số byte đã gửi
+    /// Khối bị trễ thì khối sau gửi bù ngay (không chờ thêm), nên trễ không cộng dồn qua từng khối như cách cũ "ghi rồi chờ cố định 48 ms"
+    /// (256 lần chờ: độ phân giải bộ định thời Windows ~15,6 ms làm 12,3 s danh định thành 15–16 s khi rảnh và tới 30 s khi máy bận).
+    /// <para>Gửi và đọc chạy trên <b>hai luồng riêng</b> với socket đồng bộ, không dùng thread pool của tiến trình test: khi hàng trăm test
+    /// chạy song song làm nghẽn thread pool, nhịp gửi không bị kéo dài theo. Thời gian gửi ≈ <paramref name="sendDuration"/>, chỉ vượt thêm
+    /// khi hệ điều hành không cấp CPU cho luồng gửi hoặc máy chủ đọc chậm (đo được qua <see cref="RawResult.MaxLag"/>, <see cref="RawResult.SendBlocked"/>).</para>
+    /// <para>Phản hồi được đọc song song ngay từ đầu để ghi nhận số byte đã gửi tại lúc máy chủ bắt đầu trả lời
     /// (máy chủ có bộ chặn chỉ trả lời sau khi đọc bỏ hết thân). Đọc tới khi máy chủ đóng kết nối, tối đa <paramref name="readTimeout"/>
     /// sau khi dừng gửi. Không ném lỗi khi kết nối bị cắt: lỗi được trả về để test quyết định.</para>
     /// </summary>
@@ -49,21 +53,32 @@ internal static partial class Task029Http
     {
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(baseAddress.Host, baseAddress.Port);
-        await using var stream = tcp.GetStream();
+        var socket = tcp.Client;
+        socket.SendTimeout = 60_000; // Không treo mãi nếu máy chủ ngừng đọc mà không đóng kết nối.
         var watch = Stopwatch.StartNew();
-        long bytesStarted = 0;
-        long firstResponseAtBytes = -1;
-        long firstResponseTicks = -1;
-        using var readCancel = new CancellationTokenSource();
+        long bytesStarted = 0, firstResponseAtBytes = -1, firstResponseTicks = -1, sendEndTicks = -1;
+        Exception? writeError = null, readError = null;
+        var maxLag = TimeSpan.Zero;
+        var sendBlocked = TimeSpan.Zero;
         var buffer = new MemoryStream();
-        var reader = Task.Run(async () =>
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var reader = new Thread(() =>
         {
             var read = new byte[8192];
             try
             {
-                int n;
-                while ((n = await stream.ReadAsync(read, readCancel.Token)) > 0)
+                while (true)
                 {
+                    var end = Interlocked.Read(ref sendEndTicks);
+                    if (end >= 0 && watch.Elapsed.Ticks > end + readTimeout.Ticks)
+                    {
+                        readError = new TimeoutException($"Không nhận hết phản hồi trong {readTimeout.TotalSeconds:F0} s sau khi dừng gửi.");
+                        break;
+                    }
+                    if (!socket.Poll(100_000, SelectMode.SelectRead)) continue;
+                    var n = socket.Receive(read);
+                    if (n == 0) break;
                     if (firstResponseAtBytes < 0)
                     {
                         Interlocked.Exchange(ref firstResponseAtBytes, Interlocked.Read(ref bytesStarted));
@@ -71,40 +86,52 @@ internal static partial class Task029Http
                     }
                     buffer.Write(read, 0, n);
                 }
-                return (Exception?)null;
             }
-            catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException) { return e; }
-        });
+            catch (Exception e) when (e is SocketException or ObjectDisposedException) { readError = e; }
+        }) { IsBackground = true, Name = "BUG-026 reader" };
 
-        Exception? writeError = null;
-        var chunk = new byte[chunkSize];
-        Array.Fill(chunk, (byte)'a');
-        var chunks = (int)((length + chunkSize - 1) / chunkSize);
-        try
+        var sender = new Thread(() =>
         {
-            await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-            var bodyStart = watch.Elapsed;
-            for (var i = 0; i < chunks; i++)
+            var chunk = new byte[chunkSize];
+            Array.Fill(chunk, (byte)'a');
+            var chunks = (int)((length + chunkSize - 1) / chunkSize);
+            try
             {
-                if (i > 0)
+                socket.Send(Encoding.ASCII.GetBytes(head));
+                var bodyStart = watch.Elapsed;
+                for (var i = 0; i < chunks; i++)
                 {
-                    var due = bodyStart + sendDuration * i / (chunks - 1);
+                    var due = bodyStart + sendDuration * i / Math.Max(1, chunks - 1);
                     var wait = due - watch.Elapsed;
-                    if (wait > TimeSpan.Zero) await Task.Delay(wait);
+                    if (wait > TimeSpan.Zero) Thread.Sleep(wait);
+                    var lag = watch.Elapsed - due;
+                    if (lag > maxLag) maxLag = lag;
+                    var size = (int)Math.Min(chunkSize, length - (long)i * chunkSize);
+                    Interlocked.Add(ref bytesStarted, size);
+                    var before = watch.Elapsed;
+                    socket.Send(chunk, 0, size, SocketFlags.None);
+                    sendBlocked += watch.Elapsed - before;
                 }
-                var size = (int)Math.Min(chunkSize, length - (long)i * chunkSize);
-                Interlocked.Add(ref bytesStarted, size);
-                await stream.WriteAsync(chunk.AsMemory(0, size));
             }
-        }
-        catch (IOException e) { writeError = e; }
-        var sendTime = watch.Elapsed;
-        readCancel.CancelAfter(readTimeout);
-        var readError = await reader;
+            catch (Exception e) when (e is SocketException or ObjectDisposedException) { writeError = e; }
+            Interlocked.Exchange(ref sendEndTicks, watch.Elapsed.Ticks);
+        }) { IsBackground = true, Name = "BUG-026 sender" };
+
+        var joiner = new Thread(() =>
+        {
+            sender.Join();
+            reader.Join();
+            done.SetResult();
+        }) { IsBackground = true, Name = "BUG-026 join" };
+        reader.Start();
+        sender.Start();
+        joiner.Start();
+        await done.Task;
         var atBytes = Interlocked.Read(ref firstResponseAtBytes);
         var atTicks = Interlocked.Read(ref firstResponseTicks);
-        return new(WebUtility.HtmlDecode(Encoding.UTF8.GetString(buffer.ToArray())), writeError, readError, sendTime,
-            Interlocked.Read(ref bytesStarted), atBytes < 0 ? null : atBytes, atTicks < 0 ? null : TimeSpan.FromTicks(atTicks));
+        return new(WebUtility.HtmlDecode(Encoding.UTF8.GetString(buffer.ToArray())), writeError, readError,
+            TimeSpan.FromTicks(Interlocked.Read(ref sendEndTicks)), Interlocked.Read(ref bytesStarted),
+            atBytes < 0 ? null : atBytes, atTicks < 0 ? null : TimeSpan.FromTicks(atTicks), maxLag, sendBlocked);
     }
 
     public static IEnumerable<ReadOnlyMemory<byte>> Filler(long length, int chunkSize = 64 * 1024, byte value = (byte)'a')
@@ -389,7 +416,7 @@ public sealed class Task029ArrSlowClientTests(WebAppFixture fixture, ITestOutput
     /// (Thân 9 MiB như test GR&amp;R không phân biệt được bằng dấu hiệu (2), vì phần còn lại chỉ 1 MiB, đọc bỏ kịp trong 5 giây.)
     /// <para>BUG-026: cách cũ ghi 256 khối, mỗi khối chờ cố định 48 ms, nên trễ của bộ định thời và của luồng khi máy bận cộng dồn
     /// (15,6–30,4 s trong 30 lượt của QC, 1 lượt vượt 30 s và bị máy chủ cắt đúng theo <see cref="UploadLimits.DrainTimeout"/>).
-    /// Nay gửi theo lịch thời gian cố định: trễ không cộng dồn, thời gian gửi ≈ <see cref="SlowSendDuration"/>.
+    /// Nay gửi theo lịch thời gian cố định trên luồng riêng (không qua thread pool): trễ không cộng dồn, thời gian gửi ≈ <see cref="SlowSendDuration"/>.
     /// Nếu máy quá tải tới mức vẫn gửi chậm gần <see cref="UploadLimits.DrainTimeout"/>, test vẫn FAIL (không bỏ qua), kèm thông điệp phân biệt
     /// "máy chủ cắt vì quá hạn đọc bỏ" với "máy chủ trả lời sớm/cắt sớm (bộ chặn không chạy)".</para>
     /// </summary>
@@ -425,6 +452,7 @@ public sealed class Task029ArrSlowClientTests(WebAppFixture fixture, ITestOutput
         string.Create(CultureInfo.InvariantCulture,
             $"Gửi {r.BytesStarted}/{length} B trong {r.SendTime.TotalSeconds:F1} s (lịch {SlowSendDuration.TotalSeconds:F0} s, DrainTimeout {UploadLimits.DrainTimeout.TotalSeconds:F0} s); " +
             $"byte phản hồi đầu tiên: {(r.FirstResponseByteTime is { } t ? string.Create(CultureInfo.InvariantCulture, $"{t.TotalSeconds:F1} s, khi đã gửi {r.BytesStartedAtFirstResponseByte} B") : "không có")}; " +
+            $"trễ lớn nhất so với lịch {r.MaxLag.TotalSeconds:F2} s; tổng thời gian chặn trong Send {r.SendBlocked.TotalSeconds:F2} s; " +
             $"lỗi ghi: {r.WriteError?.Message ?? "không"}; lỗi đọc: {r.ReadError?.Message ?? "không"}.");
 }
 
