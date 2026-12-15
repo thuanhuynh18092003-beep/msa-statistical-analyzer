@@ -3,12 +3,13 @@
 @{
     ViewData["Title"] = "Không thể tải lại báo cáo";
 }
+@* BUG-027: thông điệp toàn vẹn chỉ hiện khi handler GET thật sự gặp ReportIntegrityException (HTTP 500). *@
 <section class="panel">
-    <div class="empty-state reports-empty" id="report-integrity-error" data-status-code="500">
+    <div class="empty-state reports-empty" id="@(Model.IntegrityFailed ? "report-integrity-error" : "report-download-error")" data-status-code="@ViewContext.HttpContext.Response.StatusCode">
         <div class="empty-icon">!</div>
         <h1 class="h4 text-danger">Không thể tải lại báo cáo</h1>
-        <p>@DownloadModel.IntegrityMessage</p>
-        <p class="text-muted small">Mã lỗi HTTP: 500</p>
+        <p>@(Model.IntegrityFailed ? DownloadModel.IntegrityMessage : "Không thể xử lý yêu cầu tải lại. Hãy mở lại từ trang Lịch sử báo cáo.")</p>
+        <p class="text-muted small">Mã lỗi HTTP: @ViewContext.HttpContext.Response.StatusCode</p>
         <div class="d-flex gap-2 justify-content-center mt-3">
             <a class="btn btn-primary app-button" asp-page="/Reports/Index">Về lịch sử báo cáo</a>
         </div>

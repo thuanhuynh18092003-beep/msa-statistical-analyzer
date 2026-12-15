@@ -188,9 +188,17 @@ a { text-decoration: none; }
   .detail-wide { grid-column: auto; }
 }
 
-/* TASK-026: bảng Lịch sử báo cáo có 11 cột; thu gọn khoảng đệm để nút Tải lại nằm trong khung nhìn ở màn hình 1366–1400 px. */
-#report-versions thead th, #report-versions tbody td { padding: 10px 8px; }
-#report-versions thead th { letter-spacing: .02em; }
+/* TASK-026, BUG-030: bảng Lịch sử báo cáo có 11 cột. Tiêu đề cột được xuống dòng (cột "v3", "PDF", "12,3 KB" không còn rộng theo
+   tiêu đề), khoảng đệm 6 px, cột Người tạo hẹp hơn: đủ 11 cột trong khung từ 1280 px với mã tự sinh ST-xxxxxxxxxxxx-BCnnn
+   (đo trên Edge: bảng cần tối thiểu khoảng 886 px, khung 938 px ở 1280). Cột Thao tác dính mép phải khung cuộn: khi bảng vẫn
+   phải cuộn ngang (màn hình hẹp hơn, Mã Study dài tới 40 ký tự) nút Tải lại vẫn nhìn thấy và bấm được. */
+#report-versions thead th, #report-versions tbody td { padding: 9px 6px; }
+#report-versions thead th { white-space: normal; letter-spacing: .02em; vertical-align: bottom; line-height: 1.35; }
 #report-versions .report-code, #report-versions .study-code { white-space: nowrap; }
-#report-versions td:nth-child(8) { min-width: 9rem; font-size: .72rem; }
+#report-versions td:nth-child(8) { min-width: 6.5rem; font-size: .72rem; }
 #report-versions code { font-size: .72rem; }
+#report-versions thead th:last-child, #report-versions tbody td:last-child { position: sticky; right: 0; z-index: 1; box-shadow: inset 1px 0 0 var(--line), inset 0 0 0 9999px var(--bs-table-bg); }
+#report-versions thead th:last-child { box-shadow: inset 1px 0 0 var(--line), inset 0 0 0 9999px #f7f9fb; }
+/* Dòng Study đã lưu trữ: làm mờ từng ô thay cho cả dòng, để ô Thao tác (dính mép) vẫn che kín nội dung cuộn bên dưới. */
+#report-versions tr.archived-row { opacity: 1; }
+#report-versions tr.archived-row > td:not(:last-child) { opacity: .7; }

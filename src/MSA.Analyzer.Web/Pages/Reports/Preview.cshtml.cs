@@ -9,7 +9,9 @@ namespace MSA.Analyzer.Web.Pages.Reports;
 /// Xem trước báo cáo (GET, không ghi gì) và phát hành phiên bản (TASK-026, R1: POST handler <c>Export</c> có antiforgery).
 /// GET <c>?format=pdf|xlsx</c> cũ không trả tệp: chuyển 303 về trang xem trước của đúng run.
 /// Điểm gắn quyền khi có đăng nhập (TASK-034): GET thuộc <c>study.read</c>, POST Export thuộc <c>report.export</c>.
+/// BUG-028: POST không kèm handler hoặc handler không tồn tại trả 404 (không dựng view với model chưa khởi tạo).
 /// </summary>
+[Hosting.RejectUnmatchedHandler]
 public sealed class PreviewModel(ReportVersionService reports, IConfiguration configuration, ILogger<PreviewModel> logger) : PageModel
 {
     public const string MissingFontMessage = "Chưa có phông TrueType để xuất PDF. Liên hệ quản trị hoặc dùng In trên trang xem trước.";
@@ -71,7 +73,10 @@ public sealed class PreviewModel(ReportVersionService reports, IConfiguration co
 
     private void Show(string kind, ReportSource source, int pageNumber)
     {
-        Response.Headers.CacheControl = "no-store";
+        // BUG-029: trang có form Xuất (POST, antiforgery). Antiforgery buộc "no-cache, no-store" + Pragma "no-cache" và ghi Warning
+        // mỗi lần phải ghi đè một giá trị khác. Đặt sẵn đúng giá trị đó: header gửi đi không đổi (vẫn no-store), không còn Warning.
+        Response.Headers.CacheControl = "no-cache, no-store";
+        Response.Headers.Pragma = "no-cache";
         Report = AnalysisReport.From(source, null);
         Kind = kind;
         PageNumber = Math.Max(1, pageNumber);

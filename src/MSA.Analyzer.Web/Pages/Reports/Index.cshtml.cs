@@ -8,7 +8,9 @@ namespace MSA.Analyzer.Web.Pages.Reports;
 /// <summary>
 /// TASK-026: Lịch sử báo cáo. Lọc theo mã/tên Study, loại, định dạng, khoảng ngày xuất (UTC); mới nhất trước; 20 dòng/trang,
 /// số trang ngoài khoảng được kẹp. Hiện cả Study đã lưu trữ (R7). Điểm gắn quyền khi có đăng nhập (TASK-034): <c>study.read</c>.
+/// BUG-028: chỉ có GET; POST (có hoặc không có handler) trả 405, không dựng view.
 /// </summary>
+[Hosting.RejectUnmatchedHandler]
 public sealed partial class IndexModel(ReportVersionService reports) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string? Search { get; set; }
