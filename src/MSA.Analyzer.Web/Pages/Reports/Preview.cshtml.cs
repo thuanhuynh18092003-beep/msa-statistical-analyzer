@@ -11,7 +11,6 @@ namespace MSA.Analyzer.Web.Pages.Reports;
 /// Điểm gắn quyền khi có đăng nhập (TASK-034): GET thuộc <c>study.read</c>, POST Export thuộc <c>report.export</c>.
 /// BUG-028: POST không kèm handler hoặc handler không tồn tại trả 404 (không dựng view với model chưa khởi tạo).
 /// </summary>
-[Hosting.RejectUnmatchedHandler]
 public sealed class PreviewModel(ReportVersionService reports, IConfiguration configuration, ILogger<PreviewModel> logger) : PageModel
 {
     public const string MissingFontMessage = "Chưa có phông TrueType để xuất PDF. Liên hệ quản trị hoặc dùng In trên trang xem trước.";

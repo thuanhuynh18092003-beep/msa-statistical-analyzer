@@ -42,6 +42,8 @@ builder.Services.AddRazorPages().AddMvcOptions(options =>
 {
     options.ModelBinderProviders.Insert(0, new MSA.Analyzer.Web.SpecificationLimitBinder());
     options.Filters.Add<RequestFailureFilter>();
+    // BUG-033: POST không khớp handler của mọi trang Razor trả 405/404 thay vì dựng view với model chưa khởi tạo (500).
+    options.Filters.Add(new RejectUnmatchedHandlerAttribute());
     // SP-01: Worksheet GR&R gắn tới 10.000 ô vào một danh sách; giới hạn mặc định của MVC là 1.024 phần tử.
     options.MaxModelBindingCollectionSize = MSA.Analyzer.Web.Pages.GRR.WorksheetModel.MaxFormFields;
     var messages = options.ModelBindingMessageProvider;

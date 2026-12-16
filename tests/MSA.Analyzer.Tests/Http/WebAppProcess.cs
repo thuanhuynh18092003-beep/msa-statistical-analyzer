@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Infrastructure.Data;
+using MSA.Analyzer.Tests.Hosting;
 
 namespace MSA.Analyzer.Tests.Http;
 
@@ -12,11 +13,26 @@ namespace MSA.Analyzer.Tests.Http;
 /// Chạy bản build thật của MSA.Analyzer.Web (Kestrel, Production) trong tiến trình con với CSDL SQLite tạm, cô lập.
 /// Không cần gói kiểm thử bổ sung (Microsoft.AspNetCore.Mvc.Testing): kiểm được cả header Kestrel, giới hạn kích thước yêu cầu
 /// và việc khởi động từ thư mục làm việc khác thư mục ứng dụng (SP-07).
+/// <para>DEV-FIX-027C:</para>
+/// <list type="bullet">
+/// <item>BUG-034: ứng dụng nhận <c>--webroot</c> là webroot dựng từ manifest tệp tĩnh của bản build (<see cref="TestWebRoot"/>),
+/// nên <c>/css/site.css</c>, <c>/js/site.js</c>… có nội dung và <c>Content-Type</c> như bản triển khai (trước đây 200 rỗng).</item>
+/// <item>BUG-035: tiến trình con nằm trong Job Object kill-on-close (<see cref="ChildProcessJob"/>): testhost chết thì hệ điều hành dừng
+/// ứng dụng; thư mục tạm có đánh dấu chủ sở hữu và được dọn ở lần chạy sau (<see cref="TestTempDirectories"/>).
+/// stdout/stderr được đọc trên hai luồng riêng (không qua thread pool), nên dòng "Now listening on" được ghi nhận ngay cả khi
+/// thread pool của testhost nghẽn; hết hạn chờ vẫn kiểm lại tín hiệu trước khi báo lỗi. <see cref="DisposeAsync"/> gọi nhiều lần an toàn.</item>
+/// </list>
 /// </summary>
 public sealed partial class WebAppProcess : IAsyncDisposable
 {
+    /// <summary>Thời hạn chờ ứng dụng báo "Now listening on".</summary>
+    public static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(90);
+
     private readonly Process process;
+    private readonly ChildProcessJob job;
+    private readonly List<Thread> readers = [];
     private readonly StringBuilder log = new();
+    private int disposed;
     public string WorkDirectory { get; }
     public string DatabasePath { get; }
     public Uri BaseAddress { get; private set; } = null!;
@@ -31,12 +47,19 @@ public sealed partial class WebAppProcess : IAsyncDisposable
     /// <summary>Code page đầu vào của console (GetConsoleCP, cũng là giá trị lệnh <c>chcp</c> hiện ra). Chỉ để chẩn đoán.</summary>
     public int? ConsoleInputCodePage { get; private set; }
 
-    private WebAppProcess(string workDirectory, string databasePath, Process process)
+    private WebAppProcess(string workDirectory, string databasePath, Process process, ChildProcessJob job)
     {
         WorkDirectory = workDirectory;
         DatabasePath = databasePath;
         this.process = process;
+        this.job = job;
     }
+
+    /// <summary>PID của tiến trình con (để kiểm vòng đời trong test).</summary>
+    public int ProcessId => process.Id;
+
+    /// <summary>Tiến trình con nằm trong Job Object kill-on-close của tiến trình test (Windows, kiểm bằng IsProcessInJob).</summary>
+    public bool BoundToTestProcess => job.Contains(process);
 
     [GeneratedRegex(@"Now listening on: (http://127\.0\.0\.1:\d+)")]
     private static partial Regex Listening();
@@ -73,11 +96,14 @@ public sealed partial class WebAppProcess : IAsyncDisposable
     /// </param>
     public static async Task<WebAppProcess> StartAsync(string[]? extraArgs = null, string? connectionString = null, int? consoleCodePage = null)
     {
-        var work = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "msa-devfix027a-http-" + Guid.NewGuid().ToString("N"))).FullName;
+        var work = TestTempDirectories.Create("msa-http-");
         var database = Path.Combine(work, "isolated.db");
         var appArgs = new List<string> { Path.Combine(AppContext.BaseDirectory, "MSA.Analyzer.Web.dll"),
             "--urls", "http://127.0.0.1:0", "--environment", "Production",
             "--ConnectionStrings:AnalyzerDatabase", connectionString ?? $"Data Source={database}" };
+        // BUG-034: webroot thật (đường dẫn tuyệt đối, không phụ thuộc content root).
+        if (!(extraArgs ?? []).Any(a => a.TrimStart('-', '/').StartsWith("webroot", StringComparison.OrdinalIgnoreCase)))
+            appArgs.AddRange(["--webroot", TestWebRoot.Path]);
         appArgs.AddRange(extraArgs ?? []);
         var info = new ProcessStartInfo
         {
@@ -112,7 +138,7 @@ public sealed partial class WebAppProcess : IAsyncDisposable
             info.Environment.Remove(name);
 
         var process = new Process { StartInfo = info, EnableRaisingEvents = true };
-        var app = new WebAppProcess(work, database, process);
+        var app = new WebAppProcess(work, database, process, ChildProcessJob.Create());
         var listening = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnLine(string? line)
         {
@@ -121,32 +147,59 @@ public sealed partial class WebAppProcess : IAsyncDisposable
             var match = Listening().Match(line);
             if (match.Success) listening.TrySetResult(match.Groups[1].Value);
         }
-        process.OutputDataReceived += (_, e) =>
+        void OnOutputLine(string? line)
         {
-            if (e.Data is not null && app.ConsoleProbeLine is null && e.Data.StartsWith(ProbePrefix, StringComparison.Ordinal))
+            if (line is not null && app.ConsoleProbeLine is null && line.StartsWith(ProbePrefix, StringComparison.Ordinal))
             {
-                app.ConsoleProbeLine = e.Data;
-                if (ProbeLine().Match(e.Data) is { Success: true } probe)
+                app.ConsoleProbeLine = line;
+                if (ProbeLine().Match(line) is { Success: true } probe)
                 {
                     app.ConsoleOutputCodePage = int.Parse(probe.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
                     app.ConsoleInputCodePage = int.Parse(probe.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
                 }
             }
-            OnLine(e.Data);
-        };
-        process.ErrorDataReceived += (_, e) => OnLine(e.Data);
-        process.Exited += (_, _) => listening.TrySetException(new InvalidOperationException("Ứng dụng đã dừng khi khởi động:\n" + app.Log));
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        var completed = await Task.WhenAny(listening.Task, Task.Delay(TimeSpan.FromSeconds(90)));
-        if (completed != listening.Task)
-        {
-            await app.DisposeAsync();
-            throw new TimeoutException("Ứng dụng không khởi động trong 90 giây:\n" + app.Log);
+            OnLine(line);
         }
-        app.BaseAddress = new Uri(await listening.Task);
-        return app;
+        process.Exited += (_, _) => listening.TrySetException(new InvalidOperationException("Ứng dụng đã dừng khi khởi động."));
+        try
+        {
+            process.Start();
+            app.job.Assign(process);
+            app.StartReader(process.StandardOutput, OnOutputLine, "stdout");
+            app.StartReader(process.StandardError, OnLine, "stderr");
+            await Task.WhenAny(listening.Task, Task.Delay(StartTimeout));
+            // Kiểm lại trước khi báo hết hạn: khi máy rất bận, tín hiệu và bộ hẹn giờ có thể hoàn tất gần như cùng lúc.
+            if (!listening.Task.IsCompleted && Listening().Match(app.Log) is { Success: true } late)
+                listening.TrySetResult(late.Groups[1].Value);
+            if (!listening.Task.IsCompleted)
+                throw new TimeoutException($"Ứng dụng không khởi động trong {StartTimeout.TotalSeconds:F0} giây:\n" + app.Log);
+            app.BaseAddress = new Uri(await listening.Task);
+            return app;
+        }
+        catch (Exception e)
+        {
+            // Dọn trước (dừng tiến trình, chờ hai luồng đọc hết pipe) để thông điệp có đủ log của ứng dụng.
+            await app.DisposeAsync();
+            if (listening.Task.IsFaulted && listening.Task.Exception?.InnerException == e)
+                throw new InvalidOperationException("Ứng dụng đã dừng khi khởi động:\n" + app.Log, e);
+            throw;
+        }
+    }
+
+    /// <summary>Đọc từng dòng trên luồng riêng (đồng bộ), không phụ thuộc thread pool. Luồng kết thúc khi pipe đóng.</summary>
+    private void StartReader(StreamReader reader, Action<string?> onLine, string name)
+    {
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                string? line;
+                while ((line = reader.ReadLine()) is not null) onLine(line);
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+        }) { IsBackground = true, Name = "WebAppProcess " + name };
+        readers.Add(thread);
+        thread.Start();
     }
 
     public HttpClient CreateClient() => new(new HttpClientHandler
@@ -160,18 +213,23 @@ public sealed partial class WebAppProcess : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref disposed, 1) == 1) return;
         try
         {
             if (!process.HasExited)
             {
                 process.Kill(entireProcessTree: true);
-                await process.WaitForExitAsync();
+                using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                await process.WaitForExitAsync(wait.Token);
             }
         }
-        catch (InvalidOperationException) { }
+        catch (Exception e) when (e is InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception) { }
+        // Đóng job: hệ điều hành dừng mọi tiến trình còn sót trong job (kể cả khi Kill ở trên thất bại).
+        job.Dispose();
+        foreach (var reader in readers) reader.Join(TimeSpan.FromSeconds(10));
         process.Dispose();
         SqliteConnection.ClearAllPools();
-        try { Directory.Delete(WorkDirectory, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        TestTempDirectories.TryDelete(WorkDirectory);
     }
 
     [GeneratedRegex(@"<input[^>]*name=""__RequestVerificationToken""[^>]*value=""([^""]+)""")]
@@ -193,9 +251,17 @@ public sealed class WebAppCollection : ICollectionFixture<WebAppFixture>
     public const string Name = "Ứng dụng web chạy thật (DEV-FIX-027A)";
 }
 
+/// <summary>
+/// BUG-035: an toàn khi khởi động thất bại. xUnit vẫn gọi <see cref="DisposeAsync"/> sau khi <see cref="InitializeAsync"/> ném lỗi;
+/// trước đây <c>App</c> chưa được gán nên dọn dẹp ném NullReferenceException che mất lỗi khởi động.
+/// </summary>
 public sealed class WebAppFixture : IAsyncLifetime
 {
-    public WebAppProcess App { get; private set; } = null!;
-    public async Task InitializeAsync() => App = await WebAppProcess.StartAsync();
-    public async Task DisposeAsync() => await App.DisposeAsync();
+    private WebAppProcess? app;
+    public WebAppProcess App => app ?? throw new InvalidOperationException("Ứng dụng web của fixture chưa khởi động được (xem lỗi khởi tạo fixture).");
+    public async Task InitializeAsync() => app = await WebAppProcess.StartAsync();
+    public async Task DisposeAsync()
+    {
+        if (app is not null) await app.DisposeAsync();
+    }
 }

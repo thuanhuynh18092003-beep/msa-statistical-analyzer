@@ -457,15 +457,42 @@ public sealed class Task029ArrSlowClientTests(WebAppFixture fixture, ITestOutput
 }
 
 /// <summary>
-/// M34: kết nối treo khi đọc bỏ. Tiến trình riêng để chạy song song (khoảng 30 giây, bằng <see cref="UploadLimits.DrainTimeout"/>).
+/// M34: kết nối treo khi đọc bỏ. Tiến trình riêng để chạy song song (khoảng 30 giây, bằng thời hạn đọc bỏ của ADR-004).
 /// </summary>
-public sealed class Task029DrainTimeoutTests(WebAppFixture fixture) : IClassFixture<WebAppFixture>
+public sealed class Task029DrainTimeoutTests(WebAppFixture fixture, ITestOutputHelper output) : IClassFixture<WebAppFixture>
 {
     /// <summary>
-    /// Khai báo 9 MiB nhưng chỉ gửi 1 MiB rồi ngừng (kết nối treo). Máy chủ phải tự cắt kết nối sau khoảng
-    /// <see cref="UploadLimits.DrainTimeout"/> (30 giây), không trả trang lỗi và không giữ kết nối mãi.
-    /// Tốc độ trung bình vẫn trên ngưỡng MinRequestBodyDataRate của Kestrel (240 B/s), nên chỉ giới hạn thời gian của bộ chặn cắt được
-    /// kết nối (mutant M34 bỏ giới hạn này: kết nối còn mở sau 60 giây). Trong lúc đó trang khác vẫn phục vụ bình thường.
+    /// BUG-036: thời hạn đọc bỏ do ADR-004 quy định ("đọc bỏ tối đa 30 s", "Không đổi"), viết cố định trong test,
+    /// <b>không</b> đọc từ <see cref="UploadLimits.DrainTimeout"/> của sản phẩm (trước đây khoảng kỳ vọng dịch theo chính hằng số bị đổi,
+    /// nên mutant Q26A 30 s → 12 s vẫn PASS).
+    /// </summary>
+    internal static readonly TimeSpan Adr004DrainTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Thời hạn chờ máy chủ cắt kết nối, gấp ba thời hạn đọc bỏ. Đủ rộng cho máy bão hòa CPU (QC đo tới 55 s với cách đo cũ),
+    /// vẫn phân biệt rõ với M34 (bỏ giới hạn thời gian: kết nối còn mở hàng chục phút, tới khi tốc độ trung bình 1 MiB/t dưới 240 B/s).
+    /// </summary>
+    internal static readonly TimeSpan CloseDeadline = TimeSpan.FromSeconds(90);
+
+    /// <summary>BUG-036: giữ giá trị đã quy định. Mutant đổi giá trị (Q26A 12 s, Q26B 8 s, nâng lên 60 s) đều FAIL ở đây.</summary>
+    [Fact]
+    public void DrainTimeout_IsThirtySeconds_AsSpecifiedByAdr004() =>
+        Assert.Equal(TimeSpan.FromSeconds(30), UploadLimits.DrainTimeout);
+
+    /// <summary>
+    /// Khai báo 9 MiB nhưng chỉ gửi 1 MiB rồi ngừng (kết nối treo). Máy chủ phải tự cắt kết nối sau khoảng 30 giây (ADR-004),
+    /// không trả trang lỗi và không giữ kết nối mãi. Tốc độ trung bình vẫn trên ngưỡng MinRequestBodyDataRate của Kestrel (240 B/s),
+    /// nên chỉ giới hạn thời gian của bộ chặn cắt được kết nối (mutant M34 bỏ giới hạn này). Trong lúc đó trang khác vẫn phục vụ bình thường.
+    /// <para>BUG-032 (DEV-FIX-027C): cách đo cũ chập chờn ở cả hai phía khi máy tải nặng. Nay:</para>
+    /// <list type="bullet">
+    /// <item>Cận dưới: đồng hồ bắt đầu <b>trước</b> khi gửi dòng đầu yêu cầu. Bộ hẹn giờ đọc bỏ của máy chủ chỉ chạy sau khi máy chủ nhận
+    /// dòng đầu, nên khoảng đo luôn ≥ thời hạn thật của máy chủ, dù việc gửi 1 MiB bị trễ bao lâu (trước đây đồng hồ bắt đầu sau khi
+    /// gửi xong 1 MiB, nên gửi chậm làm khoảng đo ngắn hơn 30 s). Cận dưới 29 s (30 s − 1 s) bắt Q26A (12 s), Q26B (8 s).</item>
+    /// <item>Cận trên: chỉ yêu cầu kết nối bị cắt trước <see cref="CloseDeadline"/> (90 s). Gửi và chờ đóng chạy trên luồng riêng với socket
+    /// đồng bộ (không qua thread pool của testhost), mốc đóng được ghi ngay trên luồng đó. Giá trị nâng lên (ví dụ 60 s) do
+    /// <see cref="DrainTimeout_IsThirtySeconds_AsSpecifiedByAdr004"/> bắt, không dựa vào phép đo thời gian.</item>
+    /// <item><c>GET /Dashboard</c> vẫn chạy trong lúc kết nối treo nhưng không còn ảnh hưởng mốc đo.</item>
+    /// </list>
     /// </summary>
     [Fact]
     public async Task Upload_HangingConnection_IsClosedByServerAfterDrainTimeout()
@@ -476,29 +503,59 @@ public sealed class Task029DrainTimeoutTests(WebAppFixture fixture) : IClassFixt
             $"Content-Type: multipart/form-data; boundary=msa\r\nContent-Length: {9 * 1024 * 1024}\r\n\r\n";
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(app.BaseAddress.Host, app.BaseAddress.Port);
-        await using var stream = tcp.GetStream();
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-        foreach (var chunk in Task029Http.Filler(1024 * 1024)) await stream.WriteAsync(chunk);
-        var watch = Stopwatch.StartNew();
-
-        using var client = app.CreateClient();
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Dashboard")).StatusCode);
-
-        var received = new MemoryStream();
-        var closed = false;
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        try
+        var socket = tcp.Client;
+        socket.SendTimeout = 60_000;
+        var result = new HangResult();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = new Thread(() =>
         {
-            var read = new byte[8192];
-            int n;
-            while ((n = await stream.ReadAsync(read, limit.Token)) > 0) received.Write(read, 0, n);
-            closed = true;
-        }
-        catch (IOException) { closed = true; }
-        catch (OperationCanceledException) { }
-        var elapsed = watch.Elapsed;
-        Assert.True(closed, $"Máy chủ không cắt kết nối treo sau {elapsed.TotalSeconds:F1} giây.");
-        Assert.InRange(elapsed, UploadLimits.DrainTimeout - TimeSpan.FromSeconds(3), UploadLimits.DrainTimeout + TimeSpan.FromSeconds(15));
-        Assert.Equal(0, received.Length);
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                socket.Send(Encoding.ASCII.GetBytes(head));
+                foreach (var chunk in Task029Http.Filler(1024 * 1024)) socket.Send(chunk.Span);
+                result.SentAt = watch.Elapsed;
+                var read = new byte[8192];
+                while (true)
+                {
+                    var remaining = CloseDeadline - watch.Elapsed;
+                    if (remaining <= TimeSpan.Zero) break;
+                    // Poll có thời hạn: không treo quá CloseDeadline nếu máy chủ không cắt (M34).
+                    if (!socket.Poll((int)Math.Min(remaining.TotalMicroseconds, 500_000), SelectMode.SelectRead)) continue;
+                    var n = socket.Receive(read);
+                    if (n == 0) { result.ClosedAt = watch.Elapsed; break; }
+                    result.Received += n;
+                }
+            }
+            catch (SocketException e)
+            {
+                // Máy chủ hủy kết nối (RST) khi đang gửi hoặc đang chờ: cũng là "đã cắt".
+                result.ClosedAt = watch.Elapsed;
+                result.Error = e.SocketErrorCode.ToString();
+            }
+            done.SetResult();
+        }) { IsBackground = true, Name = "M34 hanging client" };
+        worker.Start();
+
+        using (var client = app.CreateClient())
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Dashboard")).StatusCode);
+        await done.Task;
+
+        var diagnostics = string.Create(CultureInfo.InvariantCulture,
+            $"Gửi dòng đầu + 1 MiB xong sau {result.SentAt?.TotalSeconds:F2} s; kết nối bị cắt sau {result.ClosedAt?.TotalSeconds:F2} s " +
+            $"(tính từ trước khi gửi dòng đầu; lỗi socket: {result.Error ?? "không"}); nhận {result.Received} B.");
+        output.WriteLine(diagnostics);
+        Assert.True(result.ClosedAt is not null, $"Máy chủ không cắt kết nối treo trong {CloseDeadline.TotalSeconds:F0} giây. {diagnostics}");
+        Assert.True(result.ClosedAt >= Adr004DrainTimeout - TimeSpan.FromSeconds(1),
+            $"Máy chủ cắt kết nối sớm hơn thời hạn đọc bỏ {Adr004DrainTimeout.TotalSeconds:F0} s của ADR-004. {diagnostics}");
+        Assert.Equal(0, result.Received);
+    }
+
+    private sealed class HangResult
+    {
+        public TimeSpan? SentAt;
+        public TimeSpan? ClosedAt;
+        public long Received;
+        public string? Error;
     }
 }

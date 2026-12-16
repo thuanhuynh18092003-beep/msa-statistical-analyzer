@@ -10,7 +10,6 @@ namespace MSA.Analyzer.Web.Pages.Reports;
 /// số trang ngoài khoảng được kẹp. Hiện cả Study đã lưu trữ (R7). Điểm gắn quyền khi có đăng nhập (TASK-034): <c>study.read</c>.
 /// BUG-028: chỉ có GET; POST (có hoặc không có handler) trả 405, không dựng view.
 /// </summary>
-[Hosting.RejectUnmatchedHandler]
 public sealed partial class IndexModel(ReportVersionService reports) : PageModel
 {
     [BindProperty(SupportsGet = true)] public string? Search { get; set; }

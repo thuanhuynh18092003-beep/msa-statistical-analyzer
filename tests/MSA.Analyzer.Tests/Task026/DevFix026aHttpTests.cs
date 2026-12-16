@@ -47,7 +47,7 @@ public sealed class DevFix026aHttpTests(WebAppFixture fixture)
     /// Phần log của ứng dụng từ <paramref name="mark"/> tới dòng log của một lần phát hành làm mốc. Log console được ghi qua một
     /// hàng đợi duy nhất theo thứ tự, nên khi dòng mốc đã có thì mọi dòng log của các yêu cầu trước đó cũng đã có.
     /// </summary>
-    private static async Task<string> LogUntilSentinelAsync(WebAppProcess app, HttpClient client, int mark, string sentinelCode)
+    internal static async Task<string> LogUntilSentinelAsync(WebAppProcess app, HttpClient client, int mark, string sentinelCode)
     {
         var (study, run) = await GrrAsync(app, sentinelCode);
         using (var response = await Task026Http.ExportAsync(client, "grr", study, run, "xlsx"))
@@ -64,7 +64,7 @@ public sealed class DevFix026aHttpTests(WebAppFixture fixture)
         }
     }
 
-    private static void AssertStatusPage(string html, int code, string title)
+    internal static void AssertStatusPage(string html, int code, string title)
     {
         Assert.Contains($"id=\"status-code-message\" data-status-code=\"{code}\"", html);
         Assert.Contains($"<title>{title} - MSA Phân tích thống kê</title>", html);
@@ -212,18 +212,20 @@ public sealed class DevFix026aHttpTests(WebAppFixture fixture)
     /// <summary>
     /// BUG-030: bố cục thật được đo trên Edge (1280–1920 px, ảnh chụp trong hồ sơ DEV-FIX-026A); test này giữ các quy tắc CSS
     /// làm nên bố cục đó (tiêu đề xuống dòng, khoảng đệm 6 px, cột Người tạo hẹp, cột Thao tác dính mép phải) để không bị mất khi sửa CSS.
-    /// Đọc <c>site.css</c> trong mã nguồn: ứng dụng chạy từ thư mục bin của project test không có <c>wwwroot</c> nên không phục vụ được tệp này.
+    /// DEV-FIX-027C (BUG-034): đọc đúng tệp <c>site.css</c> mà trang <c>/Reports</c> tham chiếu và ứng dụng phục vụ (trước đây đọc từ mã
+    /// nguồn vì ứng dụng trong test trả tệp tĩnh rỗng).
     /// </summary>
     [Fact]
     public async Task Bug030_ReportsTableCss_WrapsHeaders_AndKeepsActionColumnStickyToTheRight()
     {
         using var client = App.CreateClient();
         var page = await Html(await client.GetAsync("/Reports"));
-        Assert.Matches("<link rel=\"stylesheet\" href=\"/css/site[^\"]*\"", page);
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (root is not null && !File.Exists(Path.Combine(root.FullName, "MSA.StatisticalAnalyzer.slnx"))) root = root.Parent;
-        Assert.NotNull(root);
-        var css = Regex.Replace(await File.ReadAllTextAsync(Path.Combine(root.FullName, "src", "MSA.Analyzer.Web", "wwwroot", "css", "site.css")), @"\s+", " ");
+        var link = Regex.Match(page, "<link rel=\"stylesheet\" href=\"(/css/site[^\"]*)\"");
+        Assert.True(link.Success, "Trang /Reports không tham chiếu /css/site*.css.");
+        using var served = await client.GetAsync(link.Groups[1].Value);
+        Assert.Equal(HttpStatusCode.OK, served.StatusCode);
+        Assert.Equal("text/css", served.Content.Headers.ContentType?.MediaType);
+        var css = Regex.Replace(await served.Content.ReadAsStringAsync(), @"\s+", " ");
         string Rule(string selector)
         {
             var match = Regex.Match(css, Regex.Escape(selector) + @" \{([^}]*)\}");

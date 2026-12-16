@@ -8,10 +8,9 @@ namespace MSA.Analyzer.Web.Pages.Reports;
 /// TASK-026: tải lại đúng tệp đã phát hành (không tạo phiên bản mới). Byte được kiểm lại SHA-256 trước khi gửi.
 /// Id không tồn tại hoặc dòng cũ không có tệp: 404 trang tiếng Việt có bố cục. Không khớp mã kiểm tra: 500, không gửi tệp.
 /// Điểm gắn quyền khi có đăng nhập (TASK-034): <c>report.export</c>.
-/// BUG-027: chỉ có GET; phương thức khác (POST…) trả 405 (<see cref="Hosting.RejectUnmatchedHandlerAttribute"/>), không dựng view.
+/// BUG-027: chỉ có GET; phương thức khác (POST…) trả 405 (<see cref="Hosting.RejectUnmatchedHandlerAttribute"/>, đăng ký toàn cục từ DEV-FIX-027C), không dựng view.
 /// View chỉ in thông điệp toàn vẹn khi <see cref="IntegrityFailed"/> (đặt duy nhất trong nhánh <see cref="ReportIntegrityException"/>).
 /// </summary>
-[Hosting.RejectUnmatchedHandler]
 public sealed class DownloadModel(ReportVersionService reports) : PageModel
 {
     public const string IntegrityMessage = "Tệp báo cáo đã lưu không khớp mã kiểm tra. Liên hệ quản trị.";
