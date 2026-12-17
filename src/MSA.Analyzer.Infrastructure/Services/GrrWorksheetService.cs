@@ -13,7 +13,8 @@ public sealed record GrrHistoryEntry(Guid RunId, long DatasetVersion, DateTime E
 
 public sealed record GrrHistoryPage(string StudyName, IReadOnlyList<GrrHistoryEntry> Entries, bool HasNextPage);
 
-public sealed class GrrWorksheetService(AnalyzerDbContext db)
+/// <param name="limiter">Bộ giới hạn phân tích đồng thời (singleton qua DI). <c>null</c>: không giới hạn (dùng khi tạo trực tiếp).</param>
+public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrencyLimiter? limiter = null)
 {
     public const int HistoryPageSize = 20;
 
@@ -37,29 +38,52 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
         return new(study.Name, entries, hasNextPage);
     }
 
+    /// <summary>
+    /// ADR-003 §4.1 (TASK-031): phân tích ba pha. (1) Đọc trong một giao dịch trì hoãn, không giữ khóa ghi;
+    /// (2) tính ngoài mọi giao dịch, qua bộ giới hạn phân tích đồng thời; (3) ghi run trong giao dịch ngắn, đọc lại
+    /// token/phiên bản/lưu trữ, khác thì bỏ kết quả. Mọi đường ghi dữ liệu đầu vào đổi <c>ConcurrencyToken</c> trong cùng
+    /// giao dịch (bất biến kiến trúc), nên token không đổi nghĩa là dữ liệu không đổi và run đúng snapshot.
+    /// </summary>
     public async Task<Guid> AnalyzeAsync(Guid studyId, Guid token, long version, CancellationToken ct)
     {
-        // SQLite's non-deferred transaction reserves the writer lock before reading the snapshot.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var readiness = await GetReadinessAsync(studyId, ct);
-        // LIM-023: Study cũ ngoài giới hạn bị từ chối với E-LIM-LEGACY, không tạo run.
-        if (await GetLimitViolationMessageAsync(studyId, ct) is string legacy) throw new StudyOperationException(legacy);
-        if (readiness.ConcurrencyToken != token || readiness.DatasetVersion != version)
-            throw new StudyOperationException("Dữ liệu hoặc cấu hình đã thay đổi. Hãy tải lại bảng.");
-        if (!readiness.IsReady) throw new StudyOperationException("Dữ liệu chưa sẵn sàng để phân tích.");
-        var (study, rows) = await LoadAsync(studyId, ct);
-        if (study.IsArchived) throw new StudyOperationException("Nghiên cứu đã lưu trữ.");
-        var existing = await db.GrrAnalysisRuns.SingleOrDefaultAsync(x => x.StudyId == studyId &&
-            x.SnapshotToken == token && x.AlgorithmVersion == GrrResult.AlgorithmVersion, ct);
-        if (existing is not null)
+        var (study, rows, existing) = await AnalysisTransactions.ReadSnapshotAsync(db, async () =>
         {
-            // Run cùng snapshot đã có: dữ liệu hiện hành đã được phân tích (BUG-011).
-            StudyWorkflow.MarkAnalyzed(study);
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            return existing.Id;
-        }
-        var c = study.Configuration;
+            var readiness = await GetReadinessAsync(studyId, ct);
+            // LIM-023: Study cũ ngoài giới hạn bị từ chối với E-LIM-LEGACY, không tạo run.
+            if (await GetLimitViolationMessageAsync(studyId, ct) is string legacy) throw new StudyOperationException(legacy);
+            if (readiness.ConcurrencyToken != token || readiness.DatasetVersion != version)
+                throw new StudyOperationException(AnalysisTransactions.ChangedMessage);
+            if (!readiness.IsReady) throw new StudyOperationException("Dữ liệu chưa sẵn sàng để phân tích.");
+            var (loaded, loadedRows) = await LoadAsync(studyId, ct);
+            if (loaded.IsArchived) throw new StudyOperationException("Nghiên cứu đã lưu trữ.");
+            return (loaded, loadedRows, await FindRunAsync(studyId, token, ct));
+        }, ct);
+
+        string? payload = null;
+        if (existing is null)
+            payload = limiter is null ? Compute(study.Configuration, rows)
+                : await limiter.RunAsync(() => Compute(study.Configuration, rows), ct);
+        ct.ThrowIfCancellationRequested();
+
+        return await AnalysisTransactions.WriteRunAsync(db, studyId, StudyType.Grr, "Không tìm thấy nghiên cứu.", token, version,
+            () => FindRunAsync(studyId, token, ct),
+            payload is null ? null : () =>
+            {
+                var run = new GrrAnalysisRun { Id = Guid.NewGuid(), StudyId = studyId, DatasetVersion = study.DatasetVersion,
+                    SnapshotToken = token, AlgorithmVersion = GrrResult.AlgorithmVersion, ExecutedAtUtc = DateTime.UtcNow,
+                    Payload = payload };
+                db.GrrAnalysisRuns.Add(run);
+                return run.Id;
+            }, ct);
+    }
+
+    private Task<Guid?> FindRunAsync(Guid studyId, Guid token, CancellationToken ct) =>
+        db.GrrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == studyId && x.SnapshotToken == token &&
+            x.AlgorithmVersion == GrrResult.AlgorithmVersion).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
+
+    /// <summary>Pha 2: chỉ dùng dữ liệu đã đọc, không truy cập CSDL. Công thức, thứ tự và cách tạo payload giữ nguyên.</summary>
+    private static string Compute(StudyConfiguration c, List<GrrWorksheetRow> rows)
+    {
         decimal origin = rows[0].Measurement!.Value;
         GrrMeasurement[] centered;
         try
@@ -80,14 +104,7 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db)
         var snapshot = new GrrAnalysisSnapshot(c.AnalysisMethod, c.NumberOfParts, c.NumberOfAppraisers,
             c.NumberOfTrials, rows.Count, c.LowerSpecificationLimit, c.UpperSpecificationLimit,
             c.MeasurementUnit, GrrResult.SpecificationVersion, statistics, classification);
-        var run = new GrrAnalysisRun { Id = Guid.NewGuid(), StudyId = studyId, DatasetVersion = study.DatasetVersion,
-            SnapshotToken = token, AlgorithmVersion = GrrResult.AlgorithmVersion, ExecutedAtUtc = DateTime.UtcNow,
-            Payload = JsonSerializer.Serialize(snapshot) };
-        db.GrrAnalysisRuns.Add(run);
-        StudyWorkflow.MarkAnalyzed(study);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        return run.Id;
+        return JsonSerializer.Serialize(snapshot);
     }
 
     private static double DecimalWidth(decimal high, decimal low)

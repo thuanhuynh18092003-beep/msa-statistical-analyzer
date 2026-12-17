@@ -26,6 +26,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ArrWorksheetService>();
         services.AddScoped<ArrFileService>();
         services.AddScoped<ArrAnalysisService>();
+        // TASK-031 (ADR-003 §4.1 bước 2): giới hạn số phân tích chạy đồng thời toàn tiến trình.
+        services.AddSingleton(AnalysisConcurrencyLimiter.FromConfiguration(configuration, Environment.ProcessorCount));
         services.AddScoped<IAttributeAgreementCalculator, MSA.Analyzer.Core.ARR.AttributeAgreementCalculator>();
         services.AddScoped<GrrFileService>();
         // TASK-026: phát hành và lưu phiên bản báo cáo. IReportDocumentRenderer do tầng Web đăng ký.

@@ -1,0 +1,90 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Data;
+
+namespace MSA.Analyzer.Infrastructure.Services;
+
+/// <summary>
+/// ADR-003 §4.1/§4.4 (TASK-031): phần phụ thuộc SQLite của luồng phân tích ba pha, gom vào một chỗ.
+/// </summary>
+internal static class AnalysisTransactions
+{
+    /// <summary>
+    /// Pha 1: chạy <paramref name="read"/> trong một giao dịch <b>trì hoãn</b> (snapshot đọc của WAL, không giữ khóa ghi),
+    /// nên mọi lệnh đọc bên trong thấy cùng một thời điểm dữ liệu. Giao dịch luôn được đóng (rollback, vì chỉ đọc) trước khi trả về.
+    /// Bộ theo dõi thay đổi được xóa sau pha đọc để pha ghi đọc lại giá trị mới từ CSDL.
+    /// </summary>
+    public static async Task<T> ReadSnapshotAsync<T>(AnalyzerDbContext db, Func<Task<T>> read, CancellationToken ct)
+    {
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync(ct);
+        try
+        {
+            await using var transaction = connection.BeginTransaction(deferred: true);
+            // Giải phóng wrapper của EF (không sở hữu giao dịch) trả lại lượt mở kết nối mà UseTransaction đã lấy;
+            // sau đó SqliteTransaction bị giải phóng mà không commit (chỉ đọc, rollback).
+            await using (await db.Database.UseTransactionAsync(transaction, ct))
+                return await read();
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    /// <summary>Vi phạm ràng buộc (chỉ mục duy nhất của run) do một yêu cầu khác ghi cùng snapshot trước.</summary>
+    public static bool IsConstraintViolation(DbUpdateException e) =>
+        e.InnerException is SqliteException { SqliteErrorCode: 19 };
+
+    public const string ChangedMessage = "Dữ liệu hoặc cấu hình đã thay đổi. Hãy tải lại bảng.";
+
+    /// <summary>
+    /// Pha 3: giao dịch ghi ngắn (<c>BEGIN IMMEDIATE</c>). Đọc lại <c>ConcurrencyToken</c>, <c>DatasetVersion</c>, <c>IsArchived</c>;
+    /// khác giá trị của pha đọc thì bỏ kết quả. Đã có run cùng <c>(StudyId, SnapshotToken, AlgorithmVersion)</c> thì trả run đó.
+    /// Ngược lại thêm run (<paramref name="addRun"/>) và đánh dấu đã phân tích trong cùng giao dịch.
+    /// Không tính toán, không I/O tệp bên trong giao dịch.
+    /// </summary>
+    /// <param name="findExisting">Tìm run cùng snapshot (đọc trong giao dịch ghi).</param>
+    /// <param name="addRun">Thêm run mới vào context và trả Id; <c>null</c> khi pha đọc đã thấy run cùng snapshot (không có kết quả tính).</param>
+    public static async Task<Guid> WriteRunAsync(AnalyzerDbContext db, Guid studyId, StudyType type,
+        string notFoundMessage, Guid token, long version, Func<Task<Guid?>> findExisting, Func<Guid>? addRun, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var study = await db.AnalysisStudies.AsTracking().SingleOrDefaultAsync(x => x.Id == studyId && x.Type == type, ct)
+            ?? throw new StudyOperationException(notFoundMessage);
+        if (study.ConcurrencyToken != token || study.DatasetVersion != version || study.IsArchived)
+            throw new StudyOperationException(ChangedMessage);
+        if (await findExisting() is Guid existing)
+        {
+            // Run cùng snapshot đã có: dữ liệu hiện hành đã được phân tích (BUG-011).
+            StudyWorkflow.MarkAnalyzed(study);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return existing;
+        }
+        // Pha đọc đã thấy run cùng snapshot nhưng pha ghi không thấy: run không bao giờ bị xóa, nên coi như dữ liệu đã đổi.
+        if (addRun is null) throw new StudyOperationException(ChangedMessage);
+        var runId = addRun();
+        StudyWorkflow.MarkAnalyzed(study);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException e) when (IsConstraintViolation(e))
+        {
+            // Hai yêu cầu cùng ghi một snapshot: chỉ mục duy nhất giữ đúng một run, trả run đã có.
+            db.ChangeTracker.Clear();
+            if (await findExisting() is not Guid winner) throw;
+            var current = await db.AnalysisStudies.AsTracking().SingleAsync(x => x.Id == studyId, ct);
+            StudyWorkflow.MarkAnalyzed(current);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return winner;
+        }
+        await transaction.CommitAsync(ct);
+        return runId;
+    }
+}

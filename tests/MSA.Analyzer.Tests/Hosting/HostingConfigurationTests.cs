@@ -93,7 +93,7 @@ public sealed class HostingConfigurationTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(hosts));
         Assert.DoesNotContain("*", hosts!.Split(';'));
         Assert.Contains("localhost", hosts.Split(';'));
-        // Chuỗi kết nối mặc định không đổi (vị trí CSDL giữ nguyên).
-        Assert.Equal("Data Source=App_Data/msa-analyzer.db", production.GetConnectionString("AnalyzerDatabase"));
+        // Chuỗi kết nối mặc định: vị trí CSDL giữ nguyên; TASK-031 (ADR-003 §4.2) ghi tường minh thời gian chờ khóa 30 s.
+        Assert.Equal("Data Source=App_Data/msa-analyzer.db;Default Timeout=30", production.GetConnectionString("AnalyzerDatabase"));
     }
 }
