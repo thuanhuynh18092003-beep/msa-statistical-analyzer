@@ -4,6 +4,7 @@ using System.Text;
 namespace MSA.Analyzer.Tests.Hosting;
 
 /// <summary>SP-14 (DEV-FIX-027A): gói publish Release không chứa appsettings.Development.json và tệp .pdb.</summary>
+[Collection(PublishCollection.Name)]
 public sealed class PublishPackageTests
 {
     /// <summary>Thời hạn cho lệnh <c>dotnet publish --no-build</c> (bình thường vài giây đến vài chục giây).</summary>
@@ -104,4 +105,14 @@ public sealed class PublishPackageTests
         }
         return new(process.ExitCode, elapsed, output);
     }
+}
+
+/// <summary>
+/// TASK-032: các test chạy <c>dotnet publish</c> dự án Web dùng chung <c>obj\Release\net10.0\compressed\publish</c>; chạy song song thì
+/// MSBuild khóa tệp nén của nhau (IOException "being used by another process"). Cùng collection → chạy tuần tự với nhau.
+/// </summary>
+[CollectionDefinition(Name)]
+public sealed class PublishCollection
+{
+    public const string Name = "dotnet publish dự án Web";
 }

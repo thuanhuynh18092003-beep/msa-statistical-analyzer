@@ -14,6 +14,7 @@ namespace MSA.Analyzer.Tests.Task032;
 /// TASK-032 (quan sát BUG-034): tệp tĩnh có trong manifest nhưng thiếu trong webroot của bản triển khai trả <b>404</b> (trang 404 tiếng Việt)
 /// và ghi Warning, không trả 200 thân rỗng. Tệp có thật vẫn phục vụ như cũ. Kiểm cả trên gói <c>dotnet publish</c> thật và <c>web.config</c> mẫu.
 /// </summary>
+[Collection(PublishCollection.Name)]
 public sealed class StaticAssetMissingFileTests
 {
     private static void CopyDirectory(string from, string to)
