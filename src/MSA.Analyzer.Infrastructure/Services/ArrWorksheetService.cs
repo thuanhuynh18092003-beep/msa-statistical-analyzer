@@ -47,7 +47,7 @@ public sealed partial class ArrWorksheetService(AnalyzerDbContext db)
         IReadOnlyDictionary<string, string[]> fields, CancellationToken ct)
     {
         // Reserve the SQLite writer before checking the token and reading the saved page.
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await db.BeginWriteTransactionAsync(ct);
         var study = await FindStudyAsync(studyId, ct, tracked: true);
         if (study.IsArchived)
             throw new StudyOperationException("Không thể lưu bảng dữ liệu của nghiên cứu đã lưu trữ.");

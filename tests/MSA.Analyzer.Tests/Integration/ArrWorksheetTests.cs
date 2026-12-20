@@ -67,7 +67,7 @@ public sealed class ArrWorksheetTests
         var copy = await studies.DuplicateAsync(id);
         Assert.Empty((await worksheet.LoadAsync(copy, 1, default)).Values);
 
-        await db.Database.ExecuteSqlRawAsync("""
+        await db.ExecuteSqlRawInWriteTransactionAsync("""
             CREATE TRIGGER reject_reference BEFORE UPDATE ON ArrReferences
             BEGIN SELECT RAISE(ABORT, 'rollback fixture'); END
             """);
@@ -81,7 +81,7 @@ public sealed class ArrWorksheetTests
         Assert.Equal(saved.Values.OrderBy(x => x.Key), rolledBack.Values.OrderBy(x => x.Key));
         Assert.Equal(saved.Study.ConcurrencyToken, rolledBack.Study.ConcurrencyToken);
         Assert.Equal(saved.Study.DatasetVersion, rolledBack.Study.DatasetVersion);
-        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_reference");
+        await db.ExecuteSqlRawInWriteTransactionAsync("DROP TRIGGER reject_reference");
         await worksheet.SaveAsync(id, 1, saved.Study.ConcurrencyToken, fields, default);
         var retried = await worksheet.LoadAsync(id, 1, default);
         Assert.Equal(2, retried.Values.Count);

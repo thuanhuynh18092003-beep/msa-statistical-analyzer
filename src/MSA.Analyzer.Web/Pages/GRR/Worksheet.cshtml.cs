@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Core.GRR;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Web.Hosting;
 
@@ -106,6 +107,12 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
             ModelState.AddModelError("", e.Message);
             return Page();
         }
+        catch (WriteGateTimeoutException e)
+        {
+            // ADR-003 §4.5.4: chưa ghi gì; số đo người dùng vừa nhập vẫn hiện trên form để lưu lại.
+            ModelState.AddModelError("", e.Message);
+            return Page();
+        }
         catch (Exception e)
         {
             logger.LogError(e, "Lỗi lưu worksheet GR&R của {StudyId}", studyId);
@@ -134,6 +141,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
             return RedirectToPage("./Results", new { studyId, resultId });
         }
         catch (StudyOperationException e) { ModelState.AddModelError("", e.Message); }
+        catch (WriteGateTimeoutException e) { ModelState.AddModelError("", e.Message); }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             logger.LogError(e, "Lỗi phân tích GR&R của {StudyId}, phiên bản {DatasetVersion}", studyId, DatasetVersion);
@@ -188,6 +196,15 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
             return RedirectToPage(new { studyId });
         }
         catch (StudyOperationException e) { ModelState.AddModelError("", e.Message); return Page(); }
+        // Bản xem trước vẫn còn trong bộ đệm: người dùng xác nhận lại được mà không phải tải tệp lên.
+        catch (WriteGateTimeoutException e)
+        {
+            ImportPreview = preview;
+            ImportFileName = pending.FileName;
+            ImportKey = importKey;
+            ModelState.AddModelError("", e.Message);
+            return Page();
+        }
     }
 
     public async Task<IActionResult> OnGetExportAsync(Guid studyId, string? format, CancellationToken ct)

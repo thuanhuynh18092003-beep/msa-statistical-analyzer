@@ -17,10 +17,11 @@ internal static class LegacyStudies
     /// </summary>
     public static async Task SetConfigurationAsync(AnalyzerDbContext db, Guid id, int parts, int appraisers, int trials)
     {
-        var updated = await db.StudyConfigurations.Where(x => x.StudyId == id).ExecuteUpdateAsync(setters => setters
+        // DEV-FIX-031A: ghi thẳng vẫn phải nằm trong giao dịch ghi (qua cổng ghi, ADR-003 §4.5.8).
+        var updated = await db.InWriteTransactionAsync(() => db.StudyConfigurations.Where(x => x.StudyId == id).ExecuteUpdateAsync(setters => setters
             .SetProperty(x => x.NumberOfParts, parts)
             .SetProperty(x => x.NumberOfAppraisers, appraisers)
-            .SetProperty(x => x.NumberOfTrials, trials));
+            .SetProperty(x => x.NumberOfTrials, trials)));
         Assert.Equal(1, updated);
         db.ChangeTracker.Clear();
     }

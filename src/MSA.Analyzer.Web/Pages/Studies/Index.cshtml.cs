@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Data.WriteGate;
 
 namespace MSA.Analyzer.Web.Pages.Studies;
 
@@ -35,6 +36,11 @@ public sealed class IndexModel(IStudyService studyService, ILogger<IndexModel> l
             TempData["Error"] = exception.Message;
             return RedirectToPage();
         }
+        catch (WriteGateTimeoutException exception)
+        {
+            TempData["Error"] = exception.Message;
+            return RedirectToPage();
+        }
     }
 
     public async Task<IActionResult> OnPostArchiveAsync(
@@ -50,6 +56,10 @@ public sealed class IndexModel(IStudyService studyService, ILogger<IndexModel> l
         catch (StudyOperationException exception)
         {
             logger.LogWarning(exception, "Không thể lưu trữ nghiên cứu {StudyId}", id);
+            TempData["Error"] = exception.Message;
+        }
+        catch (WriteGateTimeoutException exception)
+        {
             TempData["Error"] = exception.Message;
         }
 

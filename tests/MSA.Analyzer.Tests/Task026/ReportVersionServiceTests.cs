@@ -161,7 +161,7 @@ public sealed class ReportVersionServiceTests
         Assert.Equal("VER-B-BC001", (await service.IssueAsync("arr", b, bRun, "xlsx", default))!.ReportCode);
 
         // Sửa Mã Study sau đó: mã báo cáo cũ không đổi, bản mới dùng mã mới và tiếp tục số.
-        await db.AnalysisStudies.Where(x => x.Id == a).ExecuteUpdateAsync(s => s.SetProperty(x => x.Code, "Đo A/01"));
+        await db.InWriteTransactionAsync(() => db.AnalysisStudies.Where(x => x.Id == a).ExecuteUpdateAsync(s => s.SetProperty(x => x.Code, "Đo A/01")));
         var renamed = (await service.IssueAsync("grr", a, aRun, "xlsx", default))!;
         Assert.Equal("Đo A/01-BC004", renamed.ReportCode);
         Assert.Equal("_o_A_01-BC004.xlsx", renamed.FileName);
@@ -181,8 +181,8 @@ public sealed class ReportVersionServiceTests
         var service = Task026Data.Service(db, new DelegateRenderer(), logger: logger);
         Assert.Equal("CODE-X-BC001", (await service.IssueAsync("grr", a, aRun, "pdf", default))!.ReportCode);
         // Study A đổi mã, Study B nhận lại mã cũ của A: mã báo cáo CODE-X-BC001 đã tồn tại.
-        await db.AnalysisStudies.Where(x => x.Id == a).ExecuteUpdateAsync(s => s.SetProperty(x => x.Code, "CODE-Z"));
-        await db.AnalysisStudies.Where(x => x.Id == b).ExecuteUpdateAsync(s => s.SetProperty(x => x.Code, "CODE-X"));
+        await db.InWriteTransactionAsync(() => db.AnalysisStudies.Where(x => x.Id == a).ExecuteUpdateAsync(s => s.SetProperty(x => x.Code, "CODE-Z")));
+        await db.InWriteTransactionAsync(() => db.AnalysisStudies.Where(x => x.Id == b).ExecuteUpdateAsync(s => s.SetProperty(x => x.Code, "CODE-X")));
         var error = await Assert.ThrowsAsync<ReportIssueException>(() => service.IssueAsync("grr", b, bRun, "pdf", default));
         Assert.Equal(ReportIssueFailure.CodeConflict, error.Failure);
         Assert.Contains("CODE-X-BC001", error.Message);
@@ -435,7 +435,7 @@ public sealed class ReportVersionServiceTests
         await using var db = database.Context();
         var (study, _) = await Task026Data.GrrWithRunAsync(db, "LEGACY-ROW");
         var legacy = Guid.NewGuid();
-        await db.Database.ExecuteSqlRawAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 7, {2})",
+        await db.ExecuteSqlRawInWriteTransactionAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 7, {2})",
             legacy, study, new DateTime(2026, 11, 20, 1, 2, 3, DateTimeKind.Utc));
         var service = Task026Data.Service(db);
         Assert.Null(await service.GetFileAsync(Guid.NewGuid(), default));

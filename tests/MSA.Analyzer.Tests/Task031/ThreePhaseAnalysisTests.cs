@@ -380,8 +380,8 @@ public sealed class ThreePhaseAnalysisTests
         var first = await service.AnalyzeAsync(id, token, version, default);
         // Trạng thái bị đổi ngoài luồng (giả lập dữ liệu cũ BUG-011): phân tích lại cùng snapshot trả run cũ và sửa trạng thái.
         await using (var other = database.Context())
-            await other.AnalysisStudies.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, StudyStatus.DataReady)
-                .SetProperty(x => x.AnalysisOutdated, true));
+            await other.InWriteTransactionAsync(() => other.AnalysisStudies.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, StudyStatus.DataReady)
+                .SetProperty(x => x.AnalysisOutdated, true)));
         Assert.Equal(first, await service.AnalyzeAsync(id, token, version, default));
         Assert.Equal(1, calculator.Calls);
         var study = await database.StudyAsync(id);
@@ -394,19 +394,30 @@ public sealed class ThreePhaseAnalysisTests
     public async Task Grr_WriteLockHeldOnlyByShortWritePhase()
     {
         // Thao tác ghi chen vào trong lúc INSERT run (pha ghi) vẫn phải chờ: pha ghi là giao dịch IMMEDIATE thật.
+        // DEV-FIX-031A: kết nối ngoài cổng nhận "database is locked"; thao tác ghi của người dùng khác trong ứng dụng bị chặn
+        // (chờ cổng ghi, hoặc thử lại SQLite khi cổng tắt) và chỉ hoàn tất sau khi pha ghi commit.
         await using var database = await Task031Db.CreateAsync();
         var (id, token, version) = await database.SeedGrrAsync("T031-GRR");
         Exception? blocked = null;
+        Task? otherWriter = null;
         var inside = new InsideWritePhase(async () =>
         {
-            await using var other = database.Context();
-            blocked = await Record.ExceptionAsync(() => new StudyService(other).CreateAsync(Task031Db.GrrRequest("T031-BLOCKED")));
+            blocked = await Record.ExceptionAsync(() => TestSqlite.BeginImmediateAsync(database.ConnectionString));
+            otherWriter = OtherUser.Start(async () =>
+            {
+                await using var other = database.Context();
+                await new StudyService(other).CreateAsync(Task031Db.GrrRequest("T031-BLOCKED"));
+            });
+            await OtherUser.AssertBlockedAsync(otherWriter);
         });
         await using var a = database.Context(inside);
         await new GrrWorksheetService(a).AnalyzeAsync(id, token, version, default);
         var sqlite = blocked as SqliteException ?? blocked?.InnerException as SqliteException;
         Assert.NotNull(sqlite);
         Assert.Contains(sqlite.SqliteErrorCode, new[] { 5, 6 });
+        await otherWriter!;
+        await using var check = database.Context();
+        Assert.True(await check.AnalysisStudies.AnyAsync(x => x.Code == "T031-BLOCKED"));
     }
 
     private sealed class InsideWritePhase(Func<Task> action) : SaveChangesInterceptor
@@ -479,9 +490,9 @@ public sealed class ThreePhaseAnalysisTests
         {
             using var other = database.Context();
             var query = other.AnalysisStudies.Where(x => x.Id == id);
-            var rows = change == "version"
+            var rows = other.InWriteTransaction(() => change == "version"
                 ? query.ExecuteUpdate(s => s.SetProperty(x => x.DatasetVersion, x => x.DatasetVersion + 1))
-                : query.ExecuteUpdate(s => s.SetProperty(x => x.IsArchived, true));
+                : query.ExecuteUpdate(s => s.SetProperty(x => x.IsArchived, true)));
             Assert.Equal(1, rows);
         });
         await using var a = database.Context();

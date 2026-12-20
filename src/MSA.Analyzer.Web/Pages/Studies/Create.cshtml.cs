@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Data.WriteGate;
 
 namespace MSA.Analyzer.Web.Pages.Studies;
 
@@ -40,6 +41,12 @@ public sealed class CreateModel(IStudyService studyService, ILogger<CreateModel>
             logger.LogWarning(exception, "Không thể tạo nghiên cứu {StudyCode}", Input.Code);
             // TASK-030: khóa "Input" (tiền tố của partial _StudyForm) để thông báo hiện trong tóm tắt lỗi đầu form.
             StudyFormErrors.AddServiceErrors(ModelState, exception);
+            return Page();
+        }
+        catch (WriteGateTimeoutException exception)
+        {
+            // ADR-003 §4.5.4: chưa tạo gì; giữ nguyên dữ liệu đã nhập trên form.
+            ModelState.AddModelError(StudyFormErrors.Prefix, exception.Message);
             return Page();
         }
     }

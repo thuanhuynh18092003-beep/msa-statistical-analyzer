@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Infrastructure.DependencyInjection;
 using MSA.Analyzer.Infrastructure.Data;
+using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Web.Hosting;
 using System.Globalization;
 
@@ -56,7 +57,8 @@ builder.Services.AddRazorPages().AddMvcOptions(options =>
     messages.SetValueMustBeANumberAccessor(field => $"Trường {field} phải là một số.");
     messages.SetValueMustNotBeNullAccessor(field => $"Vui lòng nhập trường {field}.");
 });
-builder.Services.AddAnalyzerInfrastructure(builder.Configuration);
+// DEV-FIX-031A: môi trường quyết định chế độ bộ canh lệnh ghi (ADR-003 §4.5.8).
+builder.Services.AddAnalyzerInfrastructure(builder.Configuration, builder.Environment.EnvironmentName);
 // TASK-026: dựng tệp báo cáo cho việc phát hành phiên bản (Infrastructure không phụ thuộc tầng Web).
 builder.Services.AddSingleton<MSA.Analyzer.Infrastructure.Services.IReportDocumentRenderer, MSA.Analyzer.Web.Reporting.ReportDocumentRenderer>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -78,6 +80,12 @@ await using (var scope = app.Services.CreateAsyncScope())
     await dbContext.Database.MigrateAsync();
 }
 
+// DEV-FIX-031A (ADR-003 §4.5.7(2)): dấu vết tiến trình cạnh tệp CSDL; nhiều tiến trình cùng dùng CSDL thì log Warning (không chặn).
+if (app.Services.GetRequiredService<SqliteWriteGateOptions>().Enabled &&
+    SqliteInstanceMarker.Start(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "",
+        app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(SqliteWriteGateSetup.LoggerCategory)) is { } instanceMarker)
+    app.Lifetime.ApplicationStopping.Register(instanceMarker.Dispose);
+
 app.UseSecurityHeaders();
 app.UseAllowedHttpMethods();
 
@@ -89,6 +97,8 @@ if (!app.Environment.IsDevelopment())
 
 // Phản hồi lỗi không có nội dung (400, 404, 413…) hiển thị trang tiếng Việt thay cho trang trắng.
 app.UseStatusCodePagesWithReExecute("/StatusCode/{0}");
+// DEV-FIX-031A (ADR-003 §4.5.4): hết thời gian chờ cổng ghi mà trang chưa xử lý → 503 + Retry-After, không 500.
+app.UseWriteGateBusyHandler();
 app.UseHttpsRedirection();
 app.UseRequestLocalization(options =>
 {

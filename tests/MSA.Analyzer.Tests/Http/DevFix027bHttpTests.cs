@@ -155,7 +155,7 @@ public sealed partial class DevFix027bHttpTests(WebAppFixture fixture)
         using var client = App.CreateClient();
         var (af, token) = await TokensAsync(client, $"/ARR/{arr}/Import");
         await using (var db = App.CreateDbContext())
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AnalysisStudies SET IsArchived = 1 WHERE Id = {arr}");
+            await db.ExecuteSqlInterpolatedInWriteTransactionAsync($"UPDATE AnalysisStudies SET IsArchived = 1 WHERE Id = {arr}");
         using var response = await client.PostAsync($"/ARR/{arr}/Import?handler=Preview",
             Multipart(af, token, "Upload", Encoding.UTF8.GetBytes("RecordType,PartId,AppraiserId,Trial,Decision\n")));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

@@ -52,7 +52,7 @@ internal static class AnalysisTransactions
         string notFoundMessage, Guid token, long version, Func<Task<Guid?>> findExisting, Func<Guid>? addRun, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await db.BeginWriteTransactionAsync(ct);
         var study = await db.AnalysisStudies.AsTracking().SingleOrDefaultAsync(x => x.Id == studyId && x.Type == type, ct)
             ?? throw new StudyOperationException(notFoundMessage);
         if (study.ConcurrencyToken != token || study.DatasetVersion != version || study.IsArchived)

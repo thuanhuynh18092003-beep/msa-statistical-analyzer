@@ -110,7 +110,7 @@ public sealed class StudyManagementTests
         await using var fixture = await DatabaseFixture.CreateAsync();
         var service = new StudyService(fixture.Context);
         var id = await service.CreateAsync(CreateRequest("LEGACY-METHOD"));
-        await fixture.Context.Database.ExecuteSqlInterpolatedAsync($"UPDATE StudyConfigurations SET AnalysisMethod = {"UNSUPPORTED METHOD"} WHERE StudyId = {id}");
+        await fixture.Context.ExecuteSqlInterpolatedInWriteTransactionAsync($"UPDATE StudyConfigurations SET AnalysisMethod = {"UNSUPPORTED METHOD"} WHERE StudyId = {id}");
         fixture.Context.ChangeTracker.Clear();
         var legacy = await service.GetAsync(id);
         Assert.Equal("UNSUPPORTED METHOD", legacy!.AnalysisMethod);

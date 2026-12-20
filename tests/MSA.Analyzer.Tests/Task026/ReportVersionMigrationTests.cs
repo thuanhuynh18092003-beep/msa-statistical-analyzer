@@ -38,9 +38,9 @@ public sealed class ReportVersionMigrationTests
             (archived, _) = await Task026Data.ArrWithRunAsync(db, "MIG-ARCH");
             await new StudyService(db).ArchiveAsync(archived, (await db.AnalysisStudies.AsNoTracking().SingleAsync(x => x.Id == archived)).ConcurrencyToken);
             // Dòng ReportRecords cũ (lược đồ trước TASK-026 chỉ có 5 cột).
-            await db.Database.ExecuteSqlRawAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 2, 1, {2})",
+            await db.ExecuteSqlRawInWriteTransactionAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 2, 1, {2})",
                 legacyGrr, grr, new DateTime(2026, 11, 20, 1, 2, 3, DateTimeKind.Utc));
-            await db.Database.ExecuteSqlRawAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 1, {2})",
+            await db.ExecuteSqlRawInWriteTransactionAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 1, {2})",
                 legacyArr, arr, new DateTime(2026, 11, 21, 4, 5, 6, DateTimeKind.Utc));
         }
 

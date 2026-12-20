@@ -82,7 +82,7 @@ public sealed partial class ArrWorksheetService
 
     public async Task ImportAsync(Guid studyId, Guid token, ArrFileData file, bool overwrite, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await db.BeginWriteTransactionAsync(ct);
         var study = await FindStudyAsync(studyId, ct, tracked: true);
         EnsureImportable(study, token);
         if (ValidateFile(study, file).Count != 0)
@@ -121,18 +121,21 @@ public sealed partial class ArrWorksheetService
         try
         {
             await using var transaction = connection.BeginTransaction(deferred: true);
-            await db.Database.UseTransactionAsync(transaction, ct);
-            await FindStudyAsync(studyId, ct);
-            await foreach (var row in db.ArrReferences.AsNoTracking().Where(x => x.StudyId == studyId)
-                .OrderBy(x => x.PartId).AsAsyncEnumerable().WithCancellation(ct))
-                yield return new(0, new(row.PartId), row.IsAccepted);
-            await foreach (var row in db.ArrAssessments.AsNoTracking().Where(x => x.StudyId == studyId)
-                .OrderBy(x => x.PartId).ThenBy(x => x.AppraiserId).ThenBy(x => x.Trial).AsAsyncEnumerable().WithCancellation(ct))
-                yield return new(0, new(row.PartId, row.AppraiserId, row.Trial), row.IsAccepted);
+            // DEV-FIX-031A (WG-D6): giải phóng wrapper của EF (không sở hữu giao dịch) để trả lại lượt mở kết nối mà UseTransaction
+            // đã lấy; trước đây wrapper không được dispose nên kết nối còn mở tới khi DbContext bị dispose cuối request.
+            await using (await db.Database.UseTransactionAsync(transaction, ct))
+            {
+                await FindStudyAsync(studyId, ct);
+                await foreach (var row in db.ArrReferences.AsNoTracking().Where(x => x.StudyId == studyId)
+                    .OrderBy(x => x.PartId).AsAsyncEnumerable().WithCancellation(ct))
+                    yield return new(0, new(row.PartId), row.IsAccepted);
+                await foreach (var row in db.ArrAssessments.AsNoTracking().Where(x => x.StudyId == studyId)
+                    .OrderBy(x => x.PartId).ThenBy(x => x.AppraiserId).ThenBy(x => x.Trial).AsAsyncEnumerable().WithCancellation(ct))
+                    yield return new(0, new(row.PartId, row.AppraiserId, row.Trial), row.IsAccepted);
+            }
         }
         finally
         {
-            await db.Database.UseTransactionAsync(null, ct);
             await db.Database.CloseConnectionAsync();
         }
     }

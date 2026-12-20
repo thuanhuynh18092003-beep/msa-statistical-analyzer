@@ -168,7 +168,7 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
                 row.Trial < 1 || row.Trial > c.NumberOfTrials)
                 throw new StudyOperationException("Có dòng không phù hợp cấu hình nghiên cứu.");
         }
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = await db.BeginWriteTransactionAsync(ct);
         var existing = await db.GrrObservations.Where(x => x.StudyId == studyId).ToDictionaryAsync(x => (x.PartId, x.OperatorId, x.Trial), ct);
         if (rows.All(row => existing.TryGetValue((row.PartId, row.OperatorId, row.Trial), out var old)
                 ? row.Measurement == old.Measurement : row.Measurement is null))

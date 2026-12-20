@@ -205,7 +205,9 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
         try
         {
             // SQLite: giao dịch không hoãn giữ khóa ghi ngay từ đầu, nên các lần đọc kiểm tra bên dưới không bị chen ngang.
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await using var transaction = await db.BeginWriteTransactionAsync(ct);
+            // DEV-FIX-031A (ADR-003 §9.8): thời gian giữ cổng ghi của giao dịch báo cáo (từ lúc có cổng tới commit).
+            var held = Stopwatch.StartNew();
             if (await PlanAsync(source.StudyId, ct) != plan) return null;
             var (study, historical) = await CheckAsync(source, stamp.ReportCode, ct);
             // Dữ liệu đổi giữa lúc dựng tệp và lúc ghi: tệp in sai nhãn hiện hành/lịch sử, dựng lại.
@@ -226,8 +228,8 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             watch.Stop();
-            logger.LogInformation("Đã phát hành báo cáo {ReportCode} ({Format}, {SizeBytes} byte, SHA-256 {Sha256}) cho Study {StudyId}, run {RunKind} {RunId}; giao dịch ghi {ElapsedMs} ms.",
-                stamp.ReportCode, format, content.LongLength, sha, source.StudyId, source.RunKind, source.RunId, watch.ElapsedMilliseconds);
+            logger.LogInformation("Đã phát hành báo cáo {ReportCode} ({Format}, {SizeBytes} byte, SHA-256 {Sha256}) cho Study {StudyId}, run {RunKind} {RunId}; giao dịch ghi {ElapsedMs} ms, giữ cổng ghi {GateHoldMs} ms.",
+                stamp.ReportCode, format, content.LongLength, sha, source.StudyId, source.RunKind, source.RunId, watch.ElapsedMilliseconds, held.ElapsedMilliseconds);
             return new(record.Id, stamp.ReportCode, stamp.ReportVersion, fileName, ContentTypeOf(format), content, sha);
         }
         catch (DbUpdateException e) when (e.InnerException is SqliteException { SqliteErrorCode: 19 })
@@ -235,8 +237,9 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
             // Đụng chỉ mục duy nhất (StudyId, ReportVersion) hoặc ReportCode do tiến trình khác ghi trước: thử lại.
             return null;
         }
-        catch (Exception e) when (IsBusy(e))
+        catch (Exception e) when (IsBusy(e) || e is Data.WriteGate.WriteGateTimeoutException)
         {
+            // DEV-FIX-031A (ADR-003 §4.5.4): hết thời gian chờ cổng ghi cũng là "CSDL bận" → 503 với thông điệp TASK-026.
             logger.LogWarning(e, "CSDL bận khi phát hành báo cáo {ReportCode}.", stamp.ReportCode);
             throw new ReportIssueException(ReportIssueFailure.Busy, BusyMessage, e);
         }

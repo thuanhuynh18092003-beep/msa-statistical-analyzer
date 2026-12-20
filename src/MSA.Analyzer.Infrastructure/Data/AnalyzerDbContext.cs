@@ -1,11 +1,53 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Infrastructure.Entities;
 
 namespace MSA.Analyzer.Infrastructure.Data;
 
-public sealed class AnalyzerDbContext(DbContextOptions<AnalyzerDbContext> options)
-    : DbContext(options)
+public sealed class AnalyzerDbContext : DbContext
 {
+    /// <summary>
+    /// ADR-003 §4.5: mọi <see cref="AnalyzerDbContext"/> đều đi qua cổng ghi. Tạo qua DI thì dùng cấu hình đã đăng ký
+    /// (<c>AddAnalyzerInfrastructure</c>); tạo trực tiếp (công cụ, kiểm thử) mà chưa gắn cổng thì <see cref="OnConfiguring"/>
+    /// gắn <see cref="SqliteWriteGateSetup.Default"/>.
+    /// </summary>
+    public AnalyzerDbContext(DbContextOptions<AnalyzerDbContext> options) : base(options)
+    {
+        // SaveChanges một lệnh mặc định không mở giao dịch (WhenNeeded) và sẽ ghi ngoài cổng; khi cổng bật luôn mở giao dịch.
+        if ((SqliteWriteGateSetup.OptionsIn(options) ?? SqliteWriteGateSetup.Default.Options).Enabled)
+            Database.AutoTransactionBehavior = AutoTransactionBehavior.Always;
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        if (SqliteWriteGateSetup.OptionsIn(optionsBuilder.Options) is null)
+            optionsBuilder.UseSqliteWriteGate(SqliteWriteGateSetup.Default);
+    }
+
+    /// <summary>
+    /// Mở giao dịch ghi (<c>BEGIN IMMEDIATE</c> sau khi lấy cổng ghi FIFO). Phương thức không async: đánh dấu luồng logic của nơi gọi
+    /// để phát hiện giao dịch ghi lồng trên DbContext khác (ADR-003 §4.5.3(1)). Mã ứng dụng dùng phương thức này thay cho
+    /// <c>Database.BeginTransactionAsync</c> (dây báo tĩnh).
+    /// </summary>
+    public Task<IDbContextTransaction> BeginWriteTransactionAsync(CancellationToken cancellationToken = default)
+    {
+        WriteGateFlow.Enter();
+        return Database.BeginTransactionAsync(cancellationToken);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        WriteGateFlow.Enter();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        WriteGateFlow.Enter();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
     public DbSet<AnalysisStudy> AnalysisStudies => Set<AnalysisStudy>();
     public DbSet<StudyConfiguration> StudyConfigurations => Set<StudyConfiguration>();
     public DbSet<ReportRecord> ReportRecords => Set<ReportRecord>();

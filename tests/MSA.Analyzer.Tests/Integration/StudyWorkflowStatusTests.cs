@@ -121,7 +121,7 @@ public sealed class StudyWorkflowStatusTests : IAsyncLifetime
         var runId = await service.AnalyzeAsync(id, ready.ConcurrencyToken, ready.DatasetVersion, default);
 
         // Mô phỏng dữ liệu cũ: phiên bản trước luôn để Draft + AnalysisOutdated = 1.
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AnalysisStudies SET Status = 'Draft', AnalysisOutdated = 1 WHERE Id = {id}");
+        await db.ExecuteSqlInterpolatedInWriteTransactionAsync($"UPDATE AnalysisStudies SET Status = 'Draft', AnalysisOutdated = 1 WHERE Id = {id}");
         db.ChangeTracker.Clear();
         Assert.Equal(runId, await service.AnalyzeAsync(id, ready.ConcurrencyToken, ready.DatasetVersion, default));
         var details = await Details(id);
@@ -145,14 +145,14 @@ public sealed class StudyWorkflowStatusTests : IAsyncLifetime
         var ready = await Details(id);
         Assert.Equal(StudyStatus.DataReady, ready.Status);
 
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AnalysisStudies SET Status = 'Reported', AnalysisOutdated = 1 WHERE Id = {id}");
+        await db.ExecuteSqlInterpolatedInWriteTransactionAsync($"UPDATE AnalysisStudies SET Status = 'Reported', AnalysisOutdated = 1 WHERE Id = {id}");
         db.ChangeTracker.Clear();
         var runId = await service.AnalyzeAsync(id, ready.ConcurrencyToken, ready.DatasetVersion, default);
         var analyzed = await Details(id);
         Assert.Equal((StudyStatus.Reported, false), (analyzed.Status, analyzed.AnalysisOutdated));
         Assert.Equal(1, await db.GrrAnalysisRuns.CountAsync(x => x.StudyId == id));
 
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AnalysisStudies SET AnalysisOutdated = 1 WHERE Id = {id}");
+        await db.ExecuteSqlInterpolatedInWriteTransactionAsync($"UPDATE AnalysisStudies SET AnalysisOutdated = 1 WHERE Id = {id}");
         db.ChangeTracker.Clear();
         Assert.Equal(runId, await service.AnalyzeAsync(id, ready.ConcurrencyToken, ready.DatasetVersion, default));
         var reused = await Details(id);
@@ -177,7 +177,7 @@ public sealed class StudyWorkflowStatusTests : IAsyncLifetime
         }, default);
         var ready = await Details(id);
         Assert.Equal(StudyStatus.DataReady, ready.Status);
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE AnalysisStudies SET Status = 'Reported', AnalysisOutdated = 1 WHERE Id = {id}");
+        await db.ExecuteSqlInterpolatedInWriteTransactionAsync($"UPDATE AnalysisStudies SET Status = 'Reported', AnalysisOutdated = 1 WHERE Id = {id}");
         db.ChangeTracker.Clear();
         await new ArrAnalysisService(db, worksheet, new AttributeAgreementCalculator())
             .AnalyzeAsync(id, ready.ConcurrencyToken, ready.DatasetVersion, default);

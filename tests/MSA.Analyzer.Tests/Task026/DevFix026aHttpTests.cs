@@ -91,7 +91,7 @@ public sealed class DevFix026aHttpTests(WebAppFixture fixture)
         await using (var db = App.CreateDbContext()) valid = await db.ReportRecords.Where(x => x.StudyId == study).Select(x => x.Id).SingleAsync();
         var legacy = Guid.NewGuid();
         await using (var db = App.CreateDbContext())
-            await db.Database.ExecuteSqlRawAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 99, {2})",
+            await db.ExecuteSqlRawInWriteTransactionAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 99, {2})",
                 legacy, study, new DateTime(2026, 11, 20, 1, 2, 3, DateTimeKind.Utc));
         var before = await CountAsync(App, study);
         var mark = App.Log.Length;
@@ -254,7 +254,7 @@ public sealed class DevFix026aHttpTests(WebAppFixture fixture)
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         // Study đầu đổi mã, Study mới dùng lại mã cũ: lần xuất đầu của Study mới trùng mã F26A-DUP-BC001.
         await using (var db = App.CreateDbContext())
-            Assert.Equal(1, await db.Database.ExecuteSqlRawAsync("UPDATE \"AnalysisStudies\" SET \"Code\" = 'F26A-DUP-CU' WHERE \"Id\" = {0}", first));
+            Assert.Equal(1, await db.ExecuteSqlRawInWriteTransactionAsync("UPDATE \"AnalysisStudies\" SET \"Code\" = 'F26A-DUP-CU' WHERE \"Id\" = {0}", first));
         var (second, secondRun) = await GrrAsync(App, "F26A-DUP");
         var statusBefore = await StudyStatusAsync(second);
 

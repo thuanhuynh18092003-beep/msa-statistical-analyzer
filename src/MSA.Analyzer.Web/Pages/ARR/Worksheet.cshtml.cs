@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Data.Sqlite;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Infrastructure.Services;
 
 namespace MSA.Analyzer.Web.Pages.ARR;
@@ -45,6 +46,7 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
             return RedirectToPage("./Results", new { studyId, resultId, pageNumber });
         }
         catch (StudyOperationException ex) { TempData["ArrAnalysisError"] = ex.Message; }
+        catch (WriteGateTimeoutException ex) { TempData["ArrAnalysisError"] = ex.Message; }
         catch (Exception ex) when (ex is SqliteException or Microsoft.EntityFrameworkCore.DbUpdateException)
         {
             logger.LogWarning(ex, "Không thể lưu kết quả AR&R cho Study {StudyId}", studyId);
@@ -70,6 +72,8 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
             return RedirectToPage(new { studyId, pageNumber });
         }
         catch (StudyOperationException ex) { ModelState.AddModelError("", ex.Message); }
+        // ADR-003 §4.5.4: chưa ghi gì; bản nháp (Draft) được hiện lại trên form.
+        catch (WriteGateTimeoutException ex) { ModelState.AddModelError("", ex.Message); }
         catch (SqliteException ex)
         {
             logger.LogWarning(ex, "Không thể lưu Worksheet AR&R cho Study {StudyId}", studyId);

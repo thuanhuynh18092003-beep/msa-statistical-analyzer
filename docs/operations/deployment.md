@@ -75,7 +75,7 @@ Khuyến nghị vận hành (vẫn áp dụng):
 - Đặt chuỗi kết nối **tuyệt đối** cho Production qua biến môi trường (hoặc `appsettings.Production.json` trên máy chủ):
 
   ```text
-  ConnectionStrings__AnalyzerDatabase = Data Source=D:\MSAData\msa-analyzer.db
+  ConnectionStrings__AnalyzerDatabase = Data Source=D:\MSAData\msa-analyzer.db;Default Timeout=30
   ```
 
 - Thư mục CSDL (ví dụ `D:\MSAData\`) nằm ngoài thư mục ứng dụng, để cập nhật phiên bản không chạm vào dữ liệu.
@@ -116,7 +116,7 @@ Windows Service: biến môi trường của dịch vụ). Biến môi trường
 ```text
 ASPNETCORE_ENVIRONMENT            = Production
 AllowedHosts                      = msa.nhamay.local;MSA-SRV01;localhost
-ConnectionStrings__AnalyzerDatabase = Data Source=D:\MSAData\msa-analyzer.db
+ConnectionStrings__AnalyzerDatabase = Data Source=D:\MSAData\msa-analyzer.db;Default Timeout=30
 Reports__FontPath                 = C:\Windows\Fonts\arial.ttf
 ```
 
@@ -140,6 +140,40 @@ Reports__FontPath                 = C:\Windows\Fonts\arial.ttf
 - Data Protection (cookie antiforgery, TempData): khóa hiện lưu trong hồ sơ người dùng. Với IIS App Pool không nạp hồ sơ,
   khóa có thể mất khi khởi động lại → người dùng gặp lỗi 400 khi gửi form đã mở trước đó. Bật "Load User Profile" cho App Pool
   hoặc cấu hình thư mục khóa cố định (giao `developer`, `PersistKeysToFileSystem`).
+
+### 6.1 Ghi đồng thời: phân tích, cổng ghi và thời gian chờ SQLite (TASK-031, DEV-FIX-031A, ADR-003 §4.1–4.5)
+
+Mọi khóa dưới đây đều có mặc định; chỉ đặt khi cần đổi. Giá trị sai (không phải số nguyên dương, `Enabled` không phải `true`/`false`)
+làm ứng dụng **dừng khi khởi động**, thông báo nêu tên khóa — xem nhật ký khởi động.
+
+| Khóa (biến môi trường) | Mặc định | Ý nghĩa |
+|---|---|---|
+| `Default Timeout=30` trong `ConnectionStrings__AnalyzerDatabase` | 30 s (đã có trong `appsettings.json` của gói) | Thời gian `Microsoft.Data.Sqlite` thử lại khi khóa ghi bị tác nhân **ngoài** cổng giữ (tiến trình thứ hai, công cụ sao lưu/checkpoint bên ngoài). Đặt chuỗi kết nối riêng cho máy chủ thì phải ghi lại `;Default Timeout=30`. Không đặt `PRAGMA busy_timeout`. |
+| `Analysis__MaxConcurrent` | `max(2, số nhân CPU / 2)` | Số phân tích được tính đồng thời. Phân tích vượt mức xếp hàng. |
+| `Analysis__QueueTimeoutSeconds` | `120` | Chờ chỗ tính tối đa; quá thì báo bận, không tạo run. Độc lập với thời gian chờ cổng ghi. |
+| `Database__WriteGate__Enabled` | `true` | Cổng ghi FIFO trong tiến trình. `false` = công tắc rollback: trở lại hành vi TASK-031 (chỉ thử lại của SQLite), không đổi dữ liệu hay lược đồ. Khởi động lại ứng dụng để có hiệu lực. |
+| `Database__WriteGate__TimeoutSeconds` | `15` | Chờ cổng ghi tối đa. Quá thì không ghi gì; người dùng nhận thông điệp bận (dưới), phát hành báo cáo trả HTTP 503 như TASK-026. |
+| `Database__WriteGate__HoldWarningMilliseconds` | `1000` | Một giao dịch giữ cổng lâu hơn mức này → log `Warning` "Giữ cổng ghi … ms" kèm tên thao tác. |
+| `Database__WriteGate__Guard` | theo môi trường: Production ghi log `Error`; Development/Testing ném lỗi | Bộ canh lệnh ghi ngoài cổng. Ở Production **không đặt** (giữ chế độ log, không chặn). |
+
+Thông điệp bận mới (người dùng thấy trên trang, dữ liệu vừa nhập vẫn còn trên form):
+"Hệ thống đang bận ghi dữ liệu của người dùng khác. Dữ liệu bạn nhập chưa được lưu. Hãy thử lại sau ít giây."
+Yêu cầu bận không được trang nào xử lý trả **HTTP 503** kèm `Retry-After: 5` (không trả 500).
+
+**Giả định một tiến trình (bắt buộc):** cổng là đối tượng trong bộ nhớ, chỉ đúng khi **đúng một tiến trình** ứng dụng ghi một tệp SQLite:
+IIS in-process, Application Pool **Maximum Worker Processes = 1**, **Disable Overlapped Recycle = True**; Docker chỉ một replica (ADR-004).
+Vi phạm thì dữ liệu vẫn đúng (khóa SQLite, kiểm token, chỉ mục duy nhất) nhưng đuôi trễ ghi quay lại như trước TASK-031.
+
+Hai cảnh báo vận hành mới (logger `MSA.Analyzer.Infrastructure.Data.SqliteWriteGate`, mức `Warning`), nên đưa vào giám sát (ADR-004):
+
+1. "Khóa ghi SQLite đang bị giữ bởi tác nhân ngoài cổng ghi (tiến trình khác, công cụ bên ngoài hoặc đường ghi lách cổng)" — sau khi có cổng,
+   `BEGIN IMMEDIATE` còn chờ > 200 ms. Thường do công cụ sao lưu/checkpoint chạy trong giờ làm việc hoặc tiến trình thứ hai.
+2. "Phát hiện nhiều tiến trình cùng dùng CSDL" — khi khởi động (và mỗi 30 s) ứng dụng ghi tệp dấu vết `<tên CSDL>.instance` cạnh tệp `.db`
+   (PID, thời điểm khởi động, tên máy); thấy dấu vết của PID khác còn sống, cập nhật trong 60 s gần nhất thì cảnh báo. **Chỉ cảnh báo, không chặn khởi động**
+   (overlapped recycle vài giây vẫn chạy). Tệp `.instance` không phải dữ liệu nghiệp vụ: không cần sao lưu, xóa được khi ứng dụng đã dừng.
+
+Ngoài ra: "Hết thời gian chờ cổng ghi" (Warning, mỗi lần một yêu cầu bận) và lỗi bộ canh "Lệnh ghi chạy ngoài cổng ghi" (Error, lỗi lập trình — báo `developer`).
+Lặp lại thường xuyên → điều kiện kích hoạt xem xét chuyển CSDL (ADR-003 §4.3).
 
 ## 7. Phương án lưu trữ ứng dụng **[Cần ADR]**
 
@@ -198,7 +232,8 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] `dotnet list package --vulnerable --include-transitive` không có gói lỗ hổng.
 - [ ] Gói là bản `dotnet publish`; có `wwwroot\**\*.gz`/`*.br`; đã ghi SHA-256 của gói.
 - [ ] `ASPNETCORE_ENVIRONMENT=Production`; gói không có `appsettings.Development.json` và `.pdb` (xóa bản cũ còn sót trên máy chủ).
-- [ ] Chuỗi kết nối tuyệt đối tới thư mục CSDL ngoài thư mục ứng dụng; tài khoản dịch vụ có quyền Modify.
+- [ ] Chuỗi kết nối tuyệt đối tới thư mục CSDL ngoài thư mục ứng dụng; tài khoản dịch vụ có quyền Modify. Chuỗi kết nối có `;Default Timeout=30`.
+- [ ] Một tiến trình ghi CSDL: IIS Maximum Worker Processes = 1, Disable Overlapped Recycle = True (hoặc Docker một replica); không đặt `Database__WriteGate__Guard` (mục 6.1).
 - [ ] Biến `AllowedHosts` liệt kê đủ tên máy chủ/IP người dùng dùng (mặc định chỉ localhost); Host lạ trả 400; nhật ký EF Core ở mức Warning.
 - [ ] Phông PDF tồn tại (xuất thử một báo cáo PDF sau khi triển khai).
 - [ ] Header bảo mật có mặt (kiểm bằng `curl -I`); HTTPS hoạt động nếu đã có chứng chỉ.

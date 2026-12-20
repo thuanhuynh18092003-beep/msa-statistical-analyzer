@@ -54,14 +54,14 @@ public sealed class ArrFileTests
         var preview = await service.PreviewAsync(id, initial.ConcurrencyToken, file, default);
         Assert.Equal(2, preview.Added);
         Assert.Empty((await service.LoadAsync(id, 1, default)).Values);
-        await db.Database.ExecuteSqlRawAsync("""
+        await db.ExecuteSqlRawInWriteTransactionAsync("""
             CREATE TRIGGER arr_reject BEFORE INSERT ON ArrReferences
             BEGIN SELECT RAISE(ABORT, 'test rollback'); END
             """);
         await Assert.ThrowsAsync<StudyOperationException>(() => service.ImportAsync(id, preview.Token, file, false, default));
         Assert.Empty((await service.LoadAsync(id, 1, default)).Values);
         Assert.Equal(initial.ConcurrencyToken, (await service.LoadAsync(id, 1, default)).Study.ConcurrencyToken);
-        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER arr_reject");
+        await db.ExecuteSqlRawInWriteTransactionAsync("DROP TRIGGER arr_reject");
         await service.ImportAsync(id, preview.Token, file, false, default);
 
         var current = (await service.LoadAsync(id, 1, default)).Study;
@@ -80,7 +80,7 @@ public sealed class ArrFileTests
         Assert.Equal(current.DatasetVersion + 1, updated.Study.DatasetVersion);
         Assert.True(updated.Values["reference.1"]);
         Assert.True(updated.Values["assessment.1.1.1"]);
-        await db.Database.ExecuteSqlRawAsync("UPDATE ArrReferences SET IsAccepted=2");
+        await db.ExecuteSqlRawInWriteTransactionAsync("UPDATE ArrReferences SET IsAccepted=2");
         var corrupt = await service.GetSummaryAsync(id, default);
         Assert.Equal(1, corrupt.InvalidReferences);
         Assert.Equal(1, corrupt.MissingReferences);

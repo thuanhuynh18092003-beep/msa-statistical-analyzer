@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using MSA.Analyzer.Infrastructure.Data;
+using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Infrastructure.Services;
 
@@ -10,16 +12,25 @@ namespace MSA.Analyzer.Infrastructure.DependencyInjection;
 
 public static class ServiceCollectionExtensions
 {
+    /// <param name="environmentName">
+    /// Môi trường chạy (quyết định chế độ bộ canh lệnh ghi, ADR-003 §4.5.8): Development/Testing ném lỗi, còn lại ghi log Error.
+    /// Không truyền thì đọc khóa <c>environment</c> của cấu hình host; không có thì coi là Production.
+    /// </param>
     public static IServiceCollection AddAnalyzerInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        string? environmentName = null)
     {
         var connectionString = configuration.GetConnectionString("AnalyzerDatabase")
             ?? throw new InvalidOperationException(
                 "Chưa cấu hình chuỗi kết nối 'AnalyzerDatabase'.");
 
-        services.AddDbContext<AnalyzerDbContext>(options =>
-            options.UseSqlite(connectionString));
+        // DEV-FIX-031A (ADR-003 §4.5): cổng ghi FIFO trong tiến trình + bộ canh lệnh ghi; cấu hình sai thì dừng khi khởi động.
+        var writeGate = SqliteWriteGateOptions.FromConfiguration(configuration, environmentName ?? configuration["environment"] ?? "Production");
+        services.AddSingleton(writeGate);
+        services.AddSingleton(sp => new SqliteWriteGateSetup(writeGate, sp.GetService<ILoggerFactory>()));
+        services.AddDbContext<AnalyzerDbContext>((sp, options) =>
+            options.UseSqlite(connectionString).UseSqliteWriteGate(sp.GetRequiredService<SqliteWriteGateSetup>()));
         services.AddScoped<IStudyService, StudyService>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<GrrWorksheetService>();

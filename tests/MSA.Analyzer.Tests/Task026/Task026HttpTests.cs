@@ -189,7 +189,7 @@ public sealed partial class Task026HttpTests(WebAppFixture fixture)
         var (study, _) = await GrrAsync(App, "H26-404");
         var legacy = Guid.NewGuid();
         await using (var db = App.CreateDbContext())
-            await db.Database.ExecuteSqlRawAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 1, {2})",
+            await db.ExecuteSqlRawInWriteTransactionAsync("INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 1, {2})",
                 legacy, study, new DateTime(2026, 11, 20, 1, 2, 3, DateTimeKind.Utc));
         using var client = App.CreateClient();
         foreach (var url in new[] { $"/Reports/Versions/{Task029Http.Missing}/Download", $"/Reports/Versions/{legacy}/Download", "/Reports/Versions/khong-phai-guid/Download" })

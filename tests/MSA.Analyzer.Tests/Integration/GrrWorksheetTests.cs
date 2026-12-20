@@ -293,20 +293,24 @@ public sealed class GrrWorksheetTests
                 if (configuration) await new StudyService(client).UpdateAsync(id, request, before.ConcurrencyToken);
                 else await new GrrWorksheetService(client).SaveAsync(id, before.ConcurrencyToken, rows);
             }
+            // DEV-FIX-031A: người ghi B (người dùng khác) chen vào lúc A đang ghi run. Khóa SQLite là thật (kết nối ngoài cổng nhận
+            // "database is locked"); B của ứng dụng bị chặn (chờ cổng ghi, hoặc thử lại SQLite khi cổng tắt) và chỉ ghi được sau khi A commit.
+            Task? writerB = null;
             var checkpoint = new BeforeAnalysisInsert(async () =>
             {
-                var locked = await Record.ExceptionAsync(WriteB);
+                var locked = await Record.ExceptionAsync(() => TestSqlite.BeginImmediateAsync(cs));
                 var sqlite = locked as SqliteException ?? locked?.InnerException as SqliteException;
                 Assert.NotNull(sqlite);
                 Assert.Contains(sqlite.SqliteErrorCode, new[] { 5, 6 });
+                writerB = OtherUser.Start(WriteB);
+                await OtherUser.AssertBlockedAsync(writerB);
             });
             await using var a = new AnalyzerDbContext(new DbContextOptionsBuilder<AnalyzerDbContext>()
                 .UseSqlite(cs).AddInterceptors(checkpoint).Options);
             var service = new GrrWorksheetService(a);
             var resultId = await service.AnalyzeAsync(id, before.ConcurrencyToken, before.DatasetVersion, default);
             Assert.True(checkpoint.Reached);
-            Assert.False((await service.GetAnalysisAsync(id, resultId, default))!.IsHistorical);
-            await WriteB();
+            await writerB!;
             await using var verify = new AnalyzerDbContext(options);
             var reader = new GrrWorksheetService(verify);
             var after = await reader.GetReadinessAsync(id);
@@ -362,7 +366,7 @@ public sealed class GrrWorksheetTests
         request.Code = "MIGRATION-ARR"; request.Type = StudyType.Arr; request.AnalysisMethod = AnalysisMethodCatalog.AttributeAgreement;
         var arr = await studies.CreateAsync(request);
         // TASK-026: entity ReportRecord có thêm cột mới, nên dòng của lược đồ cũ được chèn bằng SQL đúng các cột cũ.
-        await db.Database.ExecuteSqlRawAsync(
+        await db.ExecuteSqlRawInWriteTransactionAsync(
             "INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 1, {2})",
             Guid.NewGuid(), id, DateTime.UtcNow);
         var service = new GrrWorksheetService(db);
@@ -450,7 +454,7 @@ public sealed class GrrWorksheetTests
             rows[0] = rows[0] with { Measurement = 1m };
             rows[1] = rows[1] with { Measurement = 2m };
             await service.SaveAsync(id, study.ConcurrencyToken, rows);
-            await setup.Database.ExecuteSqlRawAsync("CREATE TRIGGER RejectMeasurement BEFORE INSERT ON GrrObservations WHEN NEW.PartId = 'P02' BEGIN SELECT RAISE(ABORT, 'controlled failure'); END;");
+            await setup.ExecuteSqlRawInWriteTransactionAsync("CREATE TRIGGER RejectMeasurement BEFORE INSERT ON GrrObservations WHEN NEW.PartId = 'P02' BEGIN SELECT RAISE(ABORT, 'controlled failure'); END;");
             rows[0] = rows[0] with { Measurement = 9m };
             rows[1] = rows[1] with { Measurement = null };
             rows[3] = rows[3] with { Measurement = 3m };
@@ -650,7 +654,7 @@ public sealed class GrrWorksheetTests
         page.Token = current.ConcurrencyToken;
         page.DatasetVersion = current.DatasetVersion;
         page.ModelState.Clear();
-        await db.Database.ExecuteSqlRawAsync("""
+        await db.ExecuteSqlRawInWriteTransactionAsync("""
             CREATE TRIGGER RejectAnalysis BEFORE INSERT ON GrrAnalysisRuns
             BEGIN SELECT RAISE(ABORT, 'test failure'); END;
             """);
@@ -659,7 +663,7 @@ public sealed class GrrWorksheetTests
         Assert.Equal(benchmark, (await service.LoadAsync(id)).Rows.Select(x => x.Measurement!.Value));
         Assert.Equal(current.DatasetVersion, (await service.GetReadinessAsync(id)).DatasetVersion);
         db.ChangeTracker.Clear();
-        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectAnalysis");
+        await db.ExecuteSqlRawInWriteTransactionAsync("DROP TRIGGER RejectAnalysis");
         await page.OnPostAnalyzeAsync(id, default);
         Assert.True(page.CanAnalyze);
         var run = Assert.Single(await db.GrrAnalysisRuns.ToListAsync());
@@ -711,7 +715,7 @@ public sealed class GrrWorksheetTests
         var service = new GrrWorksheetService(db);
         var (study, rows) = await service.LoadAsync(id);
         await service.SaveAsync(id, study.ConcurrencyToken, rows.Select(x => x with { Measurement = 1m }).ToList());
-        await db.Database.ExecuteSqlRawAsync("DROP INDEX IX_GrrObservations_StudyId_PartId_OperatorId_Trial");
+        await db.ExecuteSqlRawInWriteTransactionAsync("DROP INDEX IX_GrrObservations_StudyId_PartId_OperatorId_Trial");
         db.GrrObservations.Add(new MSA.Analyzer.Infrastructure.Entities.GrrObservation
         { Id = Guid.NewGuid(), StudyId = id, PartId = "P01", OperatorId = "OP01", Trial = 1, Measurement = 2m });
         await db.SaveChangesAsync();
@@ -734,7 +738,7 @@ public sealed class GrrWorksheetTests
         var service = new GrrWorksheetService(db);
         var (study, rows) = await service.LoadAsync(id);
         await service.SaveAsync(id, study.ConcurrencyToken, rows.Select(x => x with { Measurement = 10.125m }).ToList());
-        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE StudyConfigurations SET AnalysisMethod = {"UNSUPPORTED METHOD"} WHERE StudyId = {id}");
+        await db.ExecuteSqlInterpolatedInWriteTransactionAsync($"UPDATE StudyConfigurations SET AnalysisMethod = {"UNSUPPORTED METHOD"} WHERE StudyId = {id}");
         db.ChangeTracker.Clear();
         var before = await service.GetReadinessAsync(id);
         Assert.Equal(8, before.ValidCombinations);

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Caching.Memory;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Infrastructure.Services;
 
 namespace MSA.Analyzer.Web.Pages.ARR;
@@ -86,15 +87,24 @@ public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService fi
         // BUG-015: kiểm trước khi lấy bản xem trước (trước đây cũng 404 nhưng chỉ sau khi xử lý lỗi).
         if (!await worksheet.ExistsAsync(studyId, ct)) return NotFound();
         StudyId = studyId;
+        PendingArrImport? pending = null;
         try
         {
-            var pending = store.Take(previewId, studyId)
+            pending = store.Take(previewId, studyId)
                 ?? throw new StudyOperationException("Phiên xem trước không hợp lệ hoặc đã hết hạn. Hãy xem trước tệp lại.");
             await worksheet.ImportAsync(studyId, pending.Preview.Token, pending.Data, pending.Overwrite, ct);
             TempData["ArrSaved"] = "Đã xác nhận nhập dữ liệu từ tệp.";
             return RedirectToPage("./Worksheet", new { studyId });
         }
         catch (StudyOperationException ex) { ModelState.AddModelError("", ex.Message); }
+        catch (WriteGateTimeoutException ex)
+        {
+            // ADR-003 §4.5.4: chưa ghi gì; giữ bản xem trước để người dùng xác nhận lại mà không phải tải tệp lên.
+            ModelState.AddModelError("", ex.Message);
+            Preview = pending!.Preview;
+            Overwrite = pending.Overwrite;
+            PreviewId = store.Add(pending);
+        }
         catch (SqliteException ex)
         {
             logger.LogWarning(ex, "Không thể xác nhận nhập AR&R cho Study {StudyId}", studyId);

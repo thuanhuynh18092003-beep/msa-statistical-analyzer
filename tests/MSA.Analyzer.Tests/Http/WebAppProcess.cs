@@ -104,6 +104,10 @@ public sealed partial class WebAppProcess : IAsyncDisposable
         // BUG-034: webroot thật (đường dẫn tuyệt đối, không phụ thuộc content root).
         if (!(extraArgs ?? []).Any(a => a.TrimStart('-', '/').StartsWith("webroot", StringComparison.OrdinalIgnoreCase)))
             appArgs.AddRange(["--webroot", TestWebRoot.Path]);
+        // DEV-FIX-031A (ADR-003 §4.5.8(2)): hồi quy HTTP chạy với bộ canh lệnh ghi ở chế độ ném lỗi dù ứng dụng chạy Production.
+        if (!(extraArgs ?? []).Any(a => a.Contains("WriteGate:Guard", StringComparison.OrdinalIgnoreCase)) &&
+            Environment.GetEnvironmentVariable("Database__WriteGate__Guard") is null)
+            appArgs.AddRange(["--Database:WriteGate:Guard", "Throw"]);
         appArgs.AddRange(extraArgs ?? []);
         var info = new ProcessStartInfo
         {

@@ -46,6 +46,8 @@ public sealed class StatusCodeModel : PageModel
             (400, _) => new("Yêu cầu không hợp lệ", "Tham số của yêu cầu không hợp lệ. Hãy kiểm tra lại đường dẫn hoặc thao tác.", false),
             (404, _) => new("Không tìm thấy", "Không tìm thấy trang hoặc dữ liệu được yêu cầu. Dữ liệu có thể đã bị lưu trữ hoặc đường dẫn không đúng.", false),
             (405, _) => new("Phương thức không được hỗ trợ", "Phương thức HTTP của yêu cầu không được hỗ trợ.", false),
+            // DEV-FIX-031A (ADR-003 §4.5.4): lớp chặn cuối khi hết thời gian chờ cổng ghi.
+            (503, _) => new("Hệ thống đang bận", MSA.Analyzer.Infrastructure.Data.WriteGate.WriteGateTimeoutException.BusyMessage, true),
             _ => new("Không thể xử lý yêu cầu", $"Máy chủ không thể xử lý yêu cầu (mã {Code}). Vui lòng thử lại.", false)
         };
     }

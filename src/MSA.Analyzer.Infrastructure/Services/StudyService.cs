@@ -100,7 +100,7 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
             Configuration = CreateConfiguration(request)
         };
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
         dbContext.AnalysisStudies.Add(study);
         await SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -166,7 +166,7 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
         study.ConcurrencyToken = Guid.NewGuid();
         ApplyConfiguration(study.Configuration, request);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
         await SaveChangesAsync(cancellationToken);
         if (analysisInputsChanged)
         {
@@ -227,7 +227,7 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
             }
         };
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
         dbContext.AnalysisStudies.Add(copy);
         await SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -248,7 +248,7 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
         study.UpdatedAtUtc = DateTime.UtcNow;
         study.ConcurrencyToken = Guid.NewGuid();
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
         await SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Data.WriteGate;
 
 namespace MSA.Analyzer.Web.Pages.Studies;
 
@@ -63,6 +64,12 @@ public sealed class EditModel(IStudyService studyService, ILogger<EditModel> log
         {
             logger.LogWarning(exception, "Không thể cập nhật nghiên cứu {StudyId}", Id);
             StudyFormErrors.AddServiceErrors(ModelState, exception);
+            return Page();
+        }
+        catch (WriteGateTimeoutException exception)
+        {
+            // ADR-003 §4.5.4: chưa ghi gì; giữ nguyên dữ liệu đã nhập trên form.
+            ModelState.AddModelError(StudyFormErrors.Prefix, exception.Message);
             return Page();
         }
     }
