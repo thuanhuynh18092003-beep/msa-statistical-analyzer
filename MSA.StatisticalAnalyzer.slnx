@@ -7,4 +7,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/MSA.Analyzer.Tests/MSA.Analyzer.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/MSA.Backup/MSA.Backup.csproj" />
+  </Folder>
 </Solution>

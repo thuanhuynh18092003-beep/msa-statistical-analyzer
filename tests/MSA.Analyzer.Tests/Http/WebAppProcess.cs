@@ -94,11 +94,13 @@ public sealed partial class WebAppProcess : IAsyncDisposable
     /// code page <b>đầu ra</b> thật trong đúng console đó, ngay trước khi ứng dụng khởi động, và ghi vào <see cref="ConsoleOutputCodePage"/>
     /// để test xác nhận điều kiện tiên quyết. Lệnh nào trong chuỗi lỗi thì ứng dụng không khởi động và <c>StartAsync</c> ném lỗi.
     /// </param>
-    public static async Task<WebAppProcess> StartAsync(string[]? extraArgs = null, string? connectionString = null, int? consoleCodePage = null)
+    /// <param name="applicationDll">TASK-032: tệp <c>MSA.Analyzer.Web.dll</c> cần chạy (ví dụ trong gói publish); mặc định là bản build trong thư mục test.</param>
+    public static async Task<WebAppProcess> StartAsync(string[]? extraArgs = null, string? connectionString = null, int? consoleCodePage = null,
+        string? applicationDll = null)
     {
         var work = TestTempDirectories.Create("msa-http-");
         var database = Path.Combine(work, "isolated.db");
-        var appArgs = new List<string> { Path.Combine(AppContext.BaseDirectory, "MSA.Analyzer.Web.dll"),
+        var appArgs = new List<string> { applicationDll ?? Path.Combine(AppContext.BaseDirectory, "MSA.Analyzer.Web.dll"),
             "--urls", "http://127.0.0.1:0", "--environment", "Production",
             "--ConnectionStrings:AnalyzerDatabase", connectionString ?? $"Data Source={database}" };
         // BUG-034: webroot thật (đường dẫn tuyệt đối, không phụ thuộc content root).

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- TASK-032 (ADR-004 §4.7, PO-T7): công cụ sao lưu/kiểm tra/khôi phục CSDL SQLite, chạy bằng Task Scheduler. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>MSA.Backup</RootNamespace>
+    <AssemblyName>MSA.Backup</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Cùng phiên bản với Microsoft.EntityFrameworkCore.Sqlite của ứng dụng (thư viện SQLite đã có trong solution, không thêm thư viện mới). -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+  </ItemGroup>
+
+</Project>

@@ -72,16 +72,20 @@ internal sealed class SqliteWriteGateInterceptor(SqliteWriteGateOptions options,
             return current;
         }
         var gate = Registry.For(connection);
+        // BUG-038: tên thao tác lấy ngay khi xin cổng, trên ngăn xếp đồng bộ của nơi gọi (sau await, ngăn xếp không còn khung của
+        // dịch vụ ứng dụng). Cổng gắn tên vào lần giữ ngay khi cấp, để Warning "Hết thời gian chờ cổng ghi" của người khác và
+        // Snapshot().CurrentOperation đọc được.
+        var operation = OperationName() is var name && name != UnknownOperation ? name : null;
         WriteGateLease lease;
         try
         {
-            lease = await gate.AcquireCoreAsync(WriteGateFlow.Current, connection, Options.Timeout, ct).ConfigureAwait(false);
+            lease = await gate.AcquireCoreAsync(WriteGateFlow.Current, connection, Options.Timeout, ct, operation).ConfigureAwait(false);
         }
         catch (WriteGateTimeoutException)
         {
             var s = gate.Snapshot();
             logger.LogWarning("Hết thời gian chờ cổng ghi ({TimeoutSeconds} s): {Waiting} yêu cầu đang chờ, cổng đang được giữ {HeldMs} ms bởi {Operation}. Không ghi gì.",
-                Options.Timeout.TotalSeconds, s.Waiting, (long)s.CurrentHold.TotalMilliseconds, s.CurrentOperation ?? "(không rõ)");
+                Options.Timeout.TotalSeconds, s.Waiting, (long)s.CurrentHold.TotalMilliseconds, s.CurrentOperation ?? UnknownOperation);
             throw;
         }
         WriteGateLeases.Set(connection, lease, this);
@@ -107,7 +111,10 @@ internal sealed class SqliteWriteGateInterceptor(SqliteWriteGateOptions options,
             (long)held.TotalMilliseconds, (long)Options.HoldWarning.TotalMilliseconds, lease.Operation ?? OperationName(), exitPath);
     }
 
-    /// <summary>Tên thao tác gần nhất của ứng dụng trên ngăn xếp (chỉ tính khi cần ghi cảnh báo).</summary>
+    /// <summary>Tên thao tác khi không tìm được khung của ứng dụng trên ngăn xếp.</summary>
+    internal const string UnknownOperation = "(không rõ)";
+
+    /// <summary>Tên thao tác gần nhất của ứng dụng trên ngăn xếp (tính khi xin cổng, BUG-038, và khi ghi cảnh báo).</summary>
     internal static string OperationName()
     {
         foreach (var frame in new StackTrace(false).GetFrames())
@@ -126,7 +133,7 @@ internal sealed class SqliteWriteGateInterceptor(SqliteWriteGateOptions options,
             if (outer.Name == nameof(AnalyzerDbContext)) continue;
             return $"{outer.Name}.{method}";
         }
-        return "(không rõ)";
+        return UnknownOperation;
     }
 
     public override void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData) =>

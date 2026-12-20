@@ -2,7 +2,9 @@
 # Thuật toán giữ nguyên bản DEV-FIX-027A (Report_progress\TASK-027\DEV-FIX-027A\Test_Evidence\scripts\make-manifest.ps1),
 # đưa vào repo theo ADR-001 §4.1 (TASK-028).
 #
-# -Scope DEV-FIX-027A (mặc định, dùng từ DEV-FIX-027A):
+# -Scope TASK-032 (mặc định, dùng từ TASK-032): phạm vi DEV-FIX-027A + *.cs, *.csproj, *.md dưới tools\ (công cụ MSA.Backup)
+#   + src\MSA.Analyzer.Web\web.config + MSA.StatisticalAnalyzer.slnx.
+# -Scope DEV-FIX-027A (dùng từ DEV-FIX-027A tới TASK-031):
 #   *.cs, *.cshtml, *.csproj, *.md, *.csv dưới src/tests/docs (trừ wwwroot\lib) + 2 LICENSE trong wwwroot\lib
 #   + appsettings*.json, Properties\launchSettings.json, wwwroot\css\site.css, wwwroot\js\site.js.
 # -Scope DEV-FIX-009 (phạm vi cũ, chỉ để sinh lại manifest TASK-025/DEV-FIX-009):
@@ -13,21 +15,26 @@
 param(
   [string]$Root = '',
   [Parameter(Mandatory = $true)][string]$Out,
-  [ValidateSet('DEV-FIX-027A', 'DEV-FIX-009')][string]$Scope = 'DEV-FIX-027A'
+  [ValidateSet('TASK-032', 'DEV-FIX-027A', 'DEV-FIX-009')][string]$Scope = 'TASK-032'
 )
 $ErrorActionPreference = "Stop"
 if ([string]::IsNullOrEmpty($Root)) { $Root = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) '..' }
 $rootFull = (Resolve-Path $Root).Path.TrimEnd('\')
 $licenses = @('src\MSA.Analyzer.Web\wwwroot\lib\chartjs\LICENSE.md', 'src\MSA.Analyzer.Web\wwwroot\lib\jquery-validation\LICENSE.md')
 $extra = @('src\MSA.Analyzer.Web\Properties\launchSettings.json', 'src\MSA.Analyzer.Web\wwwroot\css\site.css', 'src\MSA.Analyzer.Web\wwwroot\js\site.js')
-$extended = ($Scope -eq 'DEV-FIX-027A')
-$files = Get-ChildItem -Path (Join-Path $rootFull 'src'), (Join-Path $rootFull 'tests'), (Join-Path $rootFull 'docs') -Recurse -File |
+$extended = ($Scope -in @('DEV-FIX-027A', 'TASK-032'))
+$task032 = ($Scope -eq 'TASK-032')
+$roots = @((Join-Path $rootFull 'src'), (Join-Path $rootFull 'tests'), (Join-Path $rootFull 'docs'))
+if ($task032 -and (Test-Path (Join-Path $rootFull 'tools'))) { $roots += (Join-Path $rootFull 'tools') }
+$extra032 = @('src\MSA.Analyzer.Web\web.config')
+$files = @(Get-ChildItem -Path $roots -Recurse -File) + @(if ($task032) { Get-Item (Join-Path $rootFull 'MSA.StatisticalAnalyzer.slnx') }) |
   ForEach-Object { [pscustomobject]@{ File = $_; Rel = $_.FullName.Substring($rootFull.Length + 1) } } |
   Where-Object { $_.Rel -notmatch '\\(bin|obj|App_Data)\\' } |
   Where-Object {
     (($_.File.Extension -in @('.cs', '.cshtml', '.csproj', '.md', '.csv')) -and ($_.Rel -notmatch '\\wwwroot\\lib\\')) -or
     ($_.Rel -in $licenses) -or
-    ($extended -and (($_.File.Name -like 'appsettings*.json') -or ($_.Rel -in $extra)))
+    ($extended -and (($_.File.Name -like 'appsettings*.json') -or ($_.Rel -in $extra))) -or
+    ($task032 -and (($_.Rel -in $extra032) -or ($_.Rel -eq 'MSA.StatisticalAnalyzer.slnx')))
   } | Sort-Object Rel
 if (-not $extended) {
   # Manifest DEV-FIX-009 được sắp theo StringComparer.OrdinalIgnoreCase ('_' đứng sau chữ cái).

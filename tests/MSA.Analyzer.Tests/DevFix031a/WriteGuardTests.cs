@@ -197,6 +197,8 @@ public sealed class WriteGuardTests
         ["MSA.Analyzer.Infrastructure/Services/GrrWorksheetService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×2",
         ["MSA.Analyzer.Infrastructure/Services/ReportVersionService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×1",
         ["MSA.Analyzer.Infrastructure/Services/StudyService.cs"] = "BeginWriteTransactionAsync(×4, SaveChangesAsync(×7",
+        // TASK-032 /healthz: kết nối thô Mode=ReadOnly, Pooling=false, chỉ SELECT sqlite_master — không ghi, không cần cổng (review 21/12/2026).
+        ["MSA.Analyzer.Web/Hosting/HealthChecks.cs"] = "new SqliteConnection(×1",
     };
 
     private static string Root()

@@ -28,6 +28,7 @@
     <ProjectReference Include="..\..\src\MSA.Analyzer.Core\MSA.Analyzer.Core.csproj" />
     <ProjectReference Include="..\..\src\MSA.Analyzer.Infrastructure\MSA.Analyzer.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\MSA.Analyzer.Web\MSA.Analyzer.Web.csproj" />
+    <ProjectReference Include="..\..\tools\MSA.Backup\MSA.Backup.csproj" />
   </ItemGroup>
 
 </Project>

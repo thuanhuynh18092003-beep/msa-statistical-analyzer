@@ -47,7 +47,9 @@ internal sealed class SqliteWriteGate(string key)
 
     /// <param name="flow">Luồng logic của người xin (để phát hiện lấy lồng); null nếu không xác định.</param>
     /// <param name="owner">Chủ của lần giữ (kết nối CSDL); cùng chủ không bị coi là lồng.</param>
-    internal Task<WriteGateLease> AcquireCoreAsync(WriteGateFlow? flow, object? owner, TimeSpan timeout, CancellationToken ct)
+    /// <param name="operation">BUG-038: tên thao tác của người xin, gắn vào lần giữ ngay khi cấp (dưới khóa), để <see cref="Snapshot"/> đọc được.</param>
+    internal Task<WriteGateLease> AcquireCoreAsync(WriteGateFlow? flow, object? owner, TimeSpan timeout, CancellationToken ct,
+        string? operation = null)
     {
         if (flow is not null && flow.HoldsOther(this, owner))
         {
@@ -60,10 +62,10 @@ internal sealed class SqliteWriteGate(string key)
         {
             if (holder is null && queue.Count == 0)
             {
-                holder = NewLease(flow, owner, 0);
+                holder = NewLease(flow, owner, 0, operation);
                 return Task.FromResult(holder);
             }
-            waiter = new Waiter(this, flow, owner, timeout, Stopwatch.GetTimestamp());
+            waiter = new Waiter(this, flow, owner, timeout, Stopwatch.GetTimestamp(), operation);
             waiter.Node = queue.AddLast(waiter);
             if (queue.Count > maxQueue) maxQueue = queue.Count;
         }
@@ -95,7 +97,7 @@ internal sealed class SqliteWriteGate(string key)
                 var waited = Stopwatch.GetTimestamp() - next.Enqueued;
                 totalWaitTicks += waited;
                 if (waited > maxWaitTicks) maxWaitTicks = waited;
-                holder = granted = NewLease(next.Flow, next.Owner, waited);
+                holder = granted = NewLease(next.Flow, next.Owner, waited, next.Operation);
             }
             else holder = null;
         }
@@ -103,10 +105,10 @@ internal sealed class SqliteWriteGate(string key)
         return true;
     }
 
-    private WriteGateLease NewLease(WriteGateFlow? flow, object? owner, long waitedTicks)
+    private WriteGateLease NewLease(WriteGateFlow? flow, object? owner, long waitedTicks, string? operation)
     {
         acquired++;
-        var lease = new WriteGateLease(this, ++nextLeaseId, flow, owner, waitedTicks);
+        var lease = new WriteGateLease(this, ++nextLeaseId, flow, owner, waitedTicks) { Operation = operation };
         flow?.Add(lease);
         return lease;
     }
@@ -146,13 +148,14 @@ internal sealed class SqliteWriteGate(string key)
 
     private static long Ticks(long stopwatchTicks) => (long)(stopwatchTicks * ((double)TimeSpan.TicksPerSecond / Stopwatch.Frequency));
 
-    private sealed class Waiter(SqliteWriteGate gate, WriteGateFlow? flow, object? owner, TimeSpan timeout, long enqueued)
+    private sealed class Waiter(SqliteWriteGate gate, WriteGateFlow? flow, object? owner, TimeSpan timeout, long enqueued, string? operation)
     {
         public SqliteWriteGate Gate { get; } = gate;
         public WriteGateFlow? Flow { get; } = flow;
         public object? Owner { get; } = owner;
         public TimeSpan Timeout { get; } = timeout;
         public long Enqueued { get; } = enqueued;
+        public string? Operation { get; } = operation;
         public LinkedListNode<Waiter>? Node { get; set; }
         public TaskCompletionSource<WriteGateLease> Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void Abandon(bool canceled, CancellationToken token) => Gate.Abandon(this, canceled, token);

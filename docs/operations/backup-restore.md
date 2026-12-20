@@ -2,6 +2,9 @@
 
 > security-devops, TASK-027, 05/12/2026. Chưa được duyệt. Quy trình đã diễn tập trên CSDL cô lập ở máy phát triển;
 > **NOT VERIFIED** trên máy chủ nhà máy.
+>
+> Cập nhật 21/12/2026 (developer, TASK-032, chờ Independent QC): công cụ chính thức `tools\MSA.Backup` (ADR-004 §4.7, PO-T7) thay cho
+> `sqlite3.exe`; lịch/giữ lại/RPO/RTO theo PO-T3 đã duyệt; mục 2–5 viết lại. Lịch Task Scheduler, NAS, giám sát: **NOT VERIFIED** (TASK-033).
 
 ## 1. Vì sao không được sao chép tệp thô
 
@@ -15,80 +18,93 @@
 
 Tham khảo: SQLite "How To Corrupt An SQLite Database File", mục 1.2 và 1.3; "SQLite Backup API"; lệnh `VACUUM INTO`.
 
-## 2. Các cách sao lưu an toàn
+## 2. Công cụ `MSA.Backup` (TASK-032)
 
-| Cách | Khi nào dùng | Ghi chú |
-|---|---|---|
-| A. Sao lưu trực tuyến bằng Online Backup API | Ứng dụng vẫn chạy | Đã diễn tập: 167 MB trong 1,7 s khi có 5 người dùng ảo đang ghi, phía người dùng 0 lỗi |
-| B. `VACUUM INTO 'đích.db'` | Ứng dụng vẫn chạy | Bản sao gọn (đã nén khoảng trống); cần SQLite ≥ 3.27 |
-| C. Sao lưu nguội | Có thể dừng ứng dụng vài phút | Dừng ứng dụng → SQLite checkpoint khi đóng kết nối cuối → chép `.db` (và `-wal`/`-shm` nếu còn) → khởi động lại |
-
-### A/B. Công cụ
-
-Máy chủ cần một trong hai công cụ sau. Cài công cụ lên máy chủ phải được Project Owner chấp thuận:
-
-1. `sqlite3.exe` (bản CLI chính thức từ sqlite.org, một tệp duy nhất):
-
-   ```powershell
-   $src = 'D:\MSAData\msa-analyzer.db'
-   $dst = "E:\MSABackup\msa-analyzer_$(Get-Date -Format yyyyMMdd_HHmmss).db"
-   & 'C:\Tools\sqlite3.exe' $src ".timeout 60000" ".backup '$dst'"      # cách A
-   # hoặc: & 'C:\Tools\sqlite3.exe' $src ".timeout 60000" "VACUUM INTO '$dst'"   # cách B
-   ```
-
-2. Một công cụ .NET nhỏ dùng `Microsoft.Data.Sqlite` (`SqliteConnection.BackupDatabase`). Mã đã được dùng khi diễn tập nằm ở
-   `D:\thuancoder\Report_progress\TASK-027\Security_Performance\Test_Evidence\harness\Program.cs` (lớp `Backup`).
-   Nếu muốn đưa vào repo dưới dạng công cụ chính thức thì giao `developer`, trong phạm vi một TASK riêng.
-
-### C. Sao lưu nguội trên IIS (khi phương án IIS được duyệt)
+Công cụ console .NET trong repo (`tools\MSA.Backup`, chỉ dùng `Microsoft.Data.Sqlite` đã có trong solution). Publish riêng:
 
 ```powershell
-# 1) Đưa ứng dụng ngoại tuyến: tạo app_offline.htm trong thư mục ứng dụng (ANCM sẽ dừng tiến trình)
-Set-Content 'D:\Apps\MSA\app_offline.htm' '<h1>Đang bảo trì sao lưu, vui lòng quay lại sau vài phút.</h1>'
+dotnet publish .\tools\MSA.Backup -c Release -o .\artifacts\publish\MSA.Backup   # chép sang D:\Apps\MSA\tools\MSA.Backup\
+```
+
+| Lệnh | Việc làm |
+|---|---|
+| `MSA.Backup backup --database <tệp .db> --target <thư mục> [--kind intraday\|daily\|weekly\|monthly\|predeploy] [--keep N] [--checkpoint]` | Sao lưu **trực tuyến** (Online Backup API, một bước, ảnh nhất quán; ứng dụng vẫn ghi được nhờ WAL) → kiểm tra bản sao → SHA-256 → nhật ký → xoay vòng bản cũ **cùng loại**. `--checkpoint`: `PRAGMA wal_checkpoint(TRUNCATE)` trên nguồn sau khi bản sao đạt (bản đêm, ADR-003 §4.2). |
+| `MSA.Backup verify --file <tệp>` | Kiểm tra một bản sao/CSDL, in SHA-256. |
+| `MSA.Backup restore --backup <bản sao> --database <tệp .db>` | Khôi phục khi ứng dụng **đã dừng** (mục 5). |
+
+- Mã thoát: **0** đạt; **1** bản sao/CSDL không hợp lệ; **2** sai tham số; **3** lỗi khi chạy (không thấy CSDL, CSDL đang mở khi khôi phục, lỗi I/O).
+  Task Scheduler/giám sát coi mã khác 0 là lỗi.
+- Nguồn mở ở chế độ `ReadWrite` không tạo tệp: đường dẫn CSDL sai thì báo lỗi, **không** tạo CSDL rỗng.
+- Bản sao: `<thư mục>\msa-analyzer_<loại>_<yyyyMMdd_HHmmss>.db` (giờ địa phương), kèm `….db.sha256` (định dạng `HASH  tên-tệp`). Bản sao giữ chế độ WAL
+  như CSDL gốc. Bản sao không đạt kiểm tra được đổi tên `….db.invalid` (giữ lại để điều tra), **không** xoay vòng lần đó.
+- Kiểm tra mỗi bản sao (mục 4) chạy tự động; số dòng bảng chính giảm so với bản OK trước → in `CẢNH BÁO` (ứng dụng chỉ lưu trữ mềm) nhưng bản sao vẫn hợp lệ.
+- Nhật ký `<thư mục>\backup-log.txt` (UTF-8, phân cách tab): thời điểm, `OK`/`LOI`, loại, tệp, kích thước, SHA-256, `integrity_check`,
+  `foreign_key_check`, migration cuối, số dòng (`AnalysisStudies`, `GrrAnalysisRuns`, `ArrAnalysisRuns`, `ReportRecords`), thời gian (ms), ghi chú.
+- Công cụ là tác nhân **ngoài cổng ghi** của ứng dụng: sao lưu chỉ đọc nên không chặn ghi; `--checkpoint` cần khóa ghi ngắn (ứng dụng có thể log
+  Warning "tác nhân ngoài cổng ghi" nếu trùng lúc ghi — chấp nhận được cho lần chạy 23:30). Không dùng công cụ ngoài nào khác để **ghi** vào CSDL
+  khi ứng dụng chạy ([deployment.md](deployment.md) §6.1).
+
+`VACUUM INTO` và sao lưu nguội (dừng ứng dụng, chép `msa-analyzer.db*`) vẫn là phương án dự phòng; với sao lưu nguội trên IIS dùng `app_offline.htm`:
+
+```powershell
+Set-Content 'D:\Apps\MSA\current\app_offline.htm' '<h1>Đang bảo trì sao lưu, vui lòng quay lại sau vài phút.</h1>'
 Start-Sleep -Seconds 15
-# 2) Chép CSDL (cả -wal/-shm nếu còn sót)
 $stamp = Get-Date -Format yyyyMMdd_HHmmss
-New-Item -ItemType Directory "E:\MSABackup\$stamp" | Out-Null
-Copy-Item 'D:\MSAData\msa-analyzer.db*' "E:\MSABackup\$stamp\"
-# 3) Đưa ứng dụng trực tuyến lại
-Remove-Item 'D:\Apps\MSA\app_offline.htm'
+New-Item -ItemType Directory "E:\MSABackup\cold_$stamp" | Out-Null
+Copy-Item 'D:\MSAData\msa-analyzer.db*' "E:\MSABackup\cold_$stamp\"
+Remove-Item 'D:\Apps\MSA\current\app_offline.htm'
 ```
 
-## 3. Lịch, nơi lưu và thời gian giữ (đề xuất, chờ Project Owner duyệt)
+## 3. Lịch, nơi lưu, thời gian giữ, RPO/RTO (PO-T3, ADR-004 §4.7)
 
-- Hằng ngày vào cuối ca (ví dụ 23:30) bằng Windows Task Scheduler, chạy dưới một tài khoản dịch vụ có quyền đọc thư mục CSDL và quyền ghi thư mục sao lưu.
-- Thêm một bản sao lưu ngay trước mỗi lần triển khai phiên bản mới, vì migration chạy tự động khi ứng dụng khởi động.
-- Giữ 14 bản hằng ngày, 8 bản hằng tuần, 12 bản hằng tháng.
-- Lưu ở ổ vật lý khác ổ chứa CSDL, và đẩy thêm một bản ra ngoài máy chủ (NAS/thư mục chia sẻ được sao lưu của IT).
-  Thư mục sao lưu chỉ cấp quyền cho quản trị: bản sao chứa toàn bộ dữ liệu đo.
-- Mục tiêu đề xuất: RPO ≤ 24 giờ, RTO ≤ 1 giờ.
+- **RPO ≤ 4 giờ** trong ca (06:00–22:00), ≤ 24 giờ ngoài ca; **RTO ≤ 1 giờ** (khôi phục bản gần nhất trên cùng máy chủ).
+- Task Scheduler, tài khoản dịch vụ sao lưu riêng (đọc `D:\MSAData`, Modify `E:\MSABackup`), "Run whether user is logged on or not":
 
-## 4. Kiểm tra mỗi bản sao lưu (bắt buộc)
+| Giờ | Lệnh | Giữ lại (mặc định của công cụ) |
+|---|---|---|
+| 10:00, 14:00, 18:00, 22:00 | `backup --kind intraday` | 7 ngày |
+| 23:30 hằng ngày | `backup --kind daily --checkpoint` | 14 bản |
+| 23:45 Chủ nhật | `backup --kind weekly` | 8 bản |
+| 23:50 ngày 1 hằng tháng | `backup --kind monthly` | 12 bản |
+| Ngay trước mỗi lần triển khai | `backup --kind predeploy` | 5 bản |
 
-Một bản sao chỉ được tính là hợp lệ khi qua đủ các bước sau:
+  Ví dụ action: `D:\Apps\MSA\tools\MSA.Backup\MSA.Backup.exe backup --database D:\MSAData\msa-analyzer.db --target E:\MSABackup --kind intraday`.
+  Đổi số giữ lại bằng `--keep N` (với `intraday` là số ngày).
+- Nơi lưu: `E:\MSABackup\` (ổ vật lý khác) + sao chép hằng ngày ra NAS/thư mục được IT sao lưu (**PO-T6 chưa có thông tin — NOT VERIFIED**).
+  Thư mục sao lưu chỉ Administrators và tài khoản sao lưu: bản sao chứa toàn bộ dữ liệu đo. Không sao lưu thư mục khóa Data Protection.
+- Giám sát (ADR-004 §4.6): mã thoát của tác vụ; dòng `LOI`/`CẢNH BÁO` mới trong `backup-log.txt`; tuổi của bản `OK` mới nhất (> 4 giờ trong ca → cảnh báo).
+
+## 4. Kiểm tra mỗi bản sao (tự động trong `backup`, chạy tay bằng `verify`)
+
+Một bản sao chỉ hợp lệ khi `PRAGMA integrity_check` = `ok` và `pragma_foreign_key_check` = 0 dòng. Công cụ còn in migration cuối và số dòng bảng chính:
 
 ```powershell
-$b = 'E:\MSABackup\msa-analyzer_20261205_233102.db'
-& 'C:\Tools\sqlite3.exe' $b "PRAGMA integrity_check;"                 # phải in: ok
-& 'C:\Tools\sqlite3.exe' $b "SELECT COUNT(*) FROM pragma_foreign_key_check;"   # phải là 0
-& 'C:\Tools\sqlite3.exe' $b "SELECT MAX(MigrationId) FROM __EFMigrationsHistory;"
-& 'C:\Tools\sqlite3.exe' $b "SELECT COUNT(*) FROM AnalysisStudies; SELECT COUNT(*) FROM GrrAnalysisRuns; SELECT COUNT(*) FROM ArrAnalysisRuns;"
-Get-FileHash $b -Algorithm SHA256                                      # ghi vào nhật ký sao lưu
+D:\Apps\MSA\tools\MSA.Backup\MSA.Backup.exe verify --file E:\MSABackup\msa-analyzer_daily_20261221_233000.db
+# Kiểm tra: integrity_check=ok; foreign_key_check=0; migration=20261214142632_AddReportVersionHistory; AnalysisStudies=…
+# KẾT QUẢ: HỢP LỆ
+Get-Content E:\MSABackup\msa-analyzer_daily_20261221_233000.db.sha256    # đối chiếu SHA-256 in ra ở trên
 ```
 
-Ghi nhật ký sao lưu gồm thời điểm, đường dẫn, kích thước, SHA-256, kết quả `integrity_check`, số Study và số lần phân tích.
 Số dòng không được giảm bất thường so với bản trước, vì ứng dụng chỉ lưu trữ mềm.
 
 ## 5. Khôi phục
 
-1. Xác định bản sao cần khôi phục và kiểm tra lại nó theo mục 4.
-2. Dừng ứng dụng (`app_offline.htm` hoặc dừng App Pool/dịch vụ).
-3. **Giữ lại CSDL hiện tại** (không xóa): đổi tên thư mục hoặc chép `msa-analyzer.db*` sang `D:\MSAData\_before_restore_<thời điểm>\`.
-4. Xóa `msa-analyzer.db-wal` và `-shm` cũ khỏi thư mục CSDL. Nếu để lại, chúng có thể được áp lên bản khôi phục.
-5. Chép bản sao vào `D:\MSAData\msa-analyzer.db`; kiểm quyền NTFS cho tài khoản dịch vụ.
-6. Khởi động ứng dụng. Kiểm tra nhật ký khởi động: nếu bản sao cũ hơn phiên bản ứng dụng thì migration bổ sung sẽ chạy.
-7. Kiểm tra chức năng: mở `/Studies`, `/Dashboard`, một trang Kết quả, xuất một báo cáo PDF.
-8. Ghi biên bản: lý do, bản sao dùng, khoảng dữ liệu bị mất (từ thời điểm sao lưu tới sự cố), người thực hiện.
+1. Chọn bản sao (thường là bản `OK` mới nhất trong `backup-log.txt`); `verify` lại nếu cần.
+2. Dừng ứng dụng: đặt `app_offline.htm` vào `D:\Apps\MSA\current` hoặc dừng App Pool/dịch vụ. Chờ tới khi tiến trình thoát.
+3. Chạy:
+
+   ```powershell
+   D:\Apps\MSA\tools\MSA.Backup\MSA.Backup.exe restore --backup E:\MSABackup\msa-analyzer_daily_20261221_233000.db --database D:\MSAData\msa-analyzer.db
+   ```
+
+   Công cụ: đối chiếu SHA-256 với tệp `.sha256` (nếu có) → chép bản sao ra tệp tạm và kiểm tra → **từ chối nếu CSDL đích còn đang được mở**
+   (ứng dụng chưa dừng; mã thoát 3, không đổi gì) → chuyển `msa-analyzer.db`, `-wal`, `-shm` hiện tại vào `D:\MSAData\_before_restore_<thời điểm>\`
+   (**không xóa**) → đặt bản khôi phục vào chỗ, bật WAL, kiểm tra lại. Bản sao gốc không bị sửa.
+4. Kiểm quyền NTFS của `D:\MSAData\msa-analyzer.db` cho `IIS AppPool\MSA` (tệp mới chép kế thừa quyền thư mục).
+5. Khởi động ứng dụng (xóa `app_offline.htm`/khởi động App Pool). Nếu bản sao cũ hơn phiên bản ứng dụng, migration bổ sung tự chạy — xem log.
+6. Kiểm tra chức năng: `/healthz` = `Healthy`, mở `/Studies`, `/Dashboard`, một trang Kết quả, xuất một báo cáo PDF, lưu thử một thay đổi.
+7. Ghi biên bản: lý do, bản sao dùng (tên, SHA-256), khoảng dữ liệu bị mất (từ thời điểm sao lưu tới sự cố), thời gian khôi phục (so với RTO 1 giờ),
+   người thực hiện. Thư mục `_before_restore_*` giữ tới khi xác nhận không cần.
 
 ## 6. Diễn tập khôi phục
 
@@ -100,3 +116,6 @@ Số dòng không được giảm bất thường so với bản trước, vì �
   - Chạy bản publish trên bản sao: không phải migrate; `/Studies`, `/Dashboard`, Lịch sử GR&R, Worksheet AR&R đều trả 200;
     xuất PDF trả 200 (89.604 B).
   - Bằng chứng: `Test_Evidence\operations\OPS-backup-restore.txt`.
+- Kiểm chứng tự động của TASK-032 (máy phát triển, CSDL tạm cô lập): test `BackupRestoreEndToEndTests` chạy `MSA.Backup` như tiến trình riêng
+  trong lúc ứng dụng nhận ghi qua HTTP → bản sao `integrity_check=ok`; khôi phục bị từ chối khi ứng dụng còn chạy; sau khi dừng, khôi phục và chạy
+  lại ứng dụng trên bản khôi phục (`/healthz`, `/Studies`, `/Dashboard`, tạo Study mới đều đạt). Số liệu đo thời gian: báo cáo TASK-032.

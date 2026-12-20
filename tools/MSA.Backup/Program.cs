@@ -1,0 +1,160 @@
+using System.Globalization;
+using System.Text;
+using MSA.Backup;
+
+// TASK-032 (ADR-004 §4.7): MSA.Backup — sao lưu trực tuyến, kiểm tra, khôi phục CSDL SQLite của MSA Statistical Analyzer.
+try { Console.OutputEncoding = new UTF8Encoding(false); }
+catch (IOException) { }
+return BackupCli.Run(args, Console.Out, Console.Error);
+
+namespace MSA.Backup
+{
+    /// <summary>Dòng lệnh. Mã thoát: 0 đạt; 1 bản sao/CSDL không hợp lệ; 2 sai tham số; 3 lỗi khi chạy.</summary>
+    public static class BackupCli
+    {
+        public const int Ok = 0, Invalid = 1, Usage = 2, Failed = 3;
+
+        public const string Help = """
+            MSA.Backup — sao lưu/khôi phục CSDL SQLite của MSA Statistical Analyzer (ADR-004 §4.7).
+
+              backup  --database <tệp .db> --target <thư mục> [--kind intraday|daily|weekly|monthly|predeploy] [--keep N] [--checkpoint]
+                      Sao lưu trực tuyến (ứng dụng không cần dừng), kiểm tra integrity_check/foreign_key_check, SHA-256,
+                      ghi backup-log.txt, xoay vòng bản cùng loại. Mặc định --kind daily. --keep: số bản giữ lại
+                      (intraday: số ngày). --checkpoint: PRAGMA wal_checkpoint(TRUNCATE) sau bản sao đêm.
+              verify  --file <tệp>
+                      Kiểm tra một bản sao hoặc CSDL.
+              restore --backup <bản sao> --database <tệp .db>
+                      Khôi phục khi ứng dụng ĐÃ DỪNG. CSDL hiện tại được giữ trong _before_restore_<thời điểm>.
+
+            Mã thoát: 0 đạt; 1 không hợp lệ; 2 sai tham số; 3 lỗi khi chạy.
+            """;
+
+        public static int Run(string[] args, TextWriter output, TextWriter error)
+        {
+            if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+            {
+                output.WriteLine(Help);
+                return args.Length == 0 ? Usage : Ok;
+            }
+            Dictionary<string, string?> options;
+            try { options = ParseOptions(args.Skip(1).ToArray()); }
+            catch (ArgumentException e) { return UsageError(error, e.Message); }
+            try
+            {
+                return args[0].ToLowerInvariant() switch
+                {
+                    "backup" => Backup(options, output, error),
+                    "verify" => Verify(options, output, error),
+                    "restore" => Restore(options, output, error),
+                    _ => UsageError(error, $"Lệnh không hợp lệ: {args[0]}")
+                };
+            }
+            catch (ArgumentException e) { return UsageError(error, e.Message); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                error.WriteLine($"LỖI: {e.Message}");
+                return Failed;
+            }
+        }
+
+        private static int Backup(Dictionary<string, string?> options, TextWriter output, TextWriter error)
+        {
+            Allow(options, "database", "target", "kind", "keep", "checkpoint");
+            var kind = ParseKind(options.GetValueOrDefault("kind") ?? "daily");
+            int? keep = null;
+            if (options.GetValueOrDefault("keep") is { } rawKeep)
+                keep = int.TryParse(rawKeep, NumberStyles.None, CultureInfo.InvariantCulture, out var k) && k > 0
+                    ? k : throw new ArgumentException($"--keep '{rawKeep}' phải là số nguyên dương.");
+            var result = SqliteBackupTool.Backup(Required(options, "database"), Required(options, "target"), kind, keep,
+                options.ContainsKey("checkpoint"));
+            if (!result.Success)
+            {
+                error.WriteLine($"LỖI: {result.Error}");
+                return result.Verification is null ? Failed : Invalid;
+            }
+            output.WriteLine($"Đã sao lưu: {result.FilePath}");
+            output.WriteLine($"Kích thước: {result.SizeBytes.ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))} B; thời gian: {(long)result.Elapsed.TotalMilliseconds} ms");
+            output.WriteLine($"SHA-256: {result.Sha256}");
+            output.WriteLine($"Kiểm tra: {SqliteBackupTool.Describe(result.Verification!)}");
+            foreach (var pruned in result.Pruned) output.WriteLine($"Đã xóa bản cũ: {pruned}");
+            if (result.Checkpoint is { } c) output.WriteLine($"Checkpoint: busy={c.Busy}, log={c.LogFrames}, checkpointed={c.CheckpointedFrames}");
+            if (result.Warning is not null) error.WriteLine(result.Warning);
+            return Ok;
+        }
+
+        private static int Verify(Dictionary<string, string?> options, TextWriter output, TextWriter error)
+        {
+            Allow(options, "file");
+            var file = Required(options, "file");
+            if (!File.Exists(file))
+            {
+                error.WriteLine($"LỖI: Không thấy tệp: {Path.GetFullPath(file)}");
+                return Failed;
+            }
+            var result = SqliteBackupTool.Verify(file);
+            output.WriteLine($"Tệp: {Path.GetFullPath(file)}");
+            output.WriteLine($"SHA-256: {SqliteBackupTool.Sha256(file)}");
+            output.WriteLine($"Kiểm tra: {SqliteBackupTool.Describe(result)}");
+            output.WriteLine(result.IsValid ? "KẾT QUẢ: HỢP LỆ" : "KẾT QUẢ: KHÔNG HỢP LỆ");
+            return result.IsValid ? Ok : Invalid;
+        }
+
+        private static int Restore(Dictionary<string, string?> options, TextWriter output, TextWriter error)
+        {
+            Allow(options, "backup", "database");
+            var result = SqliteBackupTool.Restore(Required(options, "backup"), Required(options, "database"));
+            if (!result.Success)
+            {
+                error.WriteLine($"LỖI: {result.Error}");
+                return result.Verification is { IsValid: false } ? Invalid : Failed;
+            }
+            output.WriteLine($"Đã khôi phục vào: {Path.GetFullPath(options["database"]!)}");
+            output.WriteLine($"SHA-256 bản sao: {result.Sha256}");
+            if (result.PreviousFilesDirectory is not null) output.WriteLine($"CSDL trước khôi phục được giữ tại: {result.PreviousFilesDirectory}");
+            output.WriteLine($"Kiểm tra: {SqliteBackupTool.Describe(result.Verification!)}");
+            output.WriteLine("Khởi động lại ứng dụng và làm bước kiểm tra chức năng (backup-restore.md §5 bước 7).");
+            return Ok;
+        }
+
+        private static Dictionary<string, string?> ParseOptions(string[] args)
+        {
+            var options = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < args.Length; i++)
+            {
+                if (!args[i].StartsWith("--", StringComparison.Ordinal) || args[i].Length == 2)
+                    throw new ArgumentException($"Tham số không hợp lệ: {args[i]}");
+                var name = args[i][2..];
+                string? value = null;
+                if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) value = args[++i];
+                if (!options.TryAdd(name, value)) throw new ArgumentException($"Tham số --{name} lặp lại.");
+            }
+            return options;
+        }
+
+        private static void Allow(Dictionary<string, string?> options, params string[] names)
+        {
+            foreach (var key in options.Keys)
+                if (!names.Contains(key, StringComparer.OrdinalIgnoreCase)) throw new ArgumentException($"Tham số không hỗ trợ cho lệnh này: --{key}");
+        }
+
+        private static string Required(Dictionary<string, string?> options, string name) =>
+            options.GetValueOrDefault(name) is { Length: > 0 } value ? value : throw new ArgumentException($"Thiếu --{name} <giá trị>.");
+
+        private static BackupKind ParseKind(string value) => value.ToLowerInvariant() switch
+        {
+            "intraday" => BackupKind.Intraday,
+            "daily" => BackupKind.Daily,
+            "weekly" => BackupKind.Weekly,
+            "monthly" => BackupKind.Monthly,
+            "predeploy" => BackupKind.PreDeploy,
+            _ => throw new ArgumentException($"--kind '{value}' không hợp lệ (intraday, daily, weekly, monthly, predeploy).")
+        };
+
+        private static int UsageError(TextWriter error, string message)
+        {
+            error.WriteLine($"LỖI: {message}");
+            error.WriteLine("Chạy 'MSA.Backup --help' để xem cách dùng.");
+            return Usage;
+        }
+    }
+}

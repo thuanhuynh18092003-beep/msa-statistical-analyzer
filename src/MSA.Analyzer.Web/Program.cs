@@ -32,6 +32,27 @@ if (!string.IsNullOrWhiteSpace(configuredDatabase))
     builder.Configuration["ConnectionStrings:AnalyzerDatabase"] =
         AppPaths.ResolveSqliteConnectionString(configuredDatabase, builder.Environment.ContentRootPath);
 
+// TASK-032 (ADR-004 §4.3–4.6): cấu hình triển khai; giá trị sai thì dừng khi khởi động, thông điệp nêu tên khóa.
+var deployment = DeploymentSettings.Read(builder.Configuration, builder.Environment.ContentRootPath);
+builder.Services.AddSingleton(deployment);
+// SP-15: khóa Data Protection bền vững (DataProtection:KeysPath), tên ứng dụng cố định.
+deployment.ConfigureDataProtection(builder.Services);
+// ADR-004 §4.3: HSTS không includeSubDomains, không preload; max-age theo Hsts:MaxAgeDays (mặc định 1 ngày).
+builder.Services.AddHsts(options =>
+{
+    options.MaxAge = deployment.HstsMaxAge;
+    options.IncludeSubDomains = false;
+    options.Preload = false;
+});
+// ADR-004 §4.3: cookie antiforgery và TempData có Secure khi yêu cầu qua HTTPS (Cookies:SecurePolicy=Always: luôn Secure).
+builder.Services.AddAntiforgery(options => options.Cookie.SecurePolicy = deployment.CookieSecurePolicy);
+builder.Services.Configure<Microsoft.AspNetCore.Mvc.CookieTempDataProviderOptions>(options =>
+    options.Cookie.SecurePolicy = deployment.CookieSecurePolicy);
+// ADR-004 §4.5 bước 2 (PO-T4, PO-T5): log tệp Serilog UTF-8 xoay vòng, giữ 90 ngày (Logging:File:Path).
+var fileLogging = builder.Logging.AddFileLogging(deployment);
+// ADR-004 §4.6: /healthz.
+builder.Services.AddAnalyzerHealthChecks();
+
 var reportFont = MSA.Analyzer.Web.Reporting.ReportFontResolver.FindFont(builder.Configuration["Reports:FontPath"]);
 if (reportFont is not null)
 {
@@ -70,6 +91,18 @@ builder.Services.AddSingleton<MSA.Analyzer.Web.Pages.GRR.GrrImportStore>();
 
 var app = builder.Build();
 
+// ADR-004 §4.4, §4.5: thiếu cấu hình triển khai ở Production thì cảnh báo khi khởi động (không chặn khởi động).
+if (app.Environment.IsProduction())
+{
+    var deploymentLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(DeploymentLogCategory);
+    if (deployment.KeysPath is null)
+        deploymentLogger.LogWarning("Chưa cấu hình {Key}: khóa Data Protection nằm trong hồ sơ người dùng; khởi động lại hoặc recycle " +
+            "có thể làm form đang mở bị từ chối (400). Đặt biến môi trường DataProtection__KeysPath (ADR-004 §4.4).", DeploymentSettings.KeysPathKey);
+    if (!fileLogging)
+        deploymentLogger.LogWarning("Chưa cấu hình {Key}: nhật ký chỉ ghi ra console và Windows Event Log, không có tệp xoay vòng. " +
+            "Đặt biến môi trường Logging__File__Path (ADR-004 §4.5).", DeploymentSettings.LogFilePathKey);
+}
+
 Directory.CreateDirectory(Path.Combine(app.Environment.ContentRootPath, "App_Data"));
 if (AppPaths.DatabaseDirectory(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "") is string databaseDirectory)
     Directory.CreateDirectory(databaseDirectory);
@@ -86,8 +119,8 @@ if (app.Services.GetRequiredService<SqliteWriteGateOptions>().Enabled &&
         app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(SqliteWriteGateSetup.LoggerCategory)) is { } instanceMarker)
     app.Lifetime.ApplicationStopping.Register(instanceMarker.Dispose);
 
+app.UseCorrelationLogScope();
 app.UseSecurityHeaders();
-app.UseAllowedHttpMethods();
 
 if (!app.Environment.IsDevelopment())
 {
@@ -107,8 +140,19 @@ app.UseRequestLocalization(options =>
     options.SupportedUICultures = [vietnameseCulture];
 });
 app.UseRouting();
+// SP-11, BUG-037: 405 cho phương thức ngoài GET/HEAD/POST, header Allow theo endpoint đã khớp (cần sau UseRouting).
+app.UseAllowedHttpMethods();
 app.UseAuthorization();
-app.MapStaticAssets();
+app.MapAnalyzerHealthChecks();
+// TASK-032: tệp tĩnh có trong manifest nhưng thiếu trong webroot → 404 (không 200 rỗng).
+app.MapStaticAssets().RequirePhysicalFiles(app.Environment.WebRootFileProvider,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(StaticAssetGuard).FullName!));
 app.MapRazorPages().WithStaticAssets();
 
 app.Run();
+
+public partial class Program
+{
+    /// <summary>Category log của cảnh báo cấu hình triển khai khi khởi động (TASK-032).</summary>
+    public const string DeploymentLogCategory = "MSA.Analyzer.Web.Hosting.Deployment";
+}

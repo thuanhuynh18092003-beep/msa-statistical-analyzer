@@ -4,6 +4,11 @@
 >
 > Cập nhật 06/12/2026 (developer, DEV-FIX-027A, chờ Independent QC): mục 2, 4, 6, 8, 10 được chỉnh cho khớp thay đổi mã
 > SP-03, SP-07, SP-09, SP-10, SP-14. Các phần khác giữ nguyên bản nháp của security-devops.
+>
+> Cập nhật 21/12/2026 (developer, TASK-032, chờ Independent QC): phần mã của ADR-004 — Data Protection bền vững (§6.2), log tệp Serilog (§6.3),
+> `/healthz` (§6.4), HSTS/`https_port`/cookie Secure (§8), `web.config` mẫu (§2, §7.1), tệp tĩnh thiếu trả 404 (§3), khuyến cáo không ghi CSDL
+> bằng công cụ ngoài (§6.1), danh mục kiểm tra (§10). Sao lưu/khôi phục bằng `tools/MSA.Backup`: [backup-restore.md](backup-restore.md).
+> Phần cần hạ tầng thật (IIS, chứng chỉ CA nội bộ, NAS, giám sát) vẫn **NOT VERIFIED**, làm ở TASK-033.
 
 ## 1. Nguyên tắc
 
@@ -37,6 +42,9 @@ Ghi chú về nội dung gói publish (từ DEV-FIX-027A, SP-14):
 - Gói có `appsettings.Production.json` mặc định an toàn (EF Core `Warning`, `AllowedHosts` chỉ localhost). Cấu hình riêng của máy chủ
   đặt qua biến môi trường (mục 6) để lần cập nhật sau không ghi đè.
 - `wwwroot\` trong gói publish có sẵn bản nén `.gz`/`.br` — điều kiện cần cho `MapStaticAssets` (mục 3).
+- Từ TASK-032 gói có `web.config` mẫu cho IIS in-process (mục 7.1) và các tệp `Serilog*.dll` (log tệp, mục 6.3).
+- Công cụ sao lưu là project riêng `tools\MSA.Backup` (không nằm trong gói web). Publish riêng:
+  `dotnet publish .\tools\MSA.Backup -c Release -o .\artifacts\publish\MSA.Backup`.
 
 ## 3. Quan sát O-1: CSS/JS trả về 0 byte khi chạy Production chưa publish
 
@@ -56,6 +64,11 @@ trình duyệt nhận `site.css`, `site.js`, Bootstrap, Chart.js với HTTP 200 
 
 **Cách triển khai đúng:** luôn dùng gói `dotnet publish` (mục 2). Nếu cần thử cấu hình Production trên máy phát triển,
 chạy tệp `.exe` trong thư mục publish, không dùng `dotnet run`.
+
+**Từ TASK-032:** tệp tĩnh có trong manifest nhưng thiếu trong webroot (chép sót, xóa nhầm, thiếu biến thể `.gz`/`.br`, chạy Production chưa publish)
+trả **HTTP 404** (trang 404 tiếng Việt) thay cho 200 rỗng, và ghi một dòng `Warning` cho mỗi tệp thiếu:
+`warn: MSA.Analyzer.Web.Hosting.StaticAssetGuard … Thiếu tệp tĩnh trong webroot của bản triển khai: css/site.css.gz (đường dẫn /css/site.css)`.
+Lưu ý: nếu chỉ thiếu bản nén, trình duyệt (luôn xin nén) nhận 404 cho tệp đó dù bản không nén còn — sửa bằng cách chép lại đủ gói publish.
 
 ## 4. Content root, thư mục làm việc và đường dẫn CSDL
 
@@ -118,14 +131,30 @@ ASPNETCORE_ENVIRONMENT            = Production
 AllowedHosts                      = msa.nhamay.local;MSA-SRV01;localhost
 ConnectionStrings__AnalyzerDatabase = Data Source=D:\MSAData\msa-analyzer.db;Default Timeout=30
 Reports__FontPath                 = C:\Windows\Fonts\arial.ttf
+DataProtection__KeysPath          = D:\MSAData\keys
+Logging__File__Path               = D:\MSALogs\msa-.log
+ASPNETCORE_HTTPS_PORT             = 443            (khi có binding HTTPS; IIS/ANCM thường tự đặt)
 ```
+
+Khóa cấu hình mới của TASK-032 (đều có mặc định; giá trị sai làm ứng dụng **dừng khi khởi động**, thông điệp nêu tên khóa):
+
+| Khóa (biến môi trường) | Mặc định | Ý nghĩa |
+|---|---|---|
+| `DataProtection__KeysPath` | (không) — khóa trong hồ sơ người dùng | Thư mục khóa Data Protection bền vững (mục 6.2). Production thiếu khóa này → `Warning` khi khởi động. |
+| `DataProtection__ProtectKeysWithDpapi` | `true` | Trên Windows mã hóa khóa bằng DPAPI khi lưu. Chỉ đặt `false` khi có lý do (ví dụ đổi tài khoản dịch vụ). |
+| `Logging__File__Path` | (không) — không ghi tệp | Mẫu tên tệp log Serilog, ví dụ `D:\MSALogs\msa-.log` → `msa-20261221.log`, `msa-20261221_001.log`… (mục 6.3). Production thiếu khóa này → `Warning`. |
+| `Logging__File__FileSizeLimitBytes` | `52428800` (50 MB) | Vượt kích thước thì sang tệp mới trong ngày. |
+| `Logging__File__RetainedDays` | `90` (PO-T5) | Tệp log cũ hơn số ngày này bị xóa khi mở tệp mới. |
+| `Hsts__MaxAgeDays` | `1` | `max-age` của HSTS. Sau 2 tuần HTTPS ổn định nâng lên `365` (ADR-004 §4.3). |
+| `Cookies__SecurePolicy` | `SameAsRequest` | Cookie antiforgery/TempData có `Secure` khi yêu cầu qua HTTPS. `Always`: luôn `Secure` — **chỉ đặt khi mọi truy cập đều qua HTTPS**; yêu cầu HTTP tới trang có form sẽ lỗi 500 (framework từ chối phát cookie không Secure). |
+| `ASPNETCORE_HTTPS_PORT` (hoặc `https_port`) | tự dò từ địa chỉ HTTPS của Kestrel; IIS: ANCM đặt | Cổng dùng khi chuyển HTTP → HTTPS. Đặt rõ để hết cảnh báo "Failed to determine the https port". |
 
 - `AllowedHosts` (SP-10): danh sách tên máy chủ cách nhau bằng `;` (không ghi cổng). Mặc định chỉ chấp nhận `localhost`, `127.0.0.1`, `[::1]`:
   **người dùng truy cập bằng tên máy chủ hoặc IP LAN sẽ nhận HTTP 400 cho tới khi đặt biến `AllowedHosts`.** Ghi đủ mọi tên DNS/IP
   mà trình duyệt dùng để mở ứng dụng; không dùng `*` ở Production. Kiểm tra: `curl -H "Host: evil.example" http://<máy chủ>/Studies` phải trả 400.
 - Nhật ký (SP-09): mức `Microsoft.EntityFrameworkCore.Database.Command` là `Warning` trong gói, nên không còn ghi mọi câu SQL
   (đo trước khi sửa: 203 MB nhật ký console trong khoảng 20 phút, 535.696 câu lệnh). Môi trường Development vẫn ghi SQL để chẩn đoán.
-  Ứng dụng chưa có sink ghi tệp; trên IIS có thể bật `stdoutLogEnabled` tạm thời để chẩn đoán (nhớ tắt và dọn tệp). Nhật ký tập trung → [Cần ADR].
+  Từ TASK-032 có log tệp Serilog xoay vòng (mục 6.3). `stdoutLogEnabled` của IIS chỉ bật tạm khi chẩn đoán lỗi khởi động (nhớ tắt và dọn tệp).
 - Giới hạn yêu cầu và log từ chối (DEV-FIX-027B, BUG-014/BUG-016):
   - Trang Worksheet GR&R và Nhập AR&R: mỗi lần gửi tối đa 8 MiB (tệp GR&R ≤ 2 MB, AR&R ≤ 5 MiB, báo lỗi trên trang).
     Yêu cầu khai báo 8 MiB – 30.000.000 B được ứng dụng đọc bỏ (tối đa 30 giây) rồi trả trang 413 tiếng Việt; lớn hơn 30.000.000 B
@@ -137,9 +166,7 @@ Reports__FontPath                 = C:\Windows\Fonts\arial.ttf
     hạ thấp hơn 8 MiB, IIS sẽ từ chối trước ứng dụng (trang lỗi IIS, không có trang tiếng Việt). Chưa kiểm trên IIS thật.
 - Nếu vẫn muốn dùng tệp `appsettings.Production.json` riêng trên máy chủ, phải giữ lại các khóa `Logging` và `AllowedHosts` ở trên,
   và nhớ tệp này bị thay khi chép gói publish mới.
-- Data Protection (cookie antiforgery, TempData): khóa hiện lưu trong hồ sơ người dùng. Với IIS App Pool không nạp hồ sơ,
-  khóa có thể mất khi khởi động lại → người dùng gặp lỗi 400 khi gửi form đã mở trước đó. Bật "Load User Profile" cho App Pool
-  hoặc cấu hình thư mục khóa cố định (giao `developer`, `PersistKeysToFileSystem`).
+- Data Protection (cookie antiforgery, TempData): xem mục 6.2 — đặt `DataProtection__KeysPath` để khóa không mất khi recycle/khởi động lại.
 
 ### 6.1 Ghi đồng thời: phân tích, cổng ghi và thời gian chờ SQLite (TASK-031, DEV-FIX-031A, ADR-003 §4.1–4.5)
 
@@ -174,6 +201,43 @@ Hai cảnh báo vận hành mới (logger `MSA.Analyzer.Infrastructure.Data.Sqli
 
 Ngoài ra: "Hết thời gian chờ cổng ghi" (Warning, mỗi lần một yêu cầu bận) và lỗi bộ canh "Lệnh ghi chạy ngoài cổng ghi" (Error, lỗi lập trình — báo `developer`).
 Lặp lại thường xuyên → điều kiện kích hoạt xem xét chuyển CSDL (ADR-003 §4.3).
+Từ TASK-032 (BUG-038), cảnh báo "Hết thời gian chờ cổng ghi" nêu đúng thao tác đang giữ cổng, ví dụ
+`… cổng đang được giữ 18872 ms bởi GrrWorksheetService.SaveAsync. Không ghi gì.` (trước đây luôn "(không rõ)").
+
+**Khuyến cáo: không ghi trực tiếp vào CSDL bằng công cụ ngoài khi ứng dụng đang chạy** (DB Browser for SQLite, `sqlite3.exe`, script, Excel/ODBC…).
+Cổng ghi chỉ xếp hàng các lệnh ghi **của ứng dụng**; công cụ ngoài giữ khóa ghi SQLite thì mọi thao tác lưu của người dùng phải chờ
+(tới `Default Timeout` 30 s rồi báo bận), log Warning "tác nhân ngoài cổng ghi", và sửa tay có thể làm sai token đồng thời, bản ghi chỉ-thêm
+của báo cáo (trigger chặn) hoặc tính bất biến của run phân tích. Cần sửa dữ liệu thì dừng ứng dụng, sao lưu trước
+([backup-restore.md](backup-restore.md)), sửa trên bản sao đã kiểm, rồi khôi phục. Chỉ hai thao tác ngoài được phép khi ứng dụng chạy:
+sao lưu trực tuyến bằng `tools\MSA.Backup` (chỉ đọc) và `--checkpoint` sau bản sao đêm (ADR-004 §4.7). Đọc chỉ-đọc để báo cáo thì mở
+`Mode=ReadOnly` và không giữ giao dịch đọc lâu (chặn checkpoint, WAL lớn dần).
+
+### 6.2 Khóa Data Protection bền vững (TASK-032, SP-15, ADR-004 §4.4)
+
+- Ứng dụng luôn dùng tên ứng dụng cố định `MSA.Analyzer` (đổi thư mục phát hành không làm mất hiệu lực khóa). Lần đầu triển khai bản TASK-032,
+  form đang mở từ bản cũ phải tải lại một lần.
+- Đặt `DataProtection__KeysPath=D:\MSAData\keys`. Thư mục được tạo nếu chưa có; NTFS chỉ cấp Modify cho `IIS AppPool\MSA` và Administrators.
+  Trên Windows khóa được mã hóa DPAPI (theo máy/tài khoản) → **không khôi phục được trên máy khác và không cần sao lưu thư mục khóa**;
+  mất khóa chỉ làm người dùng phải gửi lại form (sau ADR-002: đăng nhập lại).
+- Kiểm chứng trên máy phát triển (Kestrel, test `FormOpenedBeforeRestart_…`): mở Worksheet → khởi động lại ứng dụng cùng thư mục khóa → lưu thành công;
+  thư mục khóa khác → 400. **NOT VERIFIED:** recycle App Pool thật, DPAPI dưới ApplicationPoolIdentity (TASK-033).
+
+### 6.3 Log tệp Serilog (TASK-032, ADR-004 §4.5 bước 2, PO-T4, PO-T5)
+
+- Gói: `Serilog.AspNetCore` 10.0.0, `Serilog.Sinks.File` 7.0.0 (Apache-2.0). Serilog là **thêm** một đích log: console (BUG-019) và
+  Windows Event Log (mức Warning trở lên) giữ nguyên; mức log vẫn theo `Logging:LogLevel` (Production: `Microsoft.AspNetCore`, EF Core = Warning).
+- Đặt `Logging__File__Path=D:\MSALogs\msa-.log`. Tệp UTF-8 **không BOM**, mỗi ngày một tệp `msa-yyyyMMdd.log`, vượt 50 MB thì `msa-yyyyMMdd_001.log`…;
+  tệp cũ hơn 90 ngày bị xóa khi mở tệp mới (không giới hạn số tệp — giám sát dung lượng ổ theo ADR-004 §4.6).
+- Định dạng dòng: `2026-12-21 03:12:45.123Z [WRN] <category> { Id: 2701, Name: "…" } CorrelationId=00-<trace>-<span>-00 <nội dung>`.
+  `CorrelationId` trùng "Mã yêu cầu" trên trang lỗi; dùng để tìm log của một lỗi người dùng báo. Thời điểm là UTC.
+- Ứng dụng không ghi giá trị đo, nội dung tệp, cookie hay token antiforgery (đã kiểm bằng test). Thư mục log chỉ cấp Modify cho App Pool.
+
+### 6.4 `/healthz` (TASK-032, ADR-004 §4.6)
+
+- `GET`/`HEAD /healthz`, ẩn danh, trả `200 Healthy` hoặc `503 Unhealthy`, không lộ chi tiết, không lưu đệm. Phương thức khác: 405.
+- Kiểm: mở được tệp CSDL hiện có ở chế độ chỉ đọc (không tạo tệp mới) và đọc lược đồ; thư mục log ghi được (nếu có `Logging__File__Path`).
+- `AllowedHosts` và chuyển hướng HTTPS vẫn áp dụng: công cụ giám sát gọi `https://<tên DNS>/healthz` (Host đúng), mỗi phút.
+- Đã kiểm trên máy phát triển: 200 khi bình thường; 503 khi khóa quyền ghi thư mục log hoặc quyền đọc tệp CSDL, về 200 khi gỡ. **NOT VERIFIED:** trên staging (TASK-033).
 
 ## 7. Phương án lưu trữ ứng dụng **[Cần ADR]**
 
@@ -191,14 +255,30 @@ SQLite chỉ phù hợp **một máy chủ, một tiến trình**; nhiều máy 
 Ghi chú IIS (khi ADR được duyệt): App Pool "No Managed Code"; tắt Overlapped Recycle hoặc chấp nhận gián đoạn ngắn khi recycle
 (hai tiến trình cùng mở SQLite trong lúc chuyển giao); đặt Idle Time-out phù hợp ca làm việc.
 
+### 7.1 `web.config` mẫu (TASK-032, ADR-004 §4.1–4.2)
+
+Gói publish có `web.config` (nguồn: `src\MSA.Analyzer.Web\web.config`): ANCM V2 `hostingModel="inprocess"`, `processPath="dotnet"`,
+`arguments=".\MSA.Analyzer.Web.dll"`, `stdoutLogEnabled="false"`; `requestFiltering removeServerHeader="true"` với
+`requestLimits maxAllowedContentLength="30000000"` (bằng trần cứng của ứng dụng); bỏ `X-Powered-By`. Không có header bảo mật (ứng dụng tự phát)
+và không có biến môi trường (đặt ở cấp App Pool/`applicationHost.config`, vì `web.config` bị thay mỗi lần chép gói).
+`removeServerHeader` cần IIS 10 trở lên. **NOT VERIFIED:** chưa chạy trên IIS thật (TASK-033).
+
 ## 8. HTTPS và header bảo mật
 
 - Ứng dụng đã gọi `UseHttpsRedirection()` và `UseHsts()` (ngoài Development). Khi chạy chỉ HTTP, nhật ký cảnh báo
   "Failed to determine the https port for redirect" và không chuyển hướng. HSTS chỉ gửi qua HTTPS.
-- Cần chứng chỉ do CA nội bộ của nhà máy cấp cho tên máy chủ trong `AllowedHosts`. **NOT VERIFIED:** chưa thử HTTPS thật.
+- Từ TASK-032 (ADR-004 §4.3): HSTS `max-age` theo `Hsts__MaxAgeDays` (mặc định 1 ngày = `max-age=86400`), **không** `includeSubDomains`,
+  **không** `preload`; tên loopback (`localhost`, `127.0.0.1`, `[::1]`) không nhận HSTS. Cổng chuyển hướng lấy từ `ASPNETCORE_HTTPS_PORT`/`https_port`
+  (ví dụ 443 → `https://msa.<miền>/…`), nếu không có thì tự dò địa chỉ HTTPS của Kestrel. Cookie antiforgery và TempData có `Secure` khi yêu cầu qua HTTPS
+  (`Cookies__SecurePolicy`, mục 6). Mọi yêu cầu HTTP (kể cả PUT/DELETE, `/healthz`) được chuyển sang HTTPS trước khi xử lý.
+- Đã kiểm trên máy phát triển với Kestrel + chứng chỉ tự ký trong test: HTTP → 307 `https://msa.test/…`, HSTS `max-age=86400` qua HTTPS,
+  không có qua HTTP, cookie antiforgery có `secure; httponly`.
+- Cần chứng chỉ do CA nội bộ của nhà máy cấp cho tên máy chủ trong `AllowedHosts`. **NOT VERIFIED:** chứng chỉ CA nội bộ, binding IIS, trình duyệt máy khác (TASK-033).
 - Từ DEV-FIX-027A (SP-03), ứng dụng tự phát các header sau cho mọi phản hồi (kể cả tệp tĩnh và trang lỗi):
   `Content-Security-Policy` (giá trị như bên dưới), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: same-origin`; Kestrel không phát `Server: Kestrel`. Phương thức ngoài GET/HEAD/POST (ví dụ TRACE) trả 405.
+  Từ TASK-032 (BUG-037) header `Allow` của 405 liệt kê đúng phương thức của tài nguyên: trang có thao tác POST → `GET, HEAD, POST`;
+  trang chỉ xem, tệp tĩnh, `/healthz`, URL không tồn tại → `GET, HEAD` (giống phản hồi 405 khi POST tới trang chỉ xem).
   **Không** thêm lại các header này ở IIS để tránh trùng lặp; trên IIS chỉ cần bỏ `X-Powered-By` và header `Server` của IIS
   (`<requestFiltering removeServerHeader="true" />`, chưa thử trên IIS thật).
 - Mẫu IIS dưới đây chỉ còn dùng cho bản cũ trước DEV-FIX-027A (chưa thử trên IIS thật):
@@ -239,3 +319,10 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] Header bảo mật có mặt (kiểm bằng `curl -I`); HTTPS hoạt động nếu đã có chứng chỉ.
 - [ ] Đã chạy sao lưu đầu tiên và diễn tập khôi phục ([backup-restore.md](backup-restore.md)).
 - [ ] Kiểm tra trình duyệt: CSS/JS tải đủ (DevTools → Network, kích thước khác 0).
+- [ ] (TASK-032) `DataProtection__KeysPath` và `Logging__File__Path` đã đặt; log khởi động **không** có Warning "Chưa cấu hình …"; thư mục khóa/log chỉ App Pool + Administrators.
+- [ ] (TASK-032) `GET https://<tên DNS>/healthz` → `200 Healthy`; giám sát gọi mỗi phút.
+- [ ] (TASK-032) Log tệp `msa-yyyyMMdd.log` có dòng khởi động, đọc đúng tiếng Việt; log không có dòng "Thiếu tệp tĩnh trong webroot".
+- [ ] (TASK-032) Qua HTTPS: header `Strict-Transport-Security: max-age=86400` (sau 2 tuần ổn định đặt `Hsts__MaxAgeDays=365`); cookie antiforgery có `secure`.
+- [ ] (TASK-032) `web.config` trong thư mục site là bản của gói (`maxAllowedContentLength=30000000`, `removeServerHeader`); biến môi trường đặt ở cấp App Pool.
+- [ ] (TASK-032) Sao lưu "trước triển khai": `MSA.Backup backup --kind predeploy …` mã thoát 0 ([backup-restore.md](backup-restore.md) §2–3).
+- [ ] Không có công cụ ngoài nào ghi trực tiếp vào CSDL khi ứng dụng chạy (mục 6.1).
