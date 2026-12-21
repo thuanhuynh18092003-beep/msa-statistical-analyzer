@@ -4,6 +4,9 @@ using MSA.Analyzer.Core.Dashboard;
 using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Core.Studies;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.Dashboard;
 
 public sealed class IndexModel(IDashboardService dashboardService) : PageModel
@@ -19,6 +22,7 @@ public sealed class IndexModel(IDashboardService dashboardService) : PageModel
 
     public DashboardSnapshot Snapshot { get; private set; } = null!;
 
+    [RequirePermission(Permissions.StudyRead)]
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         Snapshot = await dashboardService.GetSnapshotAsync(Search, Type, Status, cancellationToken);

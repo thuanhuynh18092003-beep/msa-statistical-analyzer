@@ -5,6 +5,9 @@ using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Web.Hosting;
 using MSA.Analyzer.Web.Pages.GRR;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages;
 
 /// <summary>
@@ -14,6 +17,9 @@ namespace MSA.Analyzer.Web.Pages;
 /// </summary>
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
 [IgnoreAntiforgeryToken]
+// TASK-034 (ADR-002 §4.4 mục 1): trang lỗi ẩn danh; không có handler nên khai báo quyền ở cấp lớp.
+[Microsoft.AspNetCore.Authorization.AllowAnonymous]
+[RequirePermission(Permissions.Anonymous)]
 public sealed class StatusCodeModel : PageModel
 {
     public sealed record Message(string Title, string Detail, bool DataNotSaved);
@@ -46,6 +52,12 @@ public sealed class StatusCodeModel : PageModel
             (400, _) => new("Yêu cầu không hợp lệ", "Tham số của yêu cầu không hợp lệ. Hãy kiểm tra lại đường dẫn hoặc thao tác.", false),
             (404, _) => new("Không tìm thấy", "Không tìm thấy trang hoặc dữ liệu được yêu cầu. Dữ liệu có thể đã bị lưu trữ hoặc đường dẫn không đúng.", false),
             (405, _) => new("Phương thức không được hỗ trợ", "Phương thức HTTP của yêu cầu không được hỗ trợ.", false),
+            // TASK-034 (ADR-002 §4.4, §4.7).
+            (403, _) => new("Không có quyền thực hiện thao tác này",
+                "Tài khoản của bạn không có quyền xem trang hoặc thực hiện thao tác này. Nếu cần quyền, hãy liên hệ người quản trị hệ thống.", false),
+            (429, _) => new("Thao tác quá nhiều lần trong thời gian ngắn",
+                "Bạn đã gửi quá nhiều yêu cầu hoặc đang có một thao tác cùng loại chưa xong (tải tệp, phân tích, đăng nhập). " +
+                "Hãy chờ một lát rồi thử lại.", true),
             // DEV-FIX-031A (ADR-003 §4.5.4): lớp chặn cuối khi hết thời gian chờ cổng ghi.
             (503, _) => new("Hệ thống đang bận", MSA.Analyzer.Infrastructure.Data.WriteGate.WriteGateTimeoutException.BusyMessage, true),
             _ => new("Không thể xử lý yêu cầu", $"Máy chủ không thể xử lý yêu cầu (mã {Code}). Vui lòng thử lại.", false)

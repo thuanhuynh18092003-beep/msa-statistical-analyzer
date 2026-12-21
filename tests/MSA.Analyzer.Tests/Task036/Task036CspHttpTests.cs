@@ -134,6 +134,10 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
         using (var export = await Task026Http.ExportAsync(client, "grr", grr, grrRun, "xlsx", token))
             Assert.Equal(HttpStatusCode.OK, export.StatusCode);
         await using (var db = App.CreateDbContext()) version = await db.ReportRecords.Where(x => x.StudyId == grr).Select(x => x.Id).FirstAsync();
+        var adminId = await Task034.TestAuth.EnsureUserAsync(App.DatabasePath, Task034.TestUser.Admin);
+        using var admin = App.CreateClient(Task034.TestUser.Admin);
+        using var viewer = App.CreateClient(Task034.TestUser.Viewer);
+        using var anonymous = App.CreateAnonymousClient();
 
         var pages = new Dictionary<string, string>
         {
@@ -156,12 +160,19 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
             ["/Pages/Reports/Index.cshtml"] = "/Reports",
             ["/Pages/Reports/Preview.cshtml"] = $"/Reports/grr/{grr}/{grrRun}",
             ["/Pages/Reports/Download.cshtml"] = $"/Reports/Versions/{version}/Download",
+            // TASK-034: trang đăng nhập và quản trị (quét riêng bên dưới bằng client ẩn danh / Quản trị).
+            ["/Pages/Account/Login.cshtml"] = "/Account/Login",
+            ["/Pages/Account/Logout.cshtml"] = "/Account/Logout",
+            ["/Pages/Account/ChangePassword.cshtml"] = "/Account/ChangePassword",
+            ["/Pages/Admin/Users/Index.cshtml"] = "/Admin/Users",
+            ["/Pages/Admin/Users/Create.cshtml"] = "/Admin/Users/Create",
+            ["/Pages/Admin/Users/Edit.cshtml"] = $"/Admin/Users/{adminId}/Edit",
         };
         Assert.Equal(DevFix027cUnmatchedHandlerHttpTests.CompiledPages(), pages.Keys.Order(StringComparer.Ordinal).ToArray());
 
         var scanned = new List<string>();
         var scripts = new HashSet<string>();
-        async Task<string> Scan(string what, HttpResponseMessage response, HttpStatusCode expected)
+        async Task<string> Scan(string what, HttpResponseMessage response, HttpStatusCode expected, HttpClient? by = null)
         {
             Assert.True(response.StatusCode == expected, $"{what}: {(int)response.StatusCode}");
             Assert.StartsWith("text/html", response.Content.Headers.ContentType?.MediaType);
@@ -170,22 +181,32 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
             var violations = InlineCodeScanner.Find(html);
             Assert.True(violations.Count == 0, $"{what}:\n" + string.Join("\n", violations));
             foreach (var name in InlineCodeScanner.PageScripts(html))
-                if (scripts.Add(name)) await InlineCodeScanner.PageScriptAsync(client, html, name);
+                if (scripts.Add(name)) await InlineCodeScanner.PageScriptAsync(by ?? client, html, name);
             scanned.Add(what);
             return html;
         }
-        async Task<string> ScanGet(string url, HttpStatusCode expected = HttpStatusCode.OK)
+        async Task<string> ScanGet(string url, HttpStatusCode expected = HttpStatusCode.OK, HttpClient? by = null)
         {
-            using var response = await client.GetAsync(url);
-            return await Scan("GET " + url, response, expected);
+            using var response = await (by ?? client).GetAsync(url);
+            return await Scan("GET " + url, response, expected, by);
         }
-        async Task<string> ScanPost(string url, HttpContent content, HttpStatusCode expected)
+        async Task<string> ScanPost(string url, HttpContent content, HttpStatusCode expected, HttpClient? by = null)
         {
-            using var response = await client.PostAsync(url, content);
-            return await Scan("POST " + url, response, expected);
+            using var response = await (by ?? client).PostAsync(url, content);
+            return await Scan("POST " + url, response, expected, by);
         }
 
-        foreach (var (_, url) in pages.Where(p => p.Key is not ("/Pages/Index.cshtml" or "/Pages/Reports/Download.cshtml"))) await ScanGet(url);
+        foreach (var (_, url) in pages.Where(p => p.Key is not ("/Pages/Index.cshtml" or "/Pages/Reports/Download.cshtml") && !p.Key.StartsWith("/Pages/Admin/", StringComparison.Ordinal) &&
+                     p.Key != "/Pages/Account/Login.cshtml")) await ScanGet(url);
+        // TASK-034: trang đăng nhập (ẩn danh), quản trị người dùng (Quản trị), trang 403 thật (Người xem).
+        var login = await ScanGet(pages["/Pages/Account/Login.cshtml"], by: anonymous);
+        await ScanPost("/Account/Login", new FormUrlEncodedContent([new("__RequestVerificationToken", WebAppProcess.Antiforgery(login)),
+            new("UserName", "khong.co"), new("Password", "sai-mat-khau-1")]), HttpStatusCode.OK, anonymous);
+        foreach (var key in new[] { "/Pages/Admin/Users/Index.cshtml", "/Pages/Admin/Users/Edit.cshtml" }) await ScanGet(pages[key], by: admin);
+        var adminCreate = await ScanGet(pages["/Pages/Admin/Users/Create.cshtml"], by: admin);
+        await ScanPost("/Admin/Users/Create", new FormUrlEncodedContent([new("__RequestVerificationToken", WebAppProcess.Antiforgery(adminCreate)),
+            new("UserName", "x y"), new("TemporaryPassword", "ngan")]), HttpStatusCode.OK, admin);
+        await ScanGet("/Studies/Create", HttpStatusCode.Forbidden, viewer);
         using (var root = await client.GetAsync("/")) Assert.Equal(HttpStatusCode.Redirect, root.StatusCode);
         // Download trả tệp khi tệp lưu còn nguyên (HTML của trang chỉ render khi lỗi toàn vẹn: DownloadIntegrityErrorPage_* bên dưới).
         using (var download = await client.GetAsync(pages["/Pages/Reports/Download.cshtml"]))
@@ -232,7 +253,7 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
         await ScanGet($"/Studies/{Guid.Empty}", HttpStatusCode.NotFound);
         foreach (var code in new[] { 400, 403, 413, 429, 500, 503 }) await ScanGet($"/StatusCode/{code}");
 
-        Assert.Equal(17 + 9 + 6 + 10, scanned.Count);
+        Assert.Equal(17 + 9 + 6 + 10 + 9, scanned.Count);
         // Mọi tệp JS theo trang đều được ít nhất một trang nạp và tải được.
         Assert.Equal(["arr-import", "arr-results", "arr-worksheet", "dashboard", "grr-results", "grr-worksheet", "report-preview", "status-code", "study-form"],
             scripts.Order(StringComparer.Ordinal).ToArray());

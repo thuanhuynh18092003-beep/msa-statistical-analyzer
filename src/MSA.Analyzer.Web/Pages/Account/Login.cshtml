@@ -1,0 +1,23 @@
+@page "/Account/Login"
+@model MSA.Analyzer.Web.Pages.Account.LoginModel
+@{
+    ViewData["Title"] = "Đăng nhập";
+}
+<section class="panel auth-panel">
+    <div class="panel-heading"><div><span class="eyebrow">MSA Phân tích thống kê</span><h1 class="h4 mb-0">Đăng nhập</h1></div></div>
+    <form method="post" class="auth-form" id="login-form">
+        <input type="hidden" asp-for="ReturnUrl" />
+        @if (Model.LoggedOut) { <div class="alert alert-info" id="logged-out-message">Bạn đã đăng xuất.</div> }
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger" id="login-errors"></div>
+        <div class="mb-3">
+            <label class="form-label" asp-for="UserName">Tên đăng nhập</label>
+            <input class="form-control" asp-for="UserName" autocomplete="username" autofocus maxlength="50" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" asp-for="Password">Mật khẩu</label>
+            <input class="form-control" asp-for="Password" type="password" autocomplete="current-password" />
+        </div>
+        <button class="btn btn-primary app-button w-100" type="submit">Đăng nhập</button>
+        <p class="text-muted small mt-3 mb-0">Chưa có tài khoản hoặc quên mật khẩu: liên hệ người quản trị hệ thống. Không dùng chung tài khoản; đăng xuất khi rời máy.</p>
+    </form>
+</section>

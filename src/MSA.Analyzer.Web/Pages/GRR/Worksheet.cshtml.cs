@@ -5,7 +5,9 @@ using MSA.Analyzer.Core.GRR;
 using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Infrastructure.Services;
+using MSA.Analyzer.Core.Security;
 using MSA.Analyzer.Web.Hosting;
+using MSA.Analyzer.Web.Security;
 
 namespace MSA.Analyzer.Web.Pages.GRR;
 
@@ -14,7 +16,8 @@ namespace MSA.Analyzer.Web.Pages.GRR;
 // và được báo lỗi trên trang; yêu cầu vượt 8 MiB được đọc bỏ rồi nhận trang 413 tiếng Việt (không còn lỗi kết nối).
 [UploadRequestGuard]
 [RequestFormLimits(ValueCountLimit = WorksheetModel.MaxFormFields, MultipartBodyLengthLimit = WorksheetModel.MaxRequestBytes)]
-public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService files, GrrImportStore imports, ILogger<WorksheetModel> logger) : PageModel
+public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService files, GrrImportStore imports, ICurrentUser currentUser,
+    ILogger<WorksheetModel> logger) : PageModel
 {
     /// <summary>Số trường form tối đa: 10.000 ô đo (SPEC-GRR-LIMITS LIM-004) cộng các trường phụ (Token, WorksheetMarker, antiforgery).</summary>
     public const int MaxFormFields = GrrConfigurationLimits.MaxTotalRows + 32;
@@ -52,6 +55,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
     /// <summary>Q4: cảnh báo không chặn khi thiết kế nhỏ hơn mức khuyến nghị.</summary>
     public bool IsBelowRecommended { get; private set; }
 
+    [RequirePermission(Permissions.StudyRead)]
     public async Task<IActionResult> OnGetAsync(Guid studyId, CancellationToken ct, Guid? resultId = null)
     {
         if (!ModelState.IsValid) return NotFound();
@@ -65,6 +69,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         catch (StudyOperationException) { return NotFound(); }
     }
 
+    [RequirePermission(Permissions.WorksheetEdit)]
     public async Task<IActionResult> OnPostSaveAsync(Guid studyId, CancellationToken ct)
     {
         HasUnsavedDraft = true;
@@ -121,6 +126,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         }
     }
 
+    [RequirePermission(Permissions.WorksheetEdit)]
     public async Task<IActionResult> OnPostValidateAsync(Guid studyId, CancellationToken ct)
     {
         if (!await TryLoadAsync(studyId, ct)) return NotFound();
@@ -129,6 +135,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         return Page();
     }
 
+    [RequirePermission(Permissions.AnalysisRun)]
     public async Task<IActionResult> OnPostAnalyzeAsync(Guid studyId, CancellationToken ct)
     {
         if (!await TryLoadAsync(studyId, ct)) return NotFound();
@@ -150,6 +157,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         return Page();
     }
 
+    [RequirePermission(Permissions.WorksheetImport)]
     public async Task<IActionResult> OnPostPreviewAsync(Guid studyId, CancellationToken ct)
     {
         if (!await TryLoadAsync(studyId, ct)) return NotFound();
@@ -163,16 +171,17 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         ImportFileName = Path.GetFileName(ImportFile.FileName);
         ImportPreview = files.Parse(ImportFileName, bytes, Rows);
         if (ImportPreview.Errors.Count == 0)
-            ImportKey = imports.Add(new GrrPendingImport(studyId, Token, ImportFileName, bytes));
+            ImportKey = imports.Add(new GrrPendingImport(studyId, Token, ImportFileName, bytes, currentUser.UserId!));
         return Page();
     }
 
+    [RequirePermission(Permissions.WorksheetImport)]
     public async Task<IActionResult> OnPostConfirmAsync(Guid studyId, string importKey, bool replaceExisting, CancellationToken ct)
     {
         if (!await TryLoadAsync(studyId, ct)) return NotFound();
         if (IsOutsideLimits) return RejectOutsideLimits();
         RestoreWorksheetMeasurements();
-        var pending = imports.Get(importKey, studyId);
+        var pending = imports.Get(importKey, studyId, currentUser.UserId);
         if (pending is null)
         { ModelState.AddModelError("", "Bản xem trước đã hết hạn. Hãy tải tệp lên lại."); return Page(); }
         var preview = files.Parse(pending.FileName, pending.Bytes, Rows);
@@ -207,6 +216,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         }
     }
 
+    [RequirePermission(Permissions.WorksheetExport)]
     public async Task<IActionResult> OnGetExportAsync(Guid studyId, string? format, CancellationToken ct)
     {
         if (!ModelState.IsValid || format is not ("csv" or "xlsx")) return BadRequest();
@@ -219,6 +229,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
             File(files.ExportXlsx(rows, false), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR.xlsx");
     }
 
+    [RequirePermission(Permissions.WorksheetExport)]
     public async Task<IActionResult> OnGetTemplateAsync(Guid studyId, CancellationToken ct)
     {
         if (!ModelState.IsValid) return NotFound();

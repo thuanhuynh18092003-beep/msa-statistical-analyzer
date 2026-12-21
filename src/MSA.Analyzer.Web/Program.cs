@@ -3,6 +3,7 @@ using MSA.Analyzer.Infrastructure.DependencyInjection;
 using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Web.Hosting;
+using MSA.Analyzer.Web.Security;
 using System.Globalization;
 
 // BUG-019 (ADR-004 §4.5 bước 1): log console ghi UTF-8 cả khi stdout/stderr được chuyển hướng ra tệp hoặc pipe
@@ -24,7 +25,12 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     ContentRootPath = AppPaths.ResolveContentRoot(args, AppContext.BaseDirectory, Environment.GetEnvironmentVariable)
 });
 // SP-03/SP-10: không phát header "Server: Kestrel".
-builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+// TASK-034 (ADR-002 §4.7): tối đa 500 kết nối đồng thời (Kestrel:Limits:MaxConcurrentConnections); IIS in-process dùng giới hạn của IIS.
+builder.WebHost.ConfigureKestrel((context, options) =>
+{
+    options.AddServerHeader = false;
+    options.Limits.MaxConcurrentConnections = context.Configuration.GetValue<long?>("Kestrel:Limits:MaxConcurrentConnections") ?? 500;
+});
 
 // SP-07: Data Source tương đối được giải theo content root.
 var configuredDatabase = builder.Configuration.GetConnectionString("AnalyzerDatabase");
@@ -66,6 +72,9 @@ builder.Services.AddRazorPages().AddMvcOptions(options =>
     options.Filters.Add<RequestFailureFilter>();
     // BUG-033: POST không khớp handler của mọi trang Razor trả 405/404 thay vì dựng view với model chưa khởi tạo (500).
     options.Filters.Add(new RejectUnmatchedHandlerAttribute());
+    // TASK-034 (ADR-002 §4.4 mục 2–3): quyền cấp trang trước UploadRequestGuard (800 < 950), quyền theo handler sau khi chọn handler.
+    options.Filters.Add<PagePermissionAuthorizationFilter>(PagePermissionAuthorizationFilter.FilterOrder);
+    options.Filters.Add<HandlerPermissionPageFilter>(-1000);
     // SP-01: Worksheet GR&R gắn tới 10.000 ô vào một danh sách; giới hạn mặc định của MVC là 1.024 phần tử.
     options.MaxModelBindingCollectionSize = MSA.Analyzer.Web.Pages.GRR.WorksheetModel.MaxFormFields;
     var messages = options.ModelBindingMessageProvider;
@@ -88,6 +97,9 @@ builder.Services.AddSingleton<RequestLimitLogger>();
 builder.Services.AddSingleton<MSA.Analyzer.Web.Pages.ARR.ArrImportStore>();
 // SP-12: bộ đệm xem trước GR&R có giới hạn dung lượng/số mục/thời hạn.
 builder.Services.AddSingleton<MSA.Analyzer.Web.Pages.GRR.GrrImportStore>();
+// TASK-034 (ADR-002 §4.1–4.5): Identity cục bộ, cookie đăng nhập, mặc định từ chối; §4.7: giới hạn tần suất, số lượt đọc bỏ đồng thời.
+builder.Services.AddAnalyzerAuthentication(deployment, AuthenticationSettings.Read(builder.Configuration));
+builder.Services.AddAnalyzerRateLimiting(RateLimitSettings.Read(builder.Configuration));
 
 var app = builder.Build();
 
@@ -112,6 +124,11 @@ await using (var scope = app.Services.CreateAsyncScope())
     var dbContext = scope.ServiceProvider.GetRequiredService<AnalyzerDbContext>();
     await dbContext.Database.MigrateAsync();
 }
+
+// TASK-034 (ADR-002 §4.5): lệnh một lần tạo tài khoản Quản trị; chạy xong thì thoát, không mở cổng HTTP.
+if (AdminCommand.IsRequested(args))
+    return await AdminCommand.RunAsync(app.Services, args, Environment.GetEnvironmentVariable, Console.In, Console.IsInputRedirected,
+        Console.Out, Console.Error);
 
 // DEV-FIX-031A (ADR-003 §4.5.7(2)): dấu vết tiến trình cạnh tệp CSDL; nhiều tiến trình cùng dùng CSDL thì log Warning (không chặn).
 // TASK-040 (ADR-003 §4.5.10, IM-D1): luôn ghi, bất kể Database:WriteGate:Enabled — MSA.Backup restore dựa vào tệp này (BUG-039).
@@ -142,14 +159,19 @@ app.UseRequestLocalization(options =>
 app.UseRouting();
 // SP-11, BUG-037: 405 cho phương thức ngoài GET/HEAD/POST, header Allow theo endpoint đã khớp (cần sau UseRouting).
 app.UseAllowedHttpMethods();
+// TASK-034: xác thực trước giới hạn tần suất (phân vùng theo UserId); giới hạn trước ủy quyền (ẩn danh bị giới hạn theo IP).
+app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
-app.MapAnalyzerHealthChecks();
+// ADR-004 §4.6, ADR-002 §4.4 mục 1: /healthz và tệp tĩnh ẩn danh.
+app.MapAnalyzerHealthChecks().AllowAnonymous();
 // TASK-032: tệp tĩnh có trong manifest nhưng thiếu trong webroot → 404 (không 200 rỗng).
 app.MapStaticAssets().RequirePhysicalFiles(app.Environment.WebRootFileProvider,
-    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(StaticAssetGuard).FullName!));
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(StaticAssetGuard).FullName!)).AllowAnonymous();
 app.MapRazorPages().WithStaticAssets();
 
 app.Run();
+return 0;
 
 public partial class Program
 {

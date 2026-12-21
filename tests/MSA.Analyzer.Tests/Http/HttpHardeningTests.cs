@@ -246,7 +246,7 @@ public sealed partial class HttpHardeningTests(WebAppFixture fixture)
         // Gửi header rồi chỉ gửi phần đầu, đọc phản hồi trước khi máy chủ đóng kết nối.
         // BUG-041 (TASK-036): đọc song song ngay sau header và thử lại khi kết nối bị hủy trước khi nhận byte nào (xem OversizedUploadClient).
         var (raw, attempts) = await OversizedUploadClient.SendAsync(App.BaseAddress.Host, App.BaseAddress.Port, App.BaseAddress.Authority, path,
-            UploadLimits.MaxDrainBytes + 1);
+            UploadLimits.MaxDrainBytes + 1, extraHeaders: await App.CookieHeaderAsync()); // TASK-034: phiên đăng nhập Kỹ sư MSA
         Assert.InRange(attempts.Count, 1, OversizedUploadClient.DefaultAttempts);
         var text = WebUtility.HtmlDecode(raw);
         Assert.StartsWith("HTTP/1.1 413", text);

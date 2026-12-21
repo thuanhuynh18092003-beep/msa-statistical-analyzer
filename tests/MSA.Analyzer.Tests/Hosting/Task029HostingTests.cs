@@ -45,7 +45,7 @@ public sealed class Task029HostingTests
     }
 
     private static UploadRequestGuard Guard() => new(new RequestLimitLogger(
-        new ListLogger<RequestLimitLogger>(), new ManualTimeProvider(DateTimeOffset.UnixEpoch)));
+        new ListLogger<RequestLimitLogger>(), new ManualTimeProvider(DateTimeOffset.UnixEpoch)), new UploadDrainSlots(4));
 
     /// <summary>
     /// Mutant M36: yêu cầu không khai báo Content-Length (chunked) hoặc khai báo ≤ 8 MiB phải bị đặt giới hạn thân 8 MiB

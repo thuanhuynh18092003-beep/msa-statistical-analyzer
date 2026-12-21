@@ -1,0 +1,13 @@
+@page "/Account/Logout"
+@model MSA.Analyzer.Web.Pages.Account.LogoutModel
+@{
+    ViewData["Title"] = "Đăng xuất";
+}
+<section class="panel auth-panel">
+    <div class="panel-heading"><div><span class="eyebrow">Tài khoản</span><h1 class="h4 mb-0">Đăng xuất</h1></div></div>
+    <form method="post" class="auth-form" id="logout-form">
+        <p>Bạn đang đăng nhập với tài khoản <strong>@User.Identity?.Name</strong>. Đăng xuất khỏi máy này?</p>
+        <button class="btn btn-primary app-button" type="submit">Đăng xuất</button>
+        <a class="btn btn-light border" asp-page="/Dashboard/Index">Quay lại</a>
+    </form>
+</section>

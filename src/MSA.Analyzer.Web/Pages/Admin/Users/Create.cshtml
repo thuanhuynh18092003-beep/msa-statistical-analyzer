@@ -1,0 +1,22 @@
+@page "/Admin/Users/Create"
+@model MSA.Analyzer.Web.Pages.Admin.Users.CreateModel
+@{
+    ViewData["Title"] = "Tạo tài khoản";
+}
+<div class="page-heading"><div><span class="eyebrow">Quản trị</span><h1>Tạo tài khoản</h1><p>Không có đăng ký tự do: chỉ Quản trị tạo tài khoản. Mật khẩu tạm phải đổi ở lần đăng nhập đầu.</p></div><a class="btn btn-light border" asp-page="/Admin/Users/Index">Hủy</a></div>
+<form method="post" class="study-form panel" id="create-user-form">
+    <div class="form-section">
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert"></div>
+        <div class="row g-3">
+            <div class="col-md-6"><label class="form-label" asp-for="UserName">Tên đăng nhập</label><input class="form-control" asp-for="UserName" maxlength="50" autocomplete="off" /><div class="form-text">Chữ cái không dấu, chữ số, - . _ @@ (tối đa 50 ký tự).</div></div>
+            <div class="col-md-6"><label class="form-label" asp-for="DisplayName">Tên hiển thị</label><input class="form-control" asp-for="DisplayName" maxlength="100" /></div>
+            <div class="col-md-6"><label class="form-label" asp-for="TemporaryPassword">Mật khẩu tạm</label><input class="form-control" asp-for="TemporaryPassword" type="password" autocomplete="new-password" /><div class="form-text">Tối thiểu @MSA.Analyzer.Infrastructure.Identity.AnalyzerIdentity.PasswordMinLength ký tự, không trùng tên đăng nhập.</div></div>
+            <div class="col-md-6"><label class="form-label" asp-for="ConfirmPassword">Nhập lại mật khẩu tạm</label><input class="form-control" asp-for="ConfirmPassword" type="password" autocomplete="new-password" /></div>
+        </div>
+    </div>
+    <div class="form-section">
+        <h2 class="h6">Vai trò</h2>
+        <partial name="_RoleChoices" model="Model.SelectedRoles" />
+    </div>
+    <div class="form-actions"><a class="btn btn-light border" asp-page="/Admin/Users/Index">Hủy</a><button class="btn btn-primary app-button" type="submit">Tạo tài khoản</button></div>
+</form>

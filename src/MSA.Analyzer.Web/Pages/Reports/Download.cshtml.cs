@@ -2,6 +2,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Infrastructure.Services;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.Reports;
 
 /// <summary>
@@ -18,6 +21,7 @@ public sealed class DownloadModel(ReportVersionService reports) : PageModel
     /// <summary>True chỉ khi byte đã lưu không khớp SHA-256 (trang lỗi toàn vẹn, HTTP 500).</summary>
     public bool IntegrityFailed { get; private set; }
 
+    [RequirePermission(Permissions.ReportExport)]
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";

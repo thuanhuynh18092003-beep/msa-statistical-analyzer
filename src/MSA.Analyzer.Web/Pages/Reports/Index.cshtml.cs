@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Services;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.Reports;
 
 /// <summary>
@@ -26,6 +29,7 @@ public sealed partial class IndexModel(ReportVersionService reports) : PageModel
     public bool HasFilter => !string.IsNullOrWhiteSpace(Search) || Type is not null || Format is not null ||
         FromDate is not null || ToDate is not null || StudyId is not null || RunId is not null;
 
+    [RequirePermission(Permissions.StudyRead)]
     public async Task OnGetAsync(CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";

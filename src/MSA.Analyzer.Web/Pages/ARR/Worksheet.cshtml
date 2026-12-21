@@ -33,12 +33,15 @@
         <p class="text-danger">Bản ghi không hợp lệ: @Model.Summary.InvalidAssessments đánh giá, @Model.Summary.InvalidReferences chuẩn.</p>
     }
     <div class="d-flex flex-wrap gap-3 mt-2">
-        @if (!study.IsArchived)
+        @if (!study.IsArchived && User.HasPermission(Permissions.WorksheetImport))
         {
             <a asp-page="./Import" asp-route-studyId="@study.Id">Nhập CSV/XLSX</a>
         }
+        @if (User.HasPermission(Permissions.WorksheetExport))
+        {
         <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@study.Id" asp-route-format="csv">Xuất CSV</a>
         <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@study.Id" asp-route-format="xlsx">Xuất XLSX</a>
+        }
     </div>
 </section>
 @if (TempData["ArrSaved"] is string message)
@@ -52,7 +55,7 @@
     <p class="alert alert-danger" role="alert">@analysisError</p>
 }
 <div class="d-flex align-items-center gap-3 mb-3">
-    @if (!study.IsArchived)
+    @if (!study.IsArchived && User.HasPermission(Permissions.AnalysisRun))
     {
         <form method="post" asp-page-handler="Analyze" asp-route-studyId="@study.Id" asp-route-pageNumber="@sheet.PageNumber" id="arr-analyze-form">
             <input type="hidden" name="Token" value="@study.ConcurrencyToken" />
@@ -100,7 +103,7 @@
                 </div>
             </section>
         }
-        @if (!study.IsArchived)
+        @if (!study.IsArchived && User.HasPermission(Permissions.WorksheetEdit))
         {
             <button class="btn btn-primary app-button" type="submit">Lưu bản nháp</button>
         }

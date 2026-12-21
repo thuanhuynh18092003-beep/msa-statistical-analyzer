@@ -12,7 +12,9 @@
         if (!event.target.matches('.measurement')) return;
         dirty = true;
         state.textContent = 'Thay đổi chưa lưu';
-        document.querySelector('#analyze-form button').disabled = true;
+        // TASK-034: nút Phân tích không có khi người dùng không có quyền analysis.run.
+        const analyzeButton = document.querySelector('#analyze-form button');
+        if (analyzeButton) analyzeButton.disabled = true;
         document.getElementById('completed-count').textContent = inputs.filter(input => input.value.trim()).length;
     });
     const blockIfDirty = event => {
@@ -48,7 +50,7 @@
         }
     });
     for (const id of ['import-form', 'analyze-form'])
-        document.getElementById(id).addEventListener('submit', blockIfDirty);
+        document.getElementById(id)?.addEventListener('submit', blockIfDirty);
 
     window.addEventListener('beforeunload', event => {
         if (dirty && !submitting) {

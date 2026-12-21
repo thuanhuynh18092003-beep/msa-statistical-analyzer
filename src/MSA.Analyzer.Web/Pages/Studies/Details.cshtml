@@ -7,7 +7,7 @@
 <div class="page-heading">
     <div><span class="eyebrow">Chi tiết nghiên cứu</span><h1>@(Model.Study.ProcessName ?? Model.Study.Name)</h1><p>Model: @(Model.Study.ModelCode ?? "Chưa cập nhật") · Công đoạn: @(Model.Study.ProcessCode ?? "Chưa cập nhật")</p></div>
     <div class="d-flex gap-2">
-        @if (!Model.Study.IsArchived) { <a class="btn btn-light border" asp-page="/Studies/Edit" asp-route-id="@Model.Study.Id">Chỉnh sửa</a> }
+        @if (!Model.Study.IsArchived && User.HasPermission(Permissions.StudyEdit)) { <a class="btn btn-light border" asp-page="/Studies/Edit" asp-route-id="@Model.Study.Id">Chỉnh sửa</a> }
         @if (!Model.Study.IsArchived || Model.Study.Type == StudyType.Arr)
         {
             <a class="btn btn-primary app-button" asp-page="@(Model.Study.Type == StudyType.Grr ? "/GRR/Worksheet" : "/ARR/Worksheet")" asp-route-studyId="@Model.Study.Id">Mở bảng dữ liệu</a>

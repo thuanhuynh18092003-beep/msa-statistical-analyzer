@@ -1,0 +1,45 @@
+@page "/Admin/Users"
+@using MSA.Analyzer.Core.Security
+@model MSA.Analyzer.Web.Pages.Admin.Users.IndexModel
+@{
+    ViewData["Title"] = "Quản trị người dùng";
+}
+<div class="page-heading">
+    <div><span class="eyebrow">Quản trị</span><h1>Người dùng</h1><p>Tạo tài khoản, gán vai trò, đặt lại mật khẩu, khóa hoặc mở khóa. Không xóa tài khoản: vô hiệu hóa để giữ dấu vết.</p></div>
+    <a class="btn btn-primary app-button" asp-page="/Admin/Users/Create" id="create-user">+ Tạo tài khoản</a>
+</div>
+@if (TempData["Success"] is string success) { <div class="alert alert-success">@success</div> }
+@if (Model.ActiveAdmins < 2) { <div class="alert alert-warning" id="admin-count-warning">Hiện có @Model.ActiveAdmins tài khoản Quản trị đang hoạt động. Nên có ít nhất 2 để không bị khóa ngoài khi quên mật khẩu.</div> }
+<section class="panel">
+    <div class="panel-heading"><div><span class="eyebrow">Tài khoản</span><h2>@Model.Accounts.Count tài khoản</h2></div></div>
+    @if (Model.Accounts.Count == 0)
+    {
+        <div class="empty-state"><div class="empty-icon">+</div><h3>Chưa có tài khoản</h3><p>Tạo tài khoản đầu tiên.</p></div>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table app-table align-middle mb-0" id="users-table">
+                <thead><tr><th>Tên đăng nhập</th><th>Tên hiển thị</th><th>Vai trò</th><th>Trạng thái</th><th>Ngày tạo</th><th class="text-end">Thao tác</th></tr></thead>
+                <tbody>
+                @foreach (var account in Model.Accounts)
+                {
+                    <tr class="@(account.IsActive ? null : "archived-row")" data-user-name="@account.UserName">
+                        <td><span class="study-code">@account.UserName</span></td>
+                        <td>@account.DisplayName</td>
+                        <td>@string.Join(", ", account.Roles.Select(Roles.DisplayName))</td>
+                        <td>
+                            @if (!account.IsActive) { <span class="status-chip archived-chip">Đã vô hiệu hóa</span> }
+                            else if (account.IsLockedOut) { <span class="status-chip draft">Tạm khóa (đăng nhập sai)</span> }
+                            else { <span class="status-chip analyzed">Đang hoạt động</span> }
+                            @if (account.MustChangePassword) { <small class="d-block text-muted">Mật khẩu tạm</small> }
+                        </td>
+                        <td>@DisplayFormat.UtcTimestampWithZone(account.CreatedAtUtc)</td>
+                        <td class="text-end"><a class="btn btn-sm btn-light border" asp-page="/Admin/Users/Edit" asp-route-id="@account.Id">Sửa</a></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</section>

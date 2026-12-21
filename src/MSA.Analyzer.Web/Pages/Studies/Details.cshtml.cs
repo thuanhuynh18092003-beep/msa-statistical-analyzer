@@ -5,6 +5,9 @@ using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Web.ViewModels;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.Studies;
 
 public sealed class DetailsModel(IStudyService studyService, ReportVersionService reports) : PageModel
@@ -13,6 +16,7 @@ public sealed class DetailsModel(IStudyService studyService, ReportVersionServic
     /// <summary>TASK-026: 5 phiên bản báo cáo mới nhất của Study.</summary>
     public IssuedReportsBlock IssuedReports { get; private set; } = null!;
 
+    [RequirePermission(Permissions.StudyRead)]
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken cancellationToken)
     {
         var study = await studyService.GetAsync(id, cancellationToken);

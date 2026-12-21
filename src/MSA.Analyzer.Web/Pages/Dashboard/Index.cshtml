@@ -12,7 +12,7 @@
 
 <div class="page-heading">
     <div><span class="eyebrow">Tổng quan trực tiếp</span><h1>Bảng điều khiển phân tích</h1><p>Các chỉ số vận hành được tính trực tiếp từ cơ sở dữ liệu nghiên cứu.</p></div>
-    <a class="btn btn-primary app-button" asp-page="/Studies/Create">+ Tạo nghiên cứu</a>
+    @if (User.HasPermission(Permissions.StudyCreate)) { <a class="btn btn-primary app-button" asp-page="/Studies/Create">+ Tạo nghiên cứu</a> }
 </div>
 
 <form method="get" class="filter-bar mb-4">

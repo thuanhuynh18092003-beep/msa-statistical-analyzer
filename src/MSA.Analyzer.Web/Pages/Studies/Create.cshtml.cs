@@ -4,6 +4,9 @@ using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.Studies;
 
 public sealed class CreateModel(IStudyService studyService, ILogger<CreateModel> logger) : PageModel
@@ -11,6 +14,7 @@ public sealed class CreateModel(IStudyService studyService, ILogger<CreateModel>
     [BindProperty]
     public StudySaveRequest Input { get; set; } = new();
 
+    [RequirePermission(Permissions.StudyCreate)]
     public void OnGet(StudyType? type)
     {
         if (type.HasValue)
@@ -21,6 +25,7 @@ public sealed class CreateModel(IStudyService studyService, ILogger<CreateModel>
         }
     }
 
+    [RequirePermission(Permissions.StudyCreate)]
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
         // SPEC-GRR-LIMITS: hiện lỗi giới hạn GR&R cùng các lỗi khác; StudyService.CreateAsync vẫn kiểm lại (LIM-010).

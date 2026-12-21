@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
+using MSA.Analyzer.Infrastructure.Identity;
 using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Infrastructure.Services;
 
@@ -45,6 +46,11 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(ReadReportStorageOptions(configuration));
         services.AddScoped<ReportVersionService>();
+        // TASK-034 (ADR-002 §4.1, §4.4 mục 4): Identity cục bộ trên AnalyzerDbContext; người dùng hiện hành qua ICurrentUser
+        // (tầng Web đăng ký bản đọc từ HttpContext, bản này chỉ là mặc định khi không có HTTP).
+        services.AddAnalyzerIdentityCore();
+        services.TryAddScoped<MSA.Analyzer.Core.Security.ICurrentUser, NoCurrentUser>();
+        services.AddScoped<UserAdministrationService>();
 
         return services;
     }

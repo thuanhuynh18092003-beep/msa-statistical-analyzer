@@ -4,6 +4,9 @@ using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.Studies;
 
 public sealed class IndexModel(IStudyService studyService, ILogger<IndexModel> logger) : PageModel
@@ -15,6 +18,7 @@ public sealed class IndexModel(IStudyService studyService, ILogger<IndexModel> l
     [BindProperty(SupportsGet = true)] public int PageNumber { get; set; } = 1;
     public PagedResult<StudySummary> Studies { get; private set; } = null!;
 
+    [RequirePermission(Permissions.StudyRead)]
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         Studies = await studyService.SearchAsync(
@@ -22,6 +26,7 @@ public sealed class IndexModel(IStudyService studyService, ILogger<IndexModel> l
             cancellationToken);
     }
 
+    [RequirePermission(Permissions.StudyCreate)]
     public async Task<IActionResult> OnPostDuplicateAsync(Guid id, CancellationToken cancellationToken)
     {
         try
@@ -43,6 +48,7 @@ public sealed class IndexModel(IStudyService studyService, ILogger<IndexModel> l
         }
     }
 
+    [RequirePermission(Permissions.StudyArchive)]
     public async Task<IActionResult> OnPostArchiveAsync(
         Guid id,
         Guid concurrencyToken,

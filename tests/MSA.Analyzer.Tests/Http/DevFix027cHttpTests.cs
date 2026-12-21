@@ -30,7 +30,8 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
         UnnamedPostHandler
     }
 
-    private sealed record PageCase(string Url, Expect Expect, HttpStatusCode Get);
+    /// <param name="Admin">TASK-034: trang quản trị người dùng, gửi bằng client Quản trị (Kỹ sư MSA không có quyền user.manage).</param>
+    private sealed record PageCase(string Url, Expect Expect, HttpStatusCode Get, bool Admin = false);
 
     /// <summary>Định danh trang Razor (<c>/Pages/…cshtml</c>) trong assembly MSA.Analyzer.Web.</summary>
     internal static string[] CompiledPages() =>
@@ -52,6 +53,9 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             Assert.Equal(HttpStatusCode.OK, export.StatusCode);
         Guid version;
         await using (var db = App.CreateDbContext()) version = await db.ReportRecords.Where(x => x.StudyId == grr).Select(x => x.Id).SingleAsync();
+        var adminId = await Task034.TestAuth.EnsureUserAsync(App.DatabasePath, Task034.TestUser.Admin);
+        using var admin = App.CreateClient(Task034.TestUser.Admin);
+        var adminToken = WebAppProcess.Antiforgery(await admin.GetStringAsync("/Admin/Users/Create"));
 
         var cases = new Dictionary<string, PageCase>
         {
@@ -74,6 +78,13 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             ["/Pages/Reports/Index.cshtml"] = new("/Reports", Expect.MethodNotAllowed, HttpStatusCode.OK),
             ["/Pages/Reports/Preview.cshtml"] = new($"/Reports/grr/{grr}/{grrRun}", Expect.NotFound, HttpStatusCode.OK),
             ["/Pages/Reports/Download.cshtml"] = new($"/Reports/Versions/{version}/Download", Expect.MethodNotAllowed, HttpStatusCode.OK),
+            // TASK-034
+            ["/Pages/Account/Login.cshtml"] = new("/Account/Login", Expect.UnnamedPostHandler, HttpStatusCode.Redirect),
+            ["/Pages/Account/Logout.cshtml"] = new("/Account/Logout", Expect.UnnamedPostHandler, HttpStatusCode.OK),
+            ["/Pages/Account/ChangePassword.cshtml"] = new("/Account/ChangePassword", Expect.UnnamedPostHandler, HttpStatusCode.OK),
+            ["/Pages/Admin/Users/Index.cshtml"] = new("/Admin/Users", Expect.MethodNotAllowed, HttpStatusCode.OK, Admin: true),
+            ["/Pages/Admin/Users/Create.cshtml"] = new("/Admin/Users/Create", Expect.UnnamedPostHandler, HttpStatusCode.OK, Admin: true),
+            ["/Pages/Admin/Users/Edit.cshtml"] = new($"/Admin/Users/{adminId}/Edit", Expect.NotFound, HttpStatusCode.OK, Admin: true),
         };
         Assert.Equal(CompiledPages(), cases.Keys.Order(StringComparer.Ordinal).ToArray());
 
@@ -83,7 +94,7 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
 
         // Đường dẫn hợp lệ (GET đúng mã mong đợi), để 404 dưới đây chắc chắn do handler không khớp chứ không do Id sai.
         foreach (var (page, c) in cases)
-            using (var get = await client.GetAsync(c.Url))
+            using (var get = await (c.Admin ? admin : client).GetAsync(c.Url))
                 Assert.True(get.StatusCode == c.Get, $"GET {c.Url} ({page}): {(int)get.StatusCode}");
 
         long studies, records;
@@ -94,8 +105,8 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
         foreach (var query in new[] { "", "?handler=Xyz", "?handler=", "?handler=Get" })
         {
             var url = c.Url + query;
-            using var response = await client.PostAsync(url, new FormUrlEncodedContent(
-                [new("__RequestVerificationToken", token), new("format", "pdf"), new("pageNumber", "1"), new("id", grr.ToString())]));
+            using var response = await (c.Admin ? admin : client).PostAsync(url, new FormUrlEncodedContent(
+                [new("__RequestVerificationToken", c.Admin ? adminToken : token), new("format", "pdf"), new("pageNumber", "1"), new("id", grr.ToString())]));
             var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
             if (c.Expect == Expect.MethodNotAllowed)
             {
@@ -111,7 +122,7 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             Assert.Null(response.Content.Headers.ContentDisposition);
             checkedUrls++;
         }
-        Assert.Equal(16 * 4, checkedUrls);
+        Assert.Equal(18 * 4, checkedUrls);
         await using (var db = App.CreateDbContext())
             Assert.Equal((studies, records), (await db.AnalysisStudies.CountAsync(), (long)await db.ReportRecords.CountAsync()));
 

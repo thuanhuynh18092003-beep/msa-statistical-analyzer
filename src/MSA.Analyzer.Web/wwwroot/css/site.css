@@ -210,3 +210,12 @@ a { text-decoration: none; }
 .import-file-input { max-width: 350px; }
 /* AR&R Results: khung biểu đồ cao 340 px; chiều rộng tối thiểu theo số người đánh giá đặt bằng JS từ data-min-width (CSSOM). */
 .arr-chart-box { min-width: 300px; height: 340px; }
+
+/* TASK-034 (ADR-002): đăng nhập, người dùng hiện hành, trang quản trị người dùng. */
+.topbar-user { display: flex; align-items: center; gap: 10px; }
+.topbar-user form { margin: 0; }
+.topbar-user-text { display: flex; flex-direction: column; text-align: right; line-height: 1.2; }
+.topbar-user-text small { color: #8793a2; font-size: .7rem; }
+.auth-panel { max-width: 460px; margin: 24px auto; }
+.auth-form { padding: 24px; }
+@media (max-width: 767.98px) { .topbar-user-text { display: none; } }

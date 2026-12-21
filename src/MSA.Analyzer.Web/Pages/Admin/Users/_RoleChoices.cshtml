@@ -1,0 +1,8 @@
+@model List<string>
+@foreach (var role in MSA.Analyzer.Web.Pages.Admin.Users.RoleChoices.All)
+{
+    <div class="form-check mb-2">
+        <input class="form-check-input" type="checkbox" name="SelectedRoles" value="@role.Code" id="role-@role.Code" checked="@Model.Contains(role.Code)" />
+        <label class="form-check-label" for="role-@role.Code"><strong>@role.Name</strong> <span class="text-muted small">— @role.Description</span></label>
+    </div>
+}

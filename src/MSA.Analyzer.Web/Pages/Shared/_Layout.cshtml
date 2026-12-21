@@ -19,6 +19,8 @@
             </div>
             <div class="offcanvas-body d-flex flex-column p-0">
                 <nav class="sidebar-nav">
+                    @if (User.HasPermission(Permissions.StudyRead) && !User.MustChangePassword())
+                    {
                     <span class="nav-section">Không gian làm việc</span>
                     <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Dashboard") || Context.Request.Path == "/" ? "active" : null)" asp-page="/Dashboard/Index"><span class="nav-icon">T</span>Tổng quan</a>
                     <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Studies") ? "active" : null)" asp-page="/Studies/Index"><span class="nav-icon">N</span>Quản lý nghiên cứu</a>
@@ -26,6 +28,12 @@
                     <a class="nav-link @(Context.Request.Path.StartsWithSegments("/GRR") ? "active" : null)" asp-page="/GRR/Index"><span class="nav-icon">G</span>Phân tích GR&amp;R</a>
                     <a class="nav-link @(Context.Request.Path.StartsWithSegments("/ARR") ? "active" : null)" asp-page="/ARR/Index"><span class="nav-icon">A</span>Phân tích AR&amp;R</a>
                     <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Reports") ? "active" : null)" asp-page="/Reports/Index"><span class="nav-icon">B</span>Báo cáo</a>
+                    }
+                    @if (User.HasPermission(Permissions.UserManage) && !User.MustChangePassword())
+                    {
+                    <span class="nav-section mt-4">Quản trị</span>
+                    <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Admin/Users") ? "active" : null)" asp-page="/Admin/Users/Index" id="nav-admin-users"><span class="nav-icon">U</span>Người dùng</a>
+                    }
                 </nav>
                 <div class="sidebar-status mt-auto">
                     <span class="status-dot"></span>
@@ -40,7 +48,19 @@
                     <span></span><span></span><span></span><span class="visually-hidden">Mở điều hướng</span>
                 </button>
                 <div><span class="topbar-label">Chất lượng sản xuất</span><strong>Phân tích hệ thống đo lường</strong></div>
-                <div class="topbar-badge ms-auto">.NET 10</div>
+                @if (User.IsSignedIn())
+                {
+                    @* TASK-034 (ADR-002 §5, §6): tên người đang đăng nhập hiển thị rõ trên mọi trang (máy dùng chung); đăng xuất bằng POST. *@
+                    <div class="topbar-user ms-auto" id="current-user">
+                        <div class="topbar-user-text"><strong id="current-user-name">@User.DisplayName()</strong><small>@User.Identity?.Name · @User.RoleDisplayNames()</small></div>
+                        <a class="btn btn-sm btn-light border" asp-page="/Account/ChangePassword" id="change-password-link">Đổi mật khẩu</a>
+                        <form method="post" asp-page="/Account/Logout" id="logout-form-topbar"><button class="btn btn-sm btn-dark" type="submit">Đăng xuất</button></form>
+                    </div>
+                }
+                else
+                {
+                    <div class="topbar-badge ms-auto">.NET 10</div>
+                }
             </header>
             <main class="content" role="main">@RenderBody()</main>
             <footer class="app-footer"><span>&copy; 2026 MSA Statistical Analyzer</span><span>Cơ sở dữ liệu nghiên cứu đang hoạt động</span></footer>

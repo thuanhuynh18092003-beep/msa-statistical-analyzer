@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Web.ViewModels;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.ARR;
 
 public sealed class ResultsModel(ArrAnalysisService analysis, ReportVersionService reports) : PageModel
@@ -12,6 +15,7 @@ public sealed class ResultsModel(ArrAnalysisService analysis, ReportVersionServi
     /// <summary>TASK-026: 5 phiên bản báo cáo mới nhất lập từ run đang xem.</summary>
     public IssuedReportsBlock IssuedReports { get; private set; } = null!;
 
+    [RequirePermission(Permissions.StudyRead)]
     public async Task<IActionResult> OnGetAsync(Guid studyId, Guid resultId, int pageNumber = 1, CancellationToken ct = default)
     {
         var result = await analysis.GetAsync(studyId, resultId, ct);

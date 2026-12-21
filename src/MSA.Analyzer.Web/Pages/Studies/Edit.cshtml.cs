@@ -4,6 +4,9 @@ using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.Studies;
 
 public sealed class EditModel(IStudyService studyService, ILogger<EditModel> logger) : PageModel
@@ -17,6 +20,7 @@ public sealed class EditModel(IStudyService studyService, ILogger<EditModel> log
     /// <summary>LIM-025: cảnh báo Study GR&amp;R cũ có cấu hình đã lưu ngoài giới hạn.</summary>
     public string? LimitsWarning { get; private set; }
 
+    [RequirePermission(Permissions.StudyEdit)]
     public async Task<IActionResult> OnGetAsync(Guid id, CancellationToken cancellationToken)
     {
         var study = await studyService.GetAsync(id, cancellationToken);
@@ -38,6 +42,7 @@ public sealed class EditModel(IStudyService studyService, ILogger<EditModel> log
         return Page();
     }
 
+    [RequirePermission(Permissions.StudyEdit)]
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
         var current = await studyService.GetAsync(Id, cancellationToken);

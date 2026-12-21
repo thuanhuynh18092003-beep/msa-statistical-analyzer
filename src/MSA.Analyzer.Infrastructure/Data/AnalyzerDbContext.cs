@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
@@ -5,7 +7,13 @@ using MSA.Analyzer.Infrastructure.Entities;
 
 namespace MSA.Analyzer.Infrastructure.Data;
 
-public sealed class AnalyzerDbContext : DbContext
+/// <summary>
+/// TASK-034 (ADR-002 §5): kế thừa <see cref="IdentityDbContext{TUser, TRole, TKey}"/> trên cùng tệp CSDL thay cho DbContext riêng cho
+/// Identity, để mọi lệnh ghi của Identity (đăng nhập sai, khóa, đổi mật khẩu, gán vai trò) cũng đi qua cổng ghi FIFO và bộ canh lệnh ghi
+/// (ADR-003 §4.5) và nằm được trong cùng giao dịch với thao tác quản trị nhiều bước. Bảng hiện có không đổi; migration chỉ thêm bảng
+/// <c>AspNet*</c> và 5 vai trò cố định.
+/// </summary>
+public sealed class AnalyzerDbContext : IdentityDbContext<ApplicationUser, IdentityRole, string>
 {
     /// <summary>
     /// ADR-003 §4.5: mọi <see cref="AnalyzerDbContext"/> đều đi qua cổng ghi. Tạo qua DI thì dùng cấu hình đã đăng ký
@@ -58,8 +66,29 @@ public sealed class AnalyzerDbContext : DbContext
     public DbSet<ArrReference> ArrReferences => Set<ArrReference>();
     public DbSet<ArrAnalysisRun> ArrAnalysisRuns => Set<ArrAnalysisRun>();
 
+    /// <summary>
+    /// Vai trò cố định (ADR-002 §4.2) gieo bằng migration (Id và ConcurrencyStamp cố định, không phụ thuộc lần khởi động).
+    /// </summary>
+    public static readonly IReadOnlyList<IdentityRole> SeedRoles =
+    [
+        Role("8a1f0c52-34d1-4b0e-9f51-7e2c1d6b0a01", Core.Security.Roles.Admin),
+        Role("8a1f0c52-34d1-4b0e-9f51-7e2c1d6b0a02", Core.Security.Roles.MsaEngineer),
+        Role("8a1f0c52-34d1-4b0e-9f51-7e2c1d6b0a03", Core.Security.Roles.DataEntry),
+        Role("8a1f0c52-34d1-4b0e-9f51-7e2c1d6b0a04", Core.Security.Roles.Approver),
+        Role("8a1f0c52-34d1-4b0e-9f51-7e2c1d6b0a05", Core.Security.Roles.Viewer)
+    ];
+
+    private static IdentityRole Role(string id, string name) =>
+        new() { Id = id, Name = name, NormalizedName = name.ToUpperInvariant(), ConcurrencyStamp = id };
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<ApplicationUser>(entity =>
+        {
+            entity.Property(user => user.DisplayName).HasMaxLength(ApplicationUser.DisplayNameMaxLength).IsRequired();
+        });
+        modelBuilder.Entity<IdentityRole>().HasData(SeedRoles);
         modelBuilder.Entity<ArrAnalysisRun>(entity =>
         {
             entity.HasIndex(x => new { x.StudyId, x.SnapshotToken, x.AlgorithmVersion }).IsUnique();

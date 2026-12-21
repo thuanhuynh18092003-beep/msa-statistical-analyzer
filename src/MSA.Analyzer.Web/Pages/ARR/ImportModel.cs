@@ -6,9 +6,13 @@ using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Infrastructure.Services;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.ARR;
 
-public sealed record PendingArrImport(Guid StudyId, bool Overwrite, ArrFileData Data, ArrImportPreview Preview);
+/// <param name="UserId">TASK-034 (ADR-002 §4.7): người tải tệp lên; chỉ chính người đó xác nhận được bản xem trước.</param>
+public sealed record PendingArrImport(Guid StudyId, bool Overwrite, ArrFileData Data, ArrImportPreview Preview, string UserId);
 
 public sealed class ArrImportStore : IDisposable
 {
@@ -16,6 +20,7 @@ public sealed class ArrImportStore : IDisposable
 
     public Guid Add(PendingArrImport import)
     {
+        if (string.IsNullOrEmpty(import.UserId)) throw new ArgumentException("Bản xem trước phải gắn với người dùng.", nameof(import));
         var id = Guid.NewGuid();
         cache.Set(id, import, new MemoryCacheEntryOptions
         {
@@ -25,11 +30,12 @@ public sealed class ArrImportStore : IDisposable
         return id;
     }
 
-    public PendingArrImport? Take(Guid id, Guid studyId)
+    public PendingArrImport? Take(Guid id, Guid studyId, string? userId)
     {
         lock (cache)
         {
-            if (!cache.TryGetValue<PendingArrImport>(id, out var import) || import?.StudyId != studyId) return null;
+            if (!cache.TryGetValue<PendingArrImport>(id, out var import) || import?.StudyId != studyId ||
+                string.IsNullOrEmpty(userId) || !string.Equals(import.UserId, userId, StringComparison.Ordinal)) return null;
             cache.Remove(id);
             return import;
         }
@@ -43,7 +49,7 @@ public sealed class ArrImportStore : IDisposable
 [MSA.Analyzer.Web.Hosting.UploadRequestGuard]
 [RequestFormLimits(MultipartBodyLengthLimit = MSA.Analyzer.Web.Hosting.UploadLimits.MaxRequestBytes)]
 public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService files, ArrImportStore store,
-    ILogger<ImportModel> logger) : PageModel
+    ICurrentUser currentUser, ILogger<ImportModel> logger) : PageModel
 {
     public Guid StudyId { get; private set; }
     public ArrImportPreview? Preview { get; private set; }
@@ -52,6 +58,7 @@ public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService fi
     [BindProperty] public bool Overwrite { get; set; }
     [BindProperty] public IFormFile? Upload { get; set; }
 
+    [RequirePermission(Permissions.WorksheetImport)]
     public async Task<IActionResult> OnGetAsync(Guid studyId, CancellationToken ct)
     {
         try
@@ -62,6 +69,7 @@ public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService fi
         catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 tiếng Việt có bố cục
     }
 
+    [RequirePermission(Permissions.WorksheetImport)]
     public async Task<IActionResult> OnPostPreviewAsync(Guid studyId, CancellationToken ct)
     {
         // BUG-015: Study không tồn tại hoặc không phải AR&R trả 404 (trước đây 200 kèm thông báo lỗi).
@@ -76,12 +84,13 @@ public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService fi
             await using var stream = Upload.OpenReadStream();
             var data = files.Read(stream, Upload.Length, Upload.FileName);
             Preview = await worksheet.PreviewAsync(studyId, postedToken, data, ct);
-            if (Preview.Issues.Count == 0) PreviewId = store.Add(new(studyId, Overwrite, data, Preview));
+            if (Preview.Issues.Count == 0) PreviewId = store.Add(new(studyId, Overwrite, data, Preview, currentUser.UserId!));
         }
         catch (StudyOperationException ex) { ModelState.AddModelError("", ex.Message); }
         return Page();
     }
 
+    [RequirePermission(Permissions.WorksheetImport)]
     public async Task<IActionResult> OnPostConfirmAsync(Guid studyId, Guid previewId, CancellationToken ct)
     {
         // BUG-015: kiểm trước khi lấy bản xem trước (trước đây cũng 404 nhưng chỉ sau khi xử lý lỗi).
@@ -90,7 +99,7 @@ public sealed class ImportModel(ArrWorksheetService worksheet, ArrFileService fi
         PendingArrImport? pending = null;
         try
         {
-            pending = store.Take(previewId, studyId)
+            pending = store.Take(previewId, studyId, currentUser.UserId)
                 ?? throw new StudyOperationException("Phiên xem trước không hợp lệ hoặc đã hết hạn. Hãy xem trước tệp lại.");
             await worksheet.ImportAsync(studyId, pending.Preview.Token, pending.Data, pending.Overwrite, ct);
             TempData["ArrSaved"] = "Đã xác nhận nhập dữ liệu từ tệp.";

@@ -105,6 +105,10 @@ public sealed partial class DeploymentHttpTests
             await using (var db = Context(database))
                 id = await new MSA.Analyzer.Infrastructure.Services.StudyService(db).CreateAsync(Task031.Task031Db.GrrRequest("T032-DP"));
             using var client = Client(first.BaseAddress, cookies);
+            // TASK-034: đăng nhập (cookie MSA.Auth cũng được bảo vệ bằng Data Protection, chép sang các lần khởi động sau).
+            await Task034.TestAuth.EnsureUserAsync(first.DatabasePath, Task034.TestUser.Engineer);
+            using (var login = await Task034.TestAuth.PostLoginAsync(client, Task034.TestUser.Engineer.UserName, Task034.TestUser.Password))
+                Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
             url = $"/GRR/{id}/Worksheet";
             var html = await client.GetStringAsync(url);
             (antiforgery, token) = (WebAppProcess.Antiforgery(html), WebAppProcess.StudyToken(html));
@@ -115,13 +119,15 @@ public sealed partial class DeploymentHttpTests
             Assert.DoesNotContain("DataProtection:KeysPath", first.Log);
         }
 
-        // Thư mục khóa khác (mô phỏng khóa chỉ nằm trong bộ nhớ bị mất khi recycle): form đã mở bị từ chối (400).
+        // Thư mục khóa khác (mô phỏng khóa chỉ nằm trong bộ nhớ bị mất khi recycle): form đã mở bị từ chối. TASK-034: cookie đăng nhập cũng
+        // không giải mã được nên yêu cầu là ẩn danh và bị chuyển về đăng nhập (302) trước bước kiểm antiforgery (trước TASK-034: 400).
         await using (var other = await WebAppProcess.StartAsync(["--DataProtection:KeysPath", temp.Combine("other-keys")],
                          connectionString: $"Data Source={database}"))
         {
             using var client = Client(other.BaseAddress, CopyCookies(cookies, other.BaseAddress));
             using var response = await client.PostAsync(url + "?handler=Save", Save(antiforgery, token));
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            Assert.Contains("/Account/Login", response.Headers.Location!.OriginalString);
         }
         await using (var db = Context(database)) Assert.Equal(0, await db.GrrObservations.CountAsync(x => x.StudyId == id));
 
@@ -134,6 +140,7 @@ public sealed partial class DeploymentHttpTests
             using var client = Client(second.BaseAddress, CopyCookies(cookies, second.BaseAddress));
             using var response = await client.PostAsync(url + "?handler=Save", Save(antiforgery, token));
             Assert.True(response.StatusCode == HttpStatusCode.Redirect, $"HTTP {(int)response.StatusCode}\n{second.Log}");
+            Assert.DoesNotContain("/Account/Login", response.Headers.Location!.OriginalString); // TASK-034: phiên đăng nhập còn hiệu lực
         }
         await using (var db = Context(database)) Assert.Equal(8, await db.GrrObservations.CountAsync(x => x.StudyId == id));
     }
@@ -289,7 +296,7 @@ public sealed partial class DeploymentHttpTests
         Assert.Equal(httpsPort, https.Port);
 
         // HTTP → chuyển hướng tới cổng https_port đã cấu hình (443: không ghi cổng), không phải cổng Kestrel tự dò.
-        using (var http = app.CreateClient())
+        using (var http = app.CreateAnonymousClient()) // TASK-034: chuyển hướng HTTPS xảy ra trước xác thực
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, "/Studies?x=1");
             request.Headers.Host = "msa.test";
@@ -300,17 +307,34 @@ public sealed partial class DeploymentHttpTests
         }
         Assert.DoesNotContain("Failed to determine the https port", app.Log);
 
-        using var client = Task032Support.HttpsClient(https, thumbprint);
-        using (var request = new HttpRequestMessage(HttpMethod.Get, "/Studies/Create"))
+        // TASK-034: trang có form cho người chưa đăng nhập là /Account/Login (client mới, chưa có cookie).
+        using (var fresh = Task032Support.HttpsClient(https, thumbprint))
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/Account/Login"))
         {
             request.Headers.Host = "msa.test";
-            using var response = await client.SendAsync(request);
+            using var response = await fresh.SendAsync(request);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal("max-age=86400", Assert.Single(response.Headers.GetValues("Strict-Transport-Security")));
             var setCookies = response.Headers.GetValues("Set-Cookie").ToArray();
             var antiforgery = Assert.Single(setCookies, c => c.StartsWith(".AspNetCore.Antiforgery.", StringComparison.Ordinal));
             Assert.Contains("; secure", antiforgery, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("httponly", antiforgery, StringComparison.OrdinalIgnoreCase);
+        }
+        // TASK-034: đăng nhập qua HTTPS (cookie MSA.Auth có Secure) rồi mở trang nghiệp vụ.
+        await Task034.TestAuth.EnsureUserAsync(app.DatabasePath, Task034.TestUser.Engineer);
+        using var client = Task032Support.HttpsClient(https, thumbprint, new CookieContainer());
+        using (var login = await Task034.TestAuth.PostLoginAsync(client, Task034.TestUser.Engineer.UserName, Task034.TestUser.Password))
+        {
+            Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+            Assert.Contains("; secure", Assert.Single(login.Headers.GetValues("Set-Cookie"), c => c.StartsWith("MSA.Auth=", StringComparison.Ordinal)),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        using (var request = new HttpRequestMessage(HttpMethod.Get, "/Studies/Create"))
+        {
+            request.Headers.Host = "msa.test";
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("max-age=86400", Assert.Single(response.Headers.GetValues("Strict-Transport-Security")));
         }
         // Tên loopback được loại khỏi HSTS (mặc định framework), tránh khóa HTTPS cho localhost của máy phát triển.
         using (var response = await client.GetAsync("/Studies"))
@@ -327,7 +351,7 @@ public sealed partial class DeploymentHttpTests
         await using (var app = await WebAppProcess.StartAsync())
         {
             using var client = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
-            using var response = await client.GetAsync("/Studies/Create");
+            using var response = await client.GetAsync("/Account/Login"); // TASK-034: trang có form cho người chưa đăng nhập
             var antiforgery = Assert.Single(response.Headers.GetValues("Set-Cookie"), c => c.StartsWith(".AspNetCore.Antiforgery.", StringComparison.Ordinal));
             Assert.DoesNotContain("secure", antiforgery, StringComparison.OrdinalIgnoreCase);
         }
@@ -336,7 +360,7 @@ public sealed partial class DeploymentHttpTests
             using var client = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false }) { BaseAddress = app.BaseAddress };
             // Always chỉ dùng khi mọi truy cập qua HTTPS (UseHttpsRedirection). Qua HTTP, framework từ chối phát cookie antiforgery không Secure
             // (lỗi cấu hình → trang lỗi 500 tiếng Việt), nên không bao giờ có cookie antiforgery thiếu Secure.
-            using var response = await client.GetAsync("/Studies/Create");
+            using var response = await client.GetAsync("/Account/Login");
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
             Assert.False(response.Headers.TryGetValues("Set-Cookie", out var setCookies) &&
                 setCookies.Any(c => c.StartsWith(".AspNetCore.Antiforgery.", StringComparison.Ordinal) && !c.Contains("; secure", StringComparison.OrdinalIgnoreCase)));

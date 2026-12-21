@@ -68,7 +68,9 @@ public sealed class BackupRestoreEndToEndTests(ITestOutputHelper output)
                     else lock (errors) errors.Add($"{w}-{i}: HTTP {(int)response.StatusCode}");
                 }
             })).ToArray();
-            while (Volatile.Read(ref count) < 20) await Task.Delay(20);
+            // TASK-034: không chờ mãi nếu mọi luồng ghi đã dừng vì lỗi (lỗi của chúng hiện ở Task.WhenAll bên dưới).
+            while (Volatile.Read(ref count) < 20 && !writers.All(t => t.IsCompleted)) await Task.Delay(20);
+            if (writers.All(t => t.IsCompleted)) await Task.WhenAll(writers);
             var before = Volatile.Read(ref count);
             var backupWatch = Stopwatch.StartNew();
             var (exit, toolOutput) = await RunToolAsync("backup", "--database", database, "--target", backupDir, "--kind", "predeploy");

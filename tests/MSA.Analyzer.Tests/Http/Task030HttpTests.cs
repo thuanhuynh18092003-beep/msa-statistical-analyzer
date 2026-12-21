@@ -280,7 +280,9 @@ public sealed partial class Task030HttpTests(WebAppFixture fixture, ITestOutputH
         var legacy = GrrConfigurationLimits.LegacyMessage(109, 23, 4);
         using var client = App.CreateClient();
         var page = await client.GetStringAsync($"/GRR/{id}/Worksheet");
-        Assert.DoesNotContain("<form", page); // trang Study cũ không có form ghi nào
+        // trang Study cũ không có form ghi nào (TASK-034: trừ form Đăng xuất trên thanh trên cùng của bố cục)
+        Assert.DoesNotContain("<form", System.Text.RegularExpressions.Regex.Replace(page, "<form[^>]*id=\"logout-form-topbar\"[^>]*>.*?</form>", "",
+            System.Text.RegularExpressions.RegexOptions.Singleline));
         var antiforgery = WebAppProcess.Antiforgery(await client.GetStringAsync("/Studies/Create"));
         string token, version;
         await using (var db = App.CreateDbContext())

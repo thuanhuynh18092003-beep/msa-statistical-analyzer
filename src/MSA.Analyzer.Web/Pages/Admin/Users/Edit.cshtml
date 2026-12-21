@@ -1,0 +1,60 @@
+@page "/Admin/Users/{id}/Edit"
+@using MSA.Analyzer.Core.Security
+@model MSA.Analyzer.Web.Pages.Admin.Users.EditModel
+@{
+    var account = Model.Account!;
+    ViewData["Title"] = "Sửa tài khoản " + account.UserName;
+}
+<div class="page-heading">
+    <div><span class="eyebrow">Quản trị</span><h1>Tài khoản @account.UserName</h1><p>Tạo lúc @DisplayFormat.UtcTimestampWithZone(account.CreatedAtUtc). Vai trò hiện tại: @string.Join(", ", account.Roles.Select(Roles.DisplayName)).</p></div>
+    <a class="btn btn-light border" asp-page="/Admin/Users/Index">Về danh sách</a>
+</div>
+@if (TempData["Success"] is string success) { <div class="alert alert-success" id="user-saved">@success</div> }
+<div asp-validation-summary="ModelOnly" class="alert alert-danger" role="alert" id="user-errors"></div>
+<div class="d-flex flex-wrap gap-2 mb-3" id="user-status">
+    @if (!account.IsActive) { <span class="status-chip archived-chip">Đã vô hiệu hóa</span> }
+    else if (account.IsLockedOut) { <span class="status-chip draft">Tạm khóa do đăng nhập sai đến @DisplayFormat.UtcTimestampWithZone(account.LockoutEndUtc!.Value.UtcDateTime)</span> }
+    else { <span class="status-chip analyzed">Đang hoạt động</span> }
+    @if (account.MustChangePassword) { <span class="status-chip draft">Đang dùng mật khẩu tạm</span> }
+</div>
+
+<form method="post" asp-page-handler="Save" class="study-form panel mb-4" id="save-user-form">
+    <input type="hidden" asp-for="ConcurrencyStamp" />
+    <div class="form-section">
+        <h2 class="h6">Thông tin và vai trò</h2>
+        <div class="mb-3"><label class="form-label" asp-for="DisplayName">Tên hiển thị</label><input class="form-control" asp-for="DisplayName" maxlength="100" /></div>
+        <partial name="_RoleChoices" model="Model.SelectedRoles" />
+    </div>
+    <div class="form-actions"><button class="btn btn-primary app-button" type="submit">Lưu thay đổi</button></div>
+</form>
+
+<form method="post" asp-page-handler="ResetPassword" class="study-form panel mb-4" id="reset-password-form" data-confirm="Đặt lại mật khẩu tạm cho tài khoản này?">
+    <input type="hidden" asp-for="ConcurrencyStamp" />
+    <div class="form-section">
+        <h2 class="h6">Đặt lại mật khẩu</h2>
+        <label class="form-label" asp-for="TemporaryPassword">Mật khẩu tạm mới</label>
+        <input class="form-control" asp-for="TemporaryPassword" type="password" autocomplete="new-password" />
+        <div class="form-text">Người dùng phải đổi mật khẩu ở lần đăng nhập kế tiếp. Đặt lại cũng mở khóa đăng nhập sai.</div>
+    </div>
+    <div class="form-actions"><button class="btn btn-outline-primary" type="submit">Đặt mật khẩu tạm</button></div>
+</form>
+
+<section class="panel">
+    <div class="form-section d-flex flex-wrap gap-2">
+        @if (account.IsLockedOut)
+        {
+            <form method="post" asp-page-handler="Unlock" id="unlock-form"><input type="hidden" asp-for="ConcurrencyStamp" /><button class="btn btn-outline-secondary" type="submit">Mở khóa đăng nhập</button></form>
+        }
+        @if (account.IsActive)
+        {
+            @if (!Model.IsSelf)
+            {
+                <form method="post" asp-page-handler="SetActive" id="deactivate-form" data-confirm="Vô hiệu hóa tài khoản này? Người dùng sẽ không đăng nhập được."><input type="hidden" asp-for="ConcurrencyStamp" /><input type="hidden" name="Active" value="false" /><button class="btn btn-outline-danger" type="submit">Vô hiệu hóa tài khoản</button></form>
+            }
+        }
+        else
+        {
+            <form method="post" asp-page-handler="SetActive" id="activate-form"><input type="hidden" asp-for="ConcurrencyStamp" /><input type="hidden" name="Active" value="true" /><button class="btn btn-outline-success" type="submit">Kích hoạt lại tài khoản</button></form>
+        }
+    </div>
+</section>

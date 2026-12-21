@@ -1,4 +1,6 @@
 @page "/GRR"
+@* TASK-034 (ADR-002 §4.4 mục 2): trang không có PageModel nên khai báo quyền trên lớp trang. *@
+@attribute [MSA.Analyzer.Web.Security.RequirePermission(MSA.Analyzer.Core.Security.Permissions.StudyRead)]
 @{
     ViewData["Title"] = "Phân tích GR&R";
 }

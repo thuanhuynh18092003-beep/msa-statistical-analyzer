@@ -34,40 +34,51 @@ public sealed class Bug037AllowHeaderHttpTests(WebAppFixture fixture)
             Assert.Equal(HttpStatusCode.OK, export.StatusCode);
         Guid version;
         await using (var db = App.CreateDbContext()) version = await db.ReportRecords.Where(x => x.StudyId == grr).Select(x => x.Id).SingleAsync();
+        var adminId = await Task034.TestAuth.EnsureUserAsync(App.DatabasePath, Task034.TestUser.Admin);
+        using var admin = App.CreateClient(Task034.TestUser.Admin);
+        var adminToken = WebAppProcess.Antiforgery(await admin.GetStringAsync("/Admin/Users/Create"));
 
         // true: trang có handler POST (Allow có POST); false: trang chỉ phục vụ GET (POST trả 405).
-        var pages = new Dictionary<string, (string Url, bool HasPost)>
+        var pages = new Dictionary<string, (string Url, bool HasPost, bool Admin)>
         {
-            ["/Pages/Index.cshtml"] = ("/", false),
-            ["/Pages/Error.cshtml"] = ("/Error", false),
-            ["/Pages/StatusCode.cshtml"] = ("/StatusCode/404", false),
-            ["/Pages/Dashboard/Index.cshtml"] = ("/Dashboard", false),
-            ["/Pages/Studies/Index.cshtml"] = ("/Studies", true),
-            ["/Pages/Studies/Create.cshtml"] = ("/Studies/Create", true),
-            ["/Pages/Studies/Details.cshtml"] = ($"/Studies/{grr}", false),
-            ["/Pages/Studies/Edit.cshtml"] = ($"/Studies/{grr}/Edit", true),
-            ["/Pages/GRR/Index.cshtml"] = ("/GRR", false),
-            ["/Pages/GRR/Worksheet.cshtml"] = ($"/GRR/{grr}/Worksheet", true),
-            ["/Pages/GRR/History.cshtml"] = ($"/GRR/{grr}/History", false),
-            ["/Pages/GRR/Results.cshtml"] = ($"/GRR/{grr}/Results/{grrRun}", false),
-            ["/Pages/ARR/Index.cshtml"] = ("/ARR", false),
-            ["/Pages/ARR/Import.cshtml"] = ($"/ARR/{arr}/Import", true),
-            ["/Pages/ARR/Worksheet.cshtml"] = ($"/ARR/{arr}/Worksheet", true),
-            ["/Pages/ARR/Results.cshtml"] = ($"/ARR/{arr}/Results/{arrRun}", false),
-            ["/Pages/Reports/Index.cshtml"] = ("/Reports", false),
-            ["/Pages/Reports/Preview.cshtml"] = ($"/Reports/grr/{grr}/{grrRun}", true),
-            ["/Pages/Reports/Download.cshtml"] = ($"/Reports/Versions/{version}/Download", false),
+            ["/Pages/Index.cshtml"] = ("/", false, false),
+            ["/Pages/Error.cshtml"] = ("/Error", false, false),
+            ["/Pages/StatusCode.cshtml"] = ("/StatusCode/404", false, false),
+            ["/Pages/Dashboard/Index.cshtml"] = ("/Dashboard", false, false),
+            ["/Pages/Studies/Index.cshtml"] = ("/Studies", true, false),
+            ["/Pages/Studies/Create.cshtml"] = ("/Studies/Create", true, false),
+            ["/Pages/Studies/Details.cshtml"] = ($"/Studies/{grr}", false, false),
+            ["/Pages/Studies/Edit.cshtml"] = ($"/Studies/{grr}/Edit", true, false),
+            ["/Pages/GRR/Index.cshtml"] = ("/GRR", false, false),
+            ["/Pages/GRR/Worksheet.cshtml"] = ($"/GRR/{grr}/Worksheet", true, false),
+            ["/Pages/GRR/History.cshtml"] = ($"/GRR/{grr}/History", false, false),
+            ["/Pages/GRR/Results.cshtml"] = ($"/GRR/{grr}/Results/{grrRun}", false, false),
+            ["/Pages/ARR/Index.cshtml"] = ("/ARR", false, false),
+            ["/Pages/ARR/Import.cshtml"] = ($"/ARR/{arr}/Import", true, false),
+            ["/Pages/ARR/Worksheet.cshtml"] = ($"/ARR/{arr}/Worksheet", true, false),
+            ["/Pages/ARR/Results.cshtml"] = ($"/ARR/{arr}/Results/{arrRun}", false, false),
+            ["/Pages/Reports/Index.cshtml"] = ("/Reports", false, false),
+            ["/Pages/Reports/Preview.cshtml"] = ($"/Reports/grr/{grr}/{grrRun}", true, false),
+            ["/Pages/Reports/Download.cshtml"] = ($"/Reports/Versions/{version}/Download", false, false),
+            // TASK-034 (trang quản trị gửi bằng client Quản trị)
+            ["/Pages/Account/Login.cshtml"] = ("/Account/Login", true, false),
+            ["/Pages/Account/Logout.cshtml"] = ("/Account/Logout", true, false),
+            ["/Pages/Account/ChangePassword.cshtml"] = ("/Account/ChangePassword", true, false),
+            ["/Pages/Admin/Users/Index.cshtml"] = ("/Admin/Users", false, true),
+            ["/Pages/Admin/Users/Create.cshtml"] = ("/Admin/Users/Create", true, true),
+            ["/Pages/Admin/Users/Edit.cshtml"] = ($"/Admin/Users/{adminId}/Edit", true, true),
         };
         Assert.Equal(DevFix027cUnmatchedHandlerHttpTests.CompiledPages(), pages.Keys.Order(StringComparer.Ordinal).ToArray());
 
         long studies;
         await using (var db = App.CreateDbContext()) studies = await db.AnalysisStudies.CountAsync();
-        foreach (var (page, (url, hasPost)) in pages)
+        foreach (var (page, (url, hasPost, isAdmin)) in pages)
         {
+            var by = isAdmin ? admin : client;
             var expected = hasPost ? GetHeadPost : GetHead;
             foreach (var method in OtherMethods)
             {
-                using var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), url));
+                using var response = await by.SendAsync(new HttpRequestMessage(new HttpMethod(method), url));
                 Assert.True(response.StatusCode == HttpStatusCode.MethodNotAllowed, $"{method} {url} ({page}): {(int)response.StatusCode}");
                 Assert.True(expected.SequenceEqual(response.Content.Headers.Allow),
                     $"{method} {url} ({page}): Allow = {string.Join(", ", response.Content.Headers.Allow)}");
@@ -76,7 +87,7 @@ public sealed class Bug037AllowHeaderHttpTests(WebAppFixture fixture)
             }
             if (hasPost) continue;
             // Cùng URL, POST có antiforgery hợp lệ: 405 với đúng header Allow như PUT/DELETE/PATCH (trước đây khác nhau).
-            using var post = await client.PostAsync(url, new FormUrlEncodedContent([new("__RequestVerificationToken", token)]));
+            using var post = await by.PostAsync(url, new FormUrlEncodedContent([new("__RequestVerificationToken", isAdmin ? adminToken : token)]));
             Assert.True(post.StatusCode == HttpStatusCode.MethodNotAllowed, $"POST {url} ({page}): {(int)post.StatusCode}");
             Assert.Equal(GetHead, post.Content.Headers.Allow);
         }

@@ -427,7 +427,7 @@ public sealed class Task029ArrSlowClientTests(WebAppFixture fixture, ITestOutput
         var app = fixture.App;
         var id = await DevFix027bHttpTests.CreateArrStudyAsync(app);
         const long length = 16 * 1024 * 1024;
-        var head = $"POST /ARR/{id}/Import?handler=Preview HTTP/1.1\r\nHost: {app.BaseAddress.Authority}\r\n" +
+        var head = $"POST /ARR/{id}/Import?handler=Preview HTTP/1.1\r\nHost: {app.BaseAddress.Authority}\r\n" + await app.CookieHeaderAsync() + // TASK-034
             $"Content-Type: multipart/form-data; boundary=msa\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n";
         var result = await Task029Http.SendRawPacedAsync(app.BaseAddress, head, length, 64 * 1024,
             SlowSendDuration, TimeSpan.FromSeconds(30));
@@ -500,7 +500,7 @@ public sealed class Task029DrainTimeoutTests(WebAppFixture fixture, ITestOutputH
     {
         var app = fixture.App;
         var id = await DevFix027bHttpTests.CreateGrrStudyAsync(app);
-        var head = $"POST /GRR/{id}/Worksheet?handler=Preview HTTP/1.1\r\nHost: {app.BaseAddress.Authority}\r\n" +
+        var head = $"POST /GRR/{id}/Worksheet?handler=Preview HTTP/1.1\r\nHost: {app.BaseAddress.Authority}\r\n" + await app.CookieHeaderAsync() + // TASK-034
             $"Content-Type: multipart/form-data; boundary=msa\r\nContent-Length: {9 * 1024 * 1024}\r\n\r\n";
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(app.BaseAddress.Host, app.BaseAddress.Port);

@@ -25,12 +25,12 @@ internal static class OversizedUploadClient
 
     /// <summary>Gửi header (<c>Content-Length</c> = <paramref name="declaredLength"/>) và 16 KiB thân; trả phản hồi của lần đầu không bị hủy sớm.</summary>
     public static async Task<(string Text, IReadOnlyList<Attempt> Attempts)> SendAsync(string host, int port, string authority, string path,
-        long declaredLength, int attempts = DefaultAttempts)
+        long declaredLength, int attempts = DefaultAttempts, string extraHeaders = "")
     {
         var history = new List<Attempt>();
         for (var i = 1; i <= attempts; i++)
         {
-            var attempt = await SendOnceAsync(host, port, authority, path, declaredLength);
+            var attempt = await SendOnceAsync(host, port, authority, path, declaredLength, extraHeaders);
             history.Add(attempt);
             if (!attempt.AbortedBeforeAnyByte) return (attempt.Text, history);
             if (i < attempts) await Task.Delay(50 * i);
@@ -40,12 +40,13 @@ internal static class OversizedUploadClient
         throw new InvalidOperationException("Không tới được.");
     }
 
-    public static async Task<Attempt> SendOnceAsync(string host, int port, string authority, string path, long declaredLength)
+    /// <param name="extraHeaders">TASK-034: dòng header bổ sung, mỗi dòng kết thúc bằng CRLF (ví dụ cookie đăng nhập).</param>
+    public static async Task<Attempt> SendOnceAsync(string host, int port, string authority, string path, long declaredLength, string extraHeaders = "")
     {
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(host, port);
         await using var stream = tcp.GetStream();
-        var head = $"POST {path} HTTP/1.1\r\nHost: {authority}\r\n" +
+        var head = $"POST {path} HTTP/1.1\r\nHost: {authority}\r\n" + extraHeaders +
             "Content-Type: multipart/form-data; boundary=msa\r\n" +
             $"Content-Length: {declaredLength}\r\nConnection: close\r\n\r\n" +
             "--msa\r\nContent-Disposition: form-data; name=\"Upload\"; filename=\"lon.csv\"\r\n\r\n";

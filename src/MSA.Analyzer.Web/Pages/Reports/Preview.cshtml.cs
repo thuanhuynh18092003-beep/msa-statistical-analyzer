@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Web.Reporting;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.Reports;
 
 /// <summary>
@@ -21,6 +24,7 @@ public sealed class PreviewModel(ReportVersionService reports, IConfiguration co
     /// <summary>Thông báo khi xuất không thành công (vượt kích thước, CSDL bận, trùng mã báo cáo).</summary>
     public string? ExportError { get; private set; }
 
+    [RequirePermission(Permissions.StudyRead)]
     public async Task<IActionResult> OnGetAsync(string kind, Guid studyId, Guid resultId, int pageNumber,
         CancellationToken ct, string? format = null)
     {
@@ -39,6 +43,7 @@ public sealed class PreviewModel(ReportVersionService reports, IConfiguration co
         return Page();
     }
 
+    [RequirePermission(Permissions.ReportExport)]
     public async Task<IActionResult> OnPostExportAsync(string kind, Guid studyId, Guid resultId, int pageNumber, string? format,
         CancellationToken ct)
     {

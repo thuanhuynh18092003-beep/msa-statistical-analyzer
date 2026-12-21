@@ -191,6 +191,9 @@ public sealed class WriteGuardTests
         ["MSA.Analyzer.Infrastructure/Services/AnalysisTransactions.cs"] =
             "BeginTransaction(deferred×1, BeginWriteTransactionAsync(×1, SaveChangesAsync(×3, UseTransactionAsync(×1",
         // Nhập AR&R (qua cổng), xuất AR&R đọc trì hoãn.
+        // TASK-034 (review 21/12/2026): quản trị tài khoản, mỗi thao tác một giao dịch ghi qua cổng (UserManager ghi bằng SaveChangesAsync của
+        // AnalyzerDbContext). Ghi của đăng nhập (đếm sai, khóa) đi qua override SaveChangesAsync của AnalyzerDbContext (cổng tự động).
+        ["MSA.Analyzer.Infrastructure/Identity/UserAdministrationService.cs"] = "BeginWriteTransactionAsync(×6",
         ["MSA.Analyzer.Infrastructure/Services/ArrWorksheetFiles.cs"] =
             "BeginTransaction(deferred×1, BeginWriteTransactionAsync(×1, UseTransactionAsync(×1",
         ["MSA.Analyzer.Infrastructure/Services/ArrWorksheetService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×2",

@@ -55,6 +55,21 @@ public sealed partial class WebAppProcess : IAsyncDisposable
         this.job = job;
     }
 
+    /// <summary>
+    /// TASK-034: tệp CSDL thật của ứng dụng (để gieo tài khoản test): mặc định <c>isolated.db</c>; nếu test truyền chuỗi kết nối riêng thì
+    /// lấy Data Source của chuỗi đó (đường dẫn tương đối tính theo <c>--contentRoot</c>, mặc định thư mục ứng dụng, như Program).
+    /// </summary>
+    private static string DatabaseFile(string isolated, string? connectionString, string[]? extraArgs)
+    {
+        if (connectionString is null) return isolated;
+        var source = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource;
+        if (Path.IsPathRooted(source)) return source;
+        var args = extraArgs ?? [];
+        var index = Array.FindIndex(args, a => a.TrimStart('-', '/').Equals("contentRoot", StringComparison.OrdinalIgnoreCase));
+        var root = index >= 0 && index + 1 < args.Length ? args[index + 1] : AppContext.BaseDirectory;
+        return Path.GetFullPath(Path.Combine(root, source));
+    }
+
     /// <summary>PID của tiến trình con (để kiểm vòng đời trong test).</summary>
     public int ProcessId => process.Id;
 
@@ -86,6 +101,14 @@ public sealed partial class WebAppProcess : IAsyncDisposable
         return $"\"{powershell}\" -NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}";
     }
 
+    /// <summary>TASK-034: giới hạn tần suất nới rộng cho hồi quy (không dùng cho test giới hạn tần suất).</summary>
+    public static readonly string[] RelaxedRateLimits =
+    [
+        "--RateLimiting:LoginPermitLimit", "100000", "--RateLimiting:UploadConcurrencyPerUser", "1000",
+        "--RateLimiting:UploadPermitsPerMinute", "100000", "--RateLimiting:AnalysisConcurrencyPerUser", "1000",
+        "--RateLimiting:GlobalPermitsPerMinute", "1000000", "--RateLimiting:DrainConcurrency", "64"
+    ];
+
     /// <param name="extraArgs">Tham số dòng lệnh bổ sung.</param>
     /// <param name="connectionString">Chuỗi kết nối; mặc định là tệp tuyệt đối trong thư mục tạm.</param>
     /// <param name="consoleCodePage">
@@ -110,6 +133,10 @@ public sealed partial class WebAppProcess : IAsyncDisposable
         if (!(extraArgs ?? []).Any(a => a.Contains("WriteGate:Guard", StringComparison.OrdinalIgnoreCase)) &&
             Environment.GetEnvironmentVariable("Database__WriteGate__Guard") is null)
             appArgs.AddRange(["--Database:WriteGate:Guard", "Throw"]);
+        // TASK-034 (ADR-002 §4.7): hồi quy HTTP (nhiều yêu cầu, tải lên/phân tích đồng thời của cùng một người dùng test) chạy với giới hạn
+        // tần suất nới rộng. Test nào truyền bất kỳ khóa RateLimiting:* thì giữ mặc định của ứng dụng cho các khóa còn lại (Task034RateLimitTests).
+        if (!(extraArgs ?? []).Any(a => a.Contains("RateLimiting:", StringComparison.OrdinalIgnoreCase)))
+            appArgs.AddRange(RelaxedRateLimits);
         appArgs.AddRange(extraArgs ?? []);
         var info = new ProcessStartInfo
         {
@@ -144,7 +171,7 @@ public sealed partial class WebAppProcess : IAsyncDisposable
             info.Environment.Remove(name);
 
         var process = new Process { StartInfo = info, EnableRaisingEvents = true };
-        var app = new WebAppProcess(work, database, process, ChildProcessJob.Create());
+        var app = new WebAppProcess(work, DatabaseFile(database, connectionString, extraArgs), process, ChildProcessJob.Create());
         var listening = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnLine(string? line)
         {
@@ -208,11 +235,41 @@ public sealed partial class WebAppProcess : IAsyncDisposable
         thread.Start();
     }
 
-    public HttpClient CreateClient() => new(new HttpClientHandler
+    private readonly Task034.SessionCache sessions = new();
+
+    /// <summary>
+    /// TASK-034: client đã đăng nhập là <see cref="Task034.TestUser.Engineer"/> (Kỹ sư MSA: mọi thao tác nghiệp vụ mà các test hồi quy
+    /// trước TASK-034 dùng). Tài khoản được tạo trong CSDL tạm và đăng nhập qua trang thật ở yêu cầu đầu tiên.
+    /// </summary>
+    public HttpClient CreateClient() => CreateClient(Task034.TestUser.Engineer);
+
+    /// <summary>TASK-034: client đã đăng nhập là <paramref name="user"/>.</summary>
+    public HttpClient CreateClient(Task034.TestUser user)
+    {
+        var cookies = new CookieContainer();
+        var handler = new Task034.SignedInHandler(() => sessions.GetAsync(this, user), cookies, BaseAddress)
+        {
+            InnerHandler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = true, CookieContainer = cookies }
+        };
+        return new HttpClient(handler) { BaseAddress = BaseAddress, Timeout = TimeSpan.FromMinutes(2) };
+    }
+
+    /// <summary>TASK-034: client chưa đăng nhập.</summary>
+    public HttpClient CreateAnonymousClient() => new(new HttpClientHandler
     {
         AllowAutoRedirect = false, UseCookies = true, CookieContainer = new CookieContainer()
     })
     { BaseAddress = BaseAddress, Timeout = TimeSpan.FromMinutes(2) };
+
+    /// <summary>TASK-034: dòng header <c>Cookie: …</c> của phiên đăng nhập (cho máy khách TCP thô).</summary>
+    public async Task<string> CookieHeaderAsync(Task034.TestUser? user = null)
+    {
+        var cookie = await sessions.GetAsync(this, user ?? Task034.TestUser.Engineer);
+        return $"Cookie: {cookie.Name}={cookie.Value}\r\n";
+    }
+
+    /// <summary>TASK-034: cookie đăng nhập của người dùng (tạo tài khoản và đăng nhập một lần cho mỗi ứng dụng).</summary>
+    public Task<Cookie> SessionCookieAsync(Task034.TestUser user) => sessions.GetAsync(this, user);
 
     public AnalyzerDbContext CreateDbContext() => new(new DbContextOptionsBuilder<AnalyzerDbContext>()
         .UseSqlite($"Data Source={DatabasePath};Pooling=False").Options);

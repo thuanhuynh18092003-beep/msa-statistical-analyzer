@@ -12,7 +12,9 @@ public enum RequestLimitKind
     /// <summary>Dung lượng thân yêu cầu (<c>MaxRequestBodySize</c> hoặc giới hạn tải lên của ứng dụng).</summary>
     BodySize,
     /// <summary>BUG-018: độ dài tên (khóa) của một trường biểu mẫu (<c>FormOptions.KeyLengthLimit</c>).</summary>
-    FormKeyLength
+    FormKeyLength,
+    /// <summary>TASK-034 (ADR-002 §4.7): vượt giới hạn tần suất/đồng thời (429).</summary>
+    RateLimit
 }
 
 /// <summary>

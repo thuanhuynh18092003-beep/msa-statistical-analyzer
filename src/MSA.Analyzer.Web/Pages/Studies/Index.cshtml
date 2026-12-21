@@ -7,7 +7,7 @@
 
 <div class="page-heading">
     <div><span class="eyebrow">Vòng đời nghiên cứu</span><h1>Quản lý nghiên cứu</h1><p>Tạo, cấu hình và quản lý các nghiên cứu GR&amp;R và AR&amp;R.</p></div>
-    <a class="btn btn-primary app-button" asp-page="/Studies/Create">+ Tạo nghiên cứu</a>
+    @if (User.HasPermission(Permissions.StudyCreate)) { <a class="btn btn-primary app-button" asp-page="/Studies/Create">+ Tạo nghiên cứu</a> }
 </div>
 
 @if (TempData["Success"] is string success) { <div class="alert alert-success">@success</div> }
@@ -45,9 +45,13 @@
                             <a class="btn btn-sm btn-light border" asp-page="/Studies/Details" asp-route-id="@study.Id">Xem</a>
                             @if (!study.IsArchived)
                             {
-                                <a class="btn btn-sm btn-light border" asp-page="/Studies/Edit" asp-route-id="@study.Id">Sửa</a>
+                                if (User.HasPermission(Permissions.StudyEdit)) { <a class="btn btn-sm btn-light border" asp-page="/Studies/Edit" asp-route-id="@study.Id">Sửa</a> }
+                                if (User.HasPermission(Permissions.StudyCreate)) {
                                 <form method="post" asp-page-handler="Duplicate" class="d-inline"><input type="hidden" name="id" value="@study.Id" /><button class="btn btn-sm btn-light border">Nhân bản</button></form>
+                                }
+                                if (User.HasPermission(Permissions.StudyArchive)) {
                                 <form method="post" asp-page-handler="Archive" class="d-inline" data-confirm="Bạn có chắc muốn lưu trữ nghiên cứu này?"><input type="hidden" name="id" value="@study.Id" /><input type="hidden" name="concurrencyToken" value="@study.ConcurrencyToken" /><button class="btn btn-sm btn-outline-danger">Lưu trữ</button></form>
+                                }
                             }
                         </td>
                     </tr>

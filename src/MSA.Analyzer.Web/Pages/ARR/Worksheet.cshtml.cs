@@ -5,6 +5,9 @@ using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Infrastructure.Services;
 
+using MSA.Analyzer.Core.Security;
+using MSA.Analyzer.Web.Security;
+
 namespace MSA.Analyzer.Web.Pages.ARR;
 
 [RequestFormLimits(ValueCountLimit = 2010)]
@@ -19,6 +22,7 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
     public Guid? LatestResultId { get; private set; }
     [BindProperty] public Guid Token { get; set; }
 
+    [RequirePermission(Permissions.StudyRead)]
     public async Task<IActionResult> OnGetAsync(Guid studyId, int pageNumber = 1, CancellationToken ct = default)
     {
         if (!ModelState.IsValid) return NotFound();
@@ -33,6 +37,7 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
         catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 tiếng Việt có bố cục
     }
 
+    [RequirePermission(Permissions.AnalysisRun)]
     public async Task<IActionResult> OnPostAnalyzeAsync(Guid studyId, int pageNumber, int datasetVersion, CancellationToken ct)
     {
         // BUG-015: Study không tồn tại hoặc không phải AR&R trả 404 (trước đây 302 về trang Worksheet rồi mới 404).
@@ -55,6 +60,7 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
         return RedirectToPage(new { studyId, pageNumber });
     }
 
+    [RequirePermission(Permissions.WorksheetEdit)]
     public async Task<IActionResult> OnPostAsync(Guid studyId, int pageNumber = 1, CancellationToken ct = default)
     {
         // BUG-015: Study không tồn tại hoặc không phải AR&R trả 404 (trước đây 409 kèm trang khôi phục bản nháp).
@@ -91,6 +97,7 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
         return Page();
     }
 
+    [RequirePermission(Permissions.WorksheetExport)]
     public async Task<IActionResult> OnGetDownloadAsync(Guid studyId, string format, bool template, CancellationToken ct)
     {
         if (!ModelState.IsValid || format is not ("csv" or "xlsx")) return BadRequest();

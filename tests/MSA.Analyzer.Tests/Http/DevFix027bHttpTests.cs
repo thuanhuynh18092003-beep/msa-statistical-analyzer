@@ -203,7 +203,7 @@ public sealed partial class DevFix027bHttpTests(WebAppFixture fixture)
         using var tcp = new TcpClient();
         await tcp.ConnectAsync(App.BaseAddress.Host, App.BaseAddress.Port);
         await using var stream = tcp.GetStream();
-        var head = $"POST {path} HTTP/1.1\r\nHost: {App.BaseAddress.Authority}\r\n" +
+        var head = $"POST {path} HTTP/1.1\r\nHost: {App.BaseAddress.Authority}\r\n" + await App.CookieHeaderAsync() + // TASK-034: đăng nhập
             "Content-Type: multipart/form-data; boundary=msa\r\n" +
             $"Content-Length: {bodyLength}\r\nConnection: close\r\n\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
