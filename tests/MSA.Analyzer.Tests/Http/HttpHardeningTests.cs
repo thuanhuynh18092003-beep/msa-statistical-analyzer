@@ -244,25 +244,11 @@ public sealed partial class HttpHardeningTests(WebAppFixture fixture)
         // DEV-FIX-027B: thân khai báo lớn hơn trần đọc bỏ (UploadLimits.MaxDrainBytes) nên máy chủ trả 413 ngay, không chờ thân
         // (thân trong khoảng 8 MiB..trần được đọc bỏ hết rồi mới trả 413: xem DevFix027bHttpTests.Upload_NineMebibytes_*).
         // Gửi header rồi chỉ gửi phần đầu, đọc phản hồi trước khi máy chủ đóng kết nối.
-        using var tcp = new System.Net.Sockets.TcpClient();
-        await tcp.ConnectAsync(App.BaseAddress.Host, App.BaseAddress.Port);
-        await using var stream = tcp.GetStream();
-        var head = $"POST {path} HTTP/1.1\r\nHost: {App.BaseAddress.Authority}\r\n" +
-            "Content-Type: multipart/form-data; boundary=msa\r\n" +
-            $"Content-Length: {UploadLimits.MaxDrainBytes + 1}\r\nConnection: close\r\n\r\n" +
-            "--msa\r\nContent-Disposition: form-data; name=\"Upload\"; filename=\"lon.csv\"\r\n\r\n";
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-        await stream.WriteAsync(new byte[16 * 1024]);
-        var buffer = new MemoryStream();
-        var chunk = new byte[8192];
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        try
-        {
-            int read;
-            while ((read = await stream.ReadAsync(chunk, timeout.Token)) > 0) buffer.Write(chunk, 0, read);
-        }
-        catch (IOException) when (buffer.Length > 0) { }
-        var text = WebUtility.HtmlDecode(Encoding.UTF8.GetString(buffer.ToArray()));
+        // BUG-041 (TASK-036): đọc song song ngay sau header và thử lại khi kết nối bị hủy trước khi nhận byte nào (xem OversizedUploadClient).
+        var (raw, attempts) = await OversizedUploadClient.SendAsync(App.BaseAddress.Host, App.BaseAddress.Port, App.BaseAddress.Authority, path,
+            UploadLimits.MaxDrainBytes + 1);
+        Assert.InRange(attempts.Count, 1, OversizedUploadClient.DefaultAttempts);
+        var text = WebUtility.HtmlDecode(raw);
         Assert.StartsWith("HTTP/1.1 413", text);
         Assert.Contains("vượt giới hạn dung lượng", text);
         Assert.Contains("tối đa 8 MiB", text);
