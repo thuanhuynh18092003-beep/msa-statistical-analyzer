@@ -9,14 +9,16 @@ namespace MSA.Analyzer.Web.Hosting;
 public static class SecurityHeaders
 {
     /// <summary>
-    /// Giai đoạn 1: các trang còn script nội tuyến (Worksheet, Results, Dashboard, form Study, xem trước báo cáo,
-    /// <c>onsubmit</c>) và thuộc tính <c>style</c>, nên <c>script-src</c>/<c>style-src</c> còn <c>'unsafe-inline'</c>.
+    /// TASK-036 (ADR-005 §4.1, CSP đích): không còn mã nội tuyến (script theo trang ở <c>wwwroot/js/pages</c>, kiểu ở <c>site.css</c>
+    /// và <c>report-preview.css</c>, xác nhận bằng <c>data-confirm</c>), nên <c>script-src</c>/<c>style-src</c> chỉ <c>'self'</c>,
+    /// không còn <c>'unsafe-inline'</c>. Chỉ ngoại lệ <c>&lt;script type="application/json"&gt;</c> chứa dữ liệu đã thoát (không thực thi).
     /// Mọi tài nguyên khác chỉ từ cùng nguồn; không cho nhúng trang vào khung (chống clickjacking).
+    /// Là hằng số, không có cấu hình để nới lỏng; muốn quay lại thì triển khai lại gói trước (ADR-005 §8).
     /// </summary>
     public const string ContentSecurityPolicy =
         "default-src 'self'; " +
-        "script-src 'self' 'unsafe-inline'; " +
-        "style-src 'self' 'unsafe-inline'; " +
+        "script-src 'self'; " +
+        "style-src 'self'; " +
         "img-src 'self' data:; " +
         "font-src 'self'; " +
         "connect-src 'self'; " +
@@ -24,6 +26,9 @@ public static class SecurityHeaders
         "base-uri 'self'; " +
         "form-action 'self'; " +
         "frame-ancestors 'none'";
+
+    /// <summary>TASK-036 (ADR-005 §4.3): ứng dụng không dùng camera, micro, vị trí, thanh toán, USB.</summary>
+    public const string PermissionsPolicy = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
 
     public static readonly string[] AllowedMethods = [HttpMethods.Get, HttpMethods.Head, HttpMethods.Post];
 
@@ -37,6 +42,7 @@ public static class SecurityHeaders
             headers.XContentTypeOptions = "nosniff";
             headers.XFrameOptions = "DENY";
             headers["Referrer-Policy"] = "same-origin";
+            headers["Permissions-Policy"] = PermissionsPolicy;
             headers.Remove("Server");
             return Task.CompletedTask;
         }, context);
