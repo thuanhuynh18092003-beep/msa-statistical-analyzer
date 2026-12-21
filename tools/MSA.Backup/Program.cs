@@ -40,10 +40,11 @@ namespace MSA.Backup
             }
             Dictionary<string, string?> options;
             try { options = ParseOptions(args.Skip(1).ToArray()); }
-            catch (ArgumentException e) { return UsageError(error, e.Message); }
+            catch (UsageException e) { return UsageError(error, e.Message); }
+            var command = args[0].ToLowerInvariant();
             try
             {
-                return args[0].ToLowerInvariant() switch
+                return command switch
                 {
                     "backup" => Backup(options, output, error),
                     "verify" => Verify(options, output, error),
@@ -51,10 +52,28 @@ namespace MSA.Backup
                     _ => UsageError(error, $"Lệnh không hợp lệ: {args[0]}")
                 };
             }
-            catch (ArgumentException e) { return UsageError(error, e.Message); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            // DEV-FIX-040A (BUG-043): chỉ lỗi tham số của chính dòng lệnh (UsageException) mới là mã 2 kèm "--help"; ArgumentException phát sinh
+            // lúc chạy (thư viện, hệ thống tệp) là lỗi khi chạy, mã 3.
+            catch (UsageException e) { return UsageError(error, e.Message); }
+            catch (UnauthorizedAccessException e)
             {
-                error.WriteLine($"LỖI: {e.Message}");
+                error.WriteLine($"LỖI: Tài khoản đang chạy công cụ không có quyền truy cập tệp/thư mục khi chạy lệnh {command} ({e.Message}). " +
+                                "Cấp quyền Modify cho tài khoản này trên thư mục CSDL và thư mục sao lưu (backup-restore.md §2) rồi chạy lại.");
+                return Failed;
+            }
+            catch (IOException e)
+            {
+                error.WriteLine($"LỖI: Lỗi đọc/ghi tệp khi chạy lệnh {command} ({e.GetType().Name}: {e.Message}). " +
+                                "Kiểm đường dẫn, dung lượng ổ đĩa và tệp đang bị mở rồi chạy lại.");
+                return Failed;
+            }
+            catch (Exception e)
+            {
+                // DEV-FIX-040A (BUG-043): không để ngoại lệ thoát ra (stack trace tiếng Anh, mã 0xE0434352). Khôi phục: mọi lỗi sau khi đã chuyển tệp
+                // đã được SqliteBackupTool.Restore hoàn tác và trả về kết quả; tới đây là lỗi trước khi đụng tới CSDL đích hoặc lỗi của sao lưu/kiểm tra.
+                error.WriteLine($"LỖI: Lỗi không mong đợi khi chạy lệnh {command} ({e.GetType().Name}: {e.Message}). " +
+                                "Kiểm thư mục CSDL (không còn tệp .restoring; có thư mục _before_restore_* hay không) theo backup-restore.md §5 " +
+                                "trước khi khởi động ứng dụng, rồi báo lại lỗi này kèm thông điệp trên.");
                 return Failed;
             }
         }
@@ -66,7 +85,7 @@ namespace MSA.Backup
             int? keep = null;
             if (options.GetValueOrDefault("keep") is { } rawKeep)
                 keep = int.TryParse(rawKeep, NumberStyles.None, CultureInfo.InvariantCulture, out var k) && k > 0
-                    ? k : throw new ArgumentException($"--keep '{rawKeep}' phải là số nguyên dương.");
+                    ? k : throw new UsageException($"--keep '{rawKeep}' phải là số nguyên dương.");
             var result = SqliteBackupTool.Backup(Required(options, "database"), Required(options, "target"), kind, keep,
                 options.ContainsKey("checkpoint"));
             if (!result.Success)
@@ -105,7 +124,7 @@ namespace MSA.Backup
         {
             Allow(options, "backup", "database", SqliteBackupTool.AllowMissingShaOption);
             if (options.TryGetValue(SqliteBackupTool.AllowMissingShaOption, out var flag) && flag is not null)
-                throw new ArgumentException($"--{SqliteBackupTool.AllowMissingShaOption} không nhận giá trị.");
+                throw new UsageException($"--{SqliteBackupTool.AllowMissingShaOption} không nhận giá trị.");
             var result = SqliteBackupTool.Restore(Required(options, "backup"), Required(options, "database"),
                 allowMissingSha256: options.ContainsKey(SqliteBackupTool.AllowMissingShaOption));
             if (result.Warning is not null) error.WriteLine(result.Warning);
@@ -128,11 +147,11 @@ namespace MSA.Backup
             for (var i = 0; i < args.Length; i++)
             {
                 if (!args[i].StartsWith("--", StringComparison.Ordinal) || args[i].Length == 2)
-                    throw new ArgumentException($"Tham số không hợp lệ: {args[i]}");
+                    throw new UsageException($"Tham số không hợp lệ: {args[i]}");
                 var name = args[i][2..];
                 string? value = null;
                 if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) value = args[++i];
-                if (!options.TryAdd(name, value)) throw new ArgumentException($"Tham số --{name} lặp lại.");
+                if (!options.TryAdd(name, value)) throw new UsageException($"Tham số --{name} lặp lại.");
             }
             return options;
         }
@@ -140,11 +159,11 @@ namespace MSA.Backup
         private static void Allow(Dictionary<string, string?> options, params string[] names)
         {
             foreach (var key in options.Keys)
-                if (!names.Contains(key, StringComparer.OrdinalIgnoreCase)) throw new ArgumentException($"Tham số không hỗ trợ cho lệnh này: --{key}");
+                if (!names.Contains(key, StringComparer.OrdinalIgnoreCase)) throw new UsageException($"Tham số không hỗ trợ cho lệnh này: --{key}");
         }
 
         private static string Required(Dictionary<string, string?> options, string name) =>
-            options.GetValueOrDefault(name) is { Length: > 0 } value ? value : throw new ArgumentException($"Thiếu --{name} <giá trị>.");
+            options.GetValueOrDefault(name) is { Length: > 0 } value ? value : throw new UsageException($"Thiếu --{name} <giá trị>.");
 
         private static BackupKind ParseKind(string value) => value.ToLowerInvariant() switch
         {
@@ -153,8 +172,11 @@ namespace MSA.Backup
             "weekly" => BackupKind.Weekly,
             "monthly" => BackupKind.Monthly,
             "predeploy" => BackupKind.PreDeploy,
-            _ => throw new ArgumentException($"--kind '{value}' không hợp lệ (intraday, daily, weekly, monthly, predeploy).")
+            _ => throw new UsageException($"--kind '{value}' không hợp lệ (intraday, daily, weekly, monthly, predeploy).")
         };
+
+        /// <summary>DEV-FIX-040A (BUG-043): lỗi tham số dòng lệnh — tách khỏi <see cref="ArgumentException"/> phát sinh lúc chạy.</summary>
+        private sealed class UsageException(string message) : Exception(message);
 
         private static int UsageError(TextWriter error, string message)
         {

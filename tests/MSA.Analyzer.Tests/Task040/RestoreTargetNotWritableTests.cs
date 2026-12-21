@@ -142,8 +142,10 @@ public sealed class RestoreTargetNotWritableTests
     }
 
     /// <summary>
-    /// Ngoại lệ không mong đợi sau khi đã chép <c>.restoring</c> (chèn lỗi tại bước <c>staged</c>, và tại <c>sidecars-moved</c> cho loại ngoại lệ mà
-    /// <c>Restore</c> không bắt) → ngoại lệ vẫn lan ra như trước, nhưng <c>.restoring</c> và <c>-wal</c>/<c>-shm</c> của nó không còn.
+    /// Ngoại lệ không mong đợi sau khi đã chép <c>.restoring</c> → <c>.restoring</c> và <c>-wal</c>/<c>-shm</c> của nó không còn.
+    /// Bước <c>staged</c> (chưa đụng tới CSDL đích): ngoại lệ lan ra như trước (dòng lệnh bắt — DEV-FIX-040A).
+    /// Bước <c>sidecars-moved</c>: DEV-FIX-040A (BUG-043) đổi kỳ vọng — <c>Restore</c> không còn để ngoại lệ lan ra mà hoàn tác và trả kết quả thất bại
+    /// ("Đã hoàn tác"); trước DEV-FIX-040A test này khẳng định ngoại lệ lan ra, đúng là hành vi lỗi của BUG-043.
     /// </summary>
     [Theory]
     [InlineData("staged")]
@@ -158,8 +160,18 @@ public sealed class RestoreTargetNotWritableTests
         };
         try
         {
-            var error = Assert.Throws<InvalidOperationException>(() => SqliteBackupTool.Restore(backup, database));
-            Assert.Equal("lỗi chèn " + step, error.Message);
+            if (step == "staged")
+            {
+                var error = Assert.Throws<InvalidOperationException>(() => SqliteBackupTool.Restore(backup, database));
+                Assert.Equal("lỗi chèn " + step, error.Message);
+            }
+            else
+            {
+                var result = SqliteBackupTool.Restore(backup, database);
+                Assert.False(result.Success);
+                Assert.Contains("InvalidOperationException: lỗi chèn " + step, result.Error);
+                Assert.Contains("Đã hoàn tác", result.Error);
+            }
         }
         finally
         {

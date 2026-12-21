@@ -315,8 +315,11 @@ public static partial class SqliteBackupTool
         }
         // Kiểm trên bản chép tạm, không mở chính bản sao (giữ nguyên byte của bản sao).
         var directory = Path.GetDirectoryName(target)!;
-        Directory.CreateDirectory(directory);
         var staging = target + ".restoring";
+        // DEV-FIX-040A (BUG-044): kiểm quyền ghi trên tệp đích và thư mục CSDL TRƯỚC khi chép bản sao — thiếu quyền (ReadOnly, ACE Deny trên tệp
+        // hoặc thư mục, kế thừa hay không) thì từ chối bằng thông điệp tiếng Việt, không tạo bản chép toàn bộ dữ liệu cạnh CSDL.
+        if ((NotWritable(target) ?? PrepareStaging(directory, staging, target)) is { } refused)
+            return new(false, null, sha, null, refused, warning);
         // TASK-040 (AC-7): mọi đường thoát sau khi bắt đầu tạo bản chép tạm — kể cả ngoại lệ không mong đợi — đều xóa .restoring
         // (bản chép toàn bộ dữ liệu không được nằm lại ngoài thư mục sao lưu). Khi thành công, .restoring đã được chuyển thành CSDL đích.
         try
@@ -325,8 +328,28 @@ public static partial class SqliteBackupTool
         }
         finally
         {
-            TryDelete(staging);
+            TryDeleteStaging(staging);
             DeleteSidecars(staging);
+        }
+    }
+
+    /// <summary>
+    /// DEV-FIX-040A (BUG-044): tạo thư mục CSDL nếu chưa có và tạo sẵn tệp tạm <c>.restoring</c> (rỗng) để kiểm quyền tạo tệp trong thư mục CSDL
+    /// trước khi chép. Tệp tạm còn sót từ lần trước (kể cả ReadOnly — BUG-042) được xóa trước. Trả về thông điệp tiếng Việt nếu thiếu quyền, ngược lại null.
+    /// </summary>
+    private static string? PrepareStaging(string directory, string staging, string target)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            TryDeleteStaging(staging);
+            using var _ = new FileStream(staging, FileMode.Create, FileAccess.Write, FileShare.None);
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            TryDeleteStaging(staging);
+            return DirectoryNotWritableMessage(directory, target, "; chưa thay đổi gì");
         }
     }
 
@@ -334,6 +357,9 @@ public static partial class SqliteBackupTool
         TimeProvider time)
     {
         File.Copy(backup, staging, overwrite: true);
+        // DEV-FIX-040A (BUG-042): File.Copy giữ thuộc tính của bản sao. Bản sao chép từ CD/USB/NAS thường ReadOnly → .restoring ReadOnly thì không xóa
+        // được khi từ chối (sót bản chép toàn bộ dữ liệu) và khi thành công CSDL đích ReadOnly (ứng dụng dừng ở migration). Gỡ ReadOnly ngay sau khi chép.
+        ClearReadOnly(staging);
         Fault("staged");
         if (!string.Equals(Sha256(staging), sha, StringComparison.Ordinal))
             return new(false, null, sha, null, "Bản chép tạm khác SHA-256 của bản sao.", warning);
@@ -346,15 +372,26 @@ public static partial class SqliteBackupTool
 
         var existing = new[] { target, target + "-wal", target + "-shm", target + "-journal" }.Where(File.Exists).ToList();
         var guards = new List<FileStream>();
+        var guarding = target;
         try
         {
             // Khóa chặn: chỉ chia sẻ quyền xóa/đổi tên (để chính công cụ chuyển được tệp); ứng dụng (SQLite) không mở được tệp, kể cả chỉ đọc.
-            foreach (var file in existing) guards.Add(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Delete));
+            foreach (var file in existing)
+            {
+                guarding = file;
+                guards.Add(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Delete));
+            }
         }
         catch (IOException)
         {
             foreach (var guard in guards) guard.Dispose();
             return new(false, null, sha, verification, InUseMessage(Path.GetFileName(target)), warning);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // DEV-FIX-040A (BUG-043/044): lỗi quyền không ném ra ngoài với thông điệp .NET tiếng Anh; chưa chuyển tệp nào.
+            foreach (var guard in guards) guard.Dispose();
+            return new(false, null, sha, verification, NotWritableMessage(guarding), warning);
         }
 
         string? previous = null;
@@ -393,6 +430,7 @@ public static partial class SqliteBackupTool
                 foreach (var guard in guards) guard.Dispose();
             }
             Fault("replaced");
+            bool writable;
             using (var connection = new SqliteConnection(ConnectionString(target, SqliteOpenMode.ReadWrite)))
             {
                 connection.Open();
@@ -400,8 +438,19 @@ public static partial class SqliteBackupTool
                 // CSDL do ứng dụng tạo luôn ở chế độ WAL (EF Core); giữ đúng chế độ đó sau khi khôi phục.
                 command.CommandText = "PRAGMA journal_mode = 'wal'";
                 command.ExecuteScalar();
+                writable = CanWrite(connection);
             }
             SqliteConnection.ClearAllPools();
+            if (!writable)
+            {
+                // DEV-FIX-040A (BUG-042 mục 4): CSDL đích không ghi được thì ứng dụng không khởi động được — không báo "Đã khôi phục", hoàn tác.
+                var undo = Rollback(target, previous, movedSidecars, placedWithoutPrevious);
+                return new(false, undo.Kept ? previous : null, sha, verification,
+                    $"CSDL đích {Path.GetFileName(target)} sau khi khôi phục không ghi được (SQLite báo chỉ đọc: thuộc tính ReadOnly hoặc thiếu quyền ghi) " +
+                    "nên ứng dụng sẽ không khởi động được. " +
+                    $"Kiểm thuộc tính chỉ đọc và quyền Modify của tài khoản chạy công cụ trên thư mục {directory} (backup-restore.md §2) rồi chạy lại. " +
+                    undo.Message, warning);
+            }
             var after = Verify(target);
             if (!after.IsValid)
             {
@@ -411,12 +460,29 @@ public static partial class SqliteBackupTool
             }
             return new(true, previous, sha, after, null, warning);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+        catch (UnauthorizedAccessException)
         {
+            // DEV-FIX-040A (BUG-044): thiếu quyền khi tạo _before_restore_* hoặc chuyển tệp — thông điệp tiếng Việt, không in thông điệp .NET tiếng Anh.
             var undo = Rollback(target, previous, movedSidecars, placedWithoutPrevious);
-            return new(false, undo.Kept ? previous : null, sha, verification, $"Khôi phục thất bại khi chuyển tệp ({e.Message}). {undo.Message}", warning);
+            return new(false, undo.Kept ? previous : null, sha, verification,
+                $"Khôi phục thất bại khi chuyển tệp: {DirectoryNotWritableMessage(directory, target, "")} {undo.Message}", warning);
+        }
+        catch (Exception e)
+        {
+            // DEV-FIX-040A (BUG-043): MỌI ngoại lệ sau khi đã bắt đầu chuyển tệp đều hoàn tác (SR-032-05), không chỉ IO/Sqlite;
+            // ngoại lệ ngoài IO/Sqlite ghi kèm tên loại để người vận hành báo lại.
+            var undo = Rollback(target, previous, movedSidecars, placedWithoutPrevious);
+            var detail = e is IOException or SqliteException ? e.Message : $"{e.GetType().Name}: {e.Message}";
+            return new(false, undo.Kept ? previous : null, sha, verification, $"Khôi phục thất bại khi chuyển tệp ({detail}). {undo.Message}", warning);
         }
     }
+
+    /// <summary>
+    /// DEV-FIX-040A (BUG-042 mục 4): CSDL ghi được hay không. Với <c>SQLITE_OPEN_READWRITE</c>, tệp ReadOnly hoặc thiếu quyền ghi được SQLite mở
+    /// ở chế độ chỉ đọc mà không báo lỗi (và <c>BEGIN IMMEDIATE</c> trên CSDL chỉ đọc chỉ mở giao dịch đọc), nên hỏi thẳng
+    /// <c>sqlite3_db_readonly</c> (không ghi byte nào): 1 = chỉ đọc → ứng dụng sẽ dừng ở migration ("attempt to write a readonly database").
+    /// </summary>
+    private static bool CanWrite(SqliteConnection connection) => SQLitePCL.raw.sqlite3_db_readonly(connection.Handle, "main") == 0;
 
     /// <summary>
     /// SR-032-05: đưa CSDL cũ và <c>-wal</c>/<c>-shm</c> từ thư mục giữ lại về đúng chỗ (bản khôi phục dở dang — một bản chép của bản sao — bị bỏ).
@@ -430,6 +496,8 @@ public static partial class SqliteBackupTool
         var keptDatabase = previous is null ? null : Path.Combine(previous, Path.GetFileName(target));
         try
         {
+            // DEV-FIX-040A (BUG-042): bản khôi phục dở dang có thể mang thuộc tính ReadOnly — gỡ để ghi đè/xóa được khi hoàn tác.
+            if (File.Exists(target)) ClearReadOnly(target);
             if (keptDatabase is not null && File.Exists(keptDatabase))
             {
                 // -wal/-shm cạnh đích lúc này là của bản khôi phục (của CSDL cũ đã nằm trong thư mục giữ lại).
@@ -443,9 +511,10 @@ public static partial class SqliteBackupTool
                 DeleteSidecars(target);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e)
         {
-            errors.Add($"{Path.GetFileName(target)}: {e.Message}");
+            // DEV-FIX-040A (BUG-043): mọi lỗi khi hoàn tác đều được báo "HOÀN TÁC CHƯA TRỌN", không ném ra ngoài.
+            errors.Add($"{Path.GetFileName(target)}: {e.GetType().Name}: {e.Message}");
         }
         foreach (var (original, kept) in Enumerable.Reverse(movedSidecars))
         {
@@ -453,9 +522,9 @@ public static partial class SqliteBackupTool
             {
                 if (File.Exists(kept)) File.Move(kept, original, overwrite: true);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception e)
             {
-                errors.Add($"{Path.GetFileName(original)}: {e.Message}");
+                errors.Add($"{Path.GetFileName(original)}: {e.GetType().Name}: {e.Message}");
             }
         }
         var keptDirectory = previous is not null && Directory.Exists(previous);
@@ -533,6 +602,12 @@ public static partial class SqliteBackupTool
         $"Tệp CSDL đích {Path.GetFileName(file)} có thuộc tính chỉ đọc (ReadOnly) nên không khôi phục được; chưa thay đổi gì. " +
         $"Bỏ thuộc tính chỉ đọc (attrib -R \"{file}\" hoặc Properties → bỏ chọn Read-only), kiểm quyền Modify của tài khoản chạy công cụ " +
         "trên thư mục CSDL (backup-restore.md §2) rồi chạy lại.";
+
+    /// <summary>DEV-FIX-040A (BUG-044): thiếu quyền tạo tệp/thư mục trong thư mục CSDL (ACE Deny trên thư mục, kế thừa hoặc không).</summary>
+    private static string DirectoryNotWritableMessage(string directory, string target, string state) =>
+        $"Tài khoản đang chạy công cụ không có quyền ghi trong thư mục CSDL {directory} (không tạo được tệp tạm/thư mục giữ lại cạnh tệp CSDL đích " +
+        $"{Path.GetFileName(target)}) nên không khôi phục được{state}. Cấp quyền Modify cho tài khoản này trên thư mục {directory} " +
+        "(backup-restore.md §2, deployment.md §7.3) rồi chạy lại.";
 
     private static string NotWritableMessage(string file) =>
         $"Tài khoản đang chạy công cụ không có quyền ghi tệp CSDL đích {Path.GetFileName(file)} nên không khôi phục được; chưa thay đổi gì. " +
@@ -699,6 +774,28 @@ public static partial class SqliteBackupTool
         TryDelete(path + "-wal");
         TryDelete(path + "-shm");
         TryDelete(path + "-journal");
+    }
+
+    /// <summary>DEV-FIX-040A (BUG-042): bỏ thuộc tính ReadOnly (giữ các thuộc tính khác).</summary>
+    private static void ClearReadOnly(string path)
+    {
+        var attributes = File.GetAttributes(path);
+        if ((attributes & FileAttributes.ReadOnly) != 0) File.SetAttributes(path, attributes & ~FileAttributes.ReadOnly);
+    }
+
+    /// <summary>
+    /// DEV-FIX-040A (BUG-042): xóa tệp tạm <c>.restoring</c>, kể cả khi mang thuộc tính ReadOnly (<see cref="File.Delete"/> từ chối tệp ReadOnly).
+    /// Chỉ dùng cho tệp tạm của chính công cụ; <see cref="TryDelete"/> giữ nguyên hành vi với tệp khác (không xóa bản sao ReadOnly khi xoay vòng).
+    /// </summary>
+    private static void TryDeleteStaging(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            ClearReadOnly(path);
+            File.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private static void TryDelete(string path)
