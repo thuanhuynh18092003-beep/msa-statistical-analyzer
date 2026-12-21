@@ -16,6 +16,7 @@
   Mỗi lượt đối chiếu manifest đầu/cuối. Manifest gần nhất là DEV-FIX-027B: 162 tệp, SHA-256 tệp manifest `25C41D25…FEF8D`.
 - Hạn chế của manifest:
   - Chỉ phủ `*.cs, *.cshtml, *.csproj, *.md, *.csv` dưới `src/tests/docs`, `appsettings*.json`, `launchSettings.json`, `site.css/js` và 2 LICENSE.
+    *Ghi chú 21/12/2026 (TASK-040): phạm vi manifest mặc định nay là `TASK-036` của `scripts/make-manifest.ps1` — phạm vi TASK-032 (thêm `tools/**`, `web.config`, `*.slnx`) cộng `wwwroot/js/**` và `wwwroot/css/**` (`*.js`, `*.css`), trừ `wwwroot/lib/**`.*
     **Không phủ** thư viện JS cục bộ `wwwroot/lib/**` (jQuery, Bootstrap, Chart.js), `*.slnx`, `.gitignore`, `.config/dotnet-tools.json`, favicon.
     Vì vậy một thay đổi ở Chart.js hay tệp solution sẽ không bị phát hiện.
   - Không có lịch sử: không xem lại được thay đổi giữa hai lượt, không khôi phục được snapshot cũ nếu không có bản sao riêng

@@ -19,9 +19,9 @@
 |---|---|---|---|
 | [ADR-001](ADR-001-quan-ly-source-git.md) | Quản lý source bằng Git và quan hệ với manifest SHA-256 | APPROVED 07/12/2026 | Khoảng trống CLAUDE.md, TASK-027 §6 |
 | [ADR-002](ADR-002-dang-nhap-phan-quyen-kiem-toan.md) | Đăng nhập, phân quyền, nhật ký kiểm toán, giới hạn tần suất | APPROVED 07/12/2026 | SP-02, QC-RETEST-027B §4.3 và §7 |
-| [ADR-003](ADR-003-csdl-nhieu-nguoi-dung-dong-thoi.md) | CSDL cho nhiều người dùng đồng thời | APPROVED 07/12/2026 | SP-06, PERF-05/06 |
-| [ADR-004](ADR-004-trien-khai-may-chu-nha-may.md) | Triển khai máy chủ nhà máy, HTTPS, Data Protection, logging, sao lưu, phát hành | APPROVED 07/12/2026 | SP-08/09/10/15, BUG-019, `docs/operations/` |
-| [ADR-005](ADR-005-csp-bo-unsafe-inline.md) | CSP bỏ `'unsafe-inline'` | APPROVED 07/12/2026 | SP-03 giai đoạn 2 |
+| [ADR-003](ADR-003-csdl-nhieu-nguoi-dung-dong-thoi.md) | CSDL cho nhiều người dùng đồng thời | APPROVED 07/12/2026; §4.5 duyệt 17/12/2026; §4.5.10 APPROVED 21/12/2026 | SP-06, PERF-05/06 |
+| [ADR-004](ADR-004-trien-khai-may-chu-nha-may.md) | Triển khai máy chủ nhà máy, HTTPS, Data Protection, logging, sao lưu, phát hành | APPROVED 07/12/2026; sửa lỗi văn bản (ghi nhận) và bổ sung §4.7/§9.11 APPROVED 21/12/2026 | SP-08/09/10/15, BUG-019, `docs/operations/` |
+| [ADR-005](ADR-005-csp-bo-unsafe-inline.md) | CSP bỏ `'unsafe-inline'` | APPROVED 07/12/2026; thực hiện TASK-036, nghiệm thu 21/12/2026 | SP-03 giai đoạn 2 |
 | [ADR-006](ADR-006-nang-phien-ban-goi.md) | Nâng phiên bản gói major và chính sách cập nhật gói | APPROVED 07/12/2026 | SP-16 |
 | [ADR-007](ADR-007-he-thong-in-qr-huong-kien-truc.md) | Hệ thống in QR tự động: hướng kiến trúc sơ bộ, số phận repo `calibration-management-system` | APPROVED (hướng) 07/12/2026, chi tiết chờ đặc tả TASK-038 | CLAUDE.md "Giai đoạn sau" |
 

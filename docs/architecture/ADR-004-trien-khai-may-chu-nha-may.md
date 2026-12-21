@@ -2,10 +2,10 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) |
-| Ngày đề xuất | 06/12/2026 |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). |
+| Ngày đề xuất | 06/12/2026; sửa lỗi văn bản 21/12/2026 |
 | Người đề xuất | solution-architect |
-| Nguồn | SP-08, SP-09, SP-10, SP-15 (`TASK-027_Security_Performance_Report.md`); BUG-019; QC-RETEST-027B §9 (IIS/limits NOT VERIFIED); DEV-FIX-027B §3.3 (bảng giới hạn theo tầng); bản nháp `docs/operations/deployment.md`, `docs/operations/backup-restore.md` |
+| Nguồn | SP-08, SP-09, SP-10, SP-15 (`TASK-027_Security_Performance_Report.md`); BUG-019; QC-RETEST-027B §9 (IIS/limits NOT VERIFIED); DEV-FIX-027B §3.3 (bảng giới hạn theo tầng); bản nháp `docs/operations/deployment.md`, `docs/operations/backup-restore.md`. Sửa lỗi 21/12/2026: SR-032-06, SR-032-10 (`Security_Review_TASK-032.md`); QC-RETEST-032 §3.6, §6 mục 3 |
 | Liên quan | ADR-001 (tag phát hành), ADR-002 (cookie Secure, khóa Data Protection), ADR-003 (một tiến trình SQLite), ADR-006 (runtime), TASK-032, TASK-033 |
 | Project Owner duyệt | 07/12/2026: APPROVED toàn bộ theo khuyến nghị. PO-T1: **IIS in-process** (không được thì Windows Service + Kestrel). PO-T2: dùng chứng chỉ **CA nội bộ**; tên DNS chưa cung cấp. PO-T3: **RPO ≤ 4 giờ trong ca, ≤ 24 giờ ngoài ca; RTO ≤ 1 giờ**. PO-T4: **có** thêm Serilog. PO-T5: giữ log **90 ngày**. PO-T6: thông tin, chưa cung cấp. PO-T7: **có** công cụ sao lưu .NET trong repo. |
 
@@ -75,7 +75,9 @@
 | `D:\MSALogs\` | Nhật ký ứng dụng | Modify |
 | `E:\MSABackup\` (ổ vật lý khác) | Bản sao lưu | App Pool: không quyền; tài khoản sao lưu: Modify |
 
-- Cấu hình riêng của máy chủ đặt bằng biến môi trường trong `web.config` hoặc ở cấp App Pool (như bản nháp `deployment.md` §6), để gói mới không ghi đè.
+- Cấu hình riêng của máy chủ đặt bằng **biến môi trường ở cấp App Pool** (`applicationHost.config`, phần `environmentVariables` của App Pool `MSA`; lệnh `appcmd` mẫu ở `deployment.md` §6).
+  **Không** đặt biến môi trường hay cấu hình riêng của máy chủ trong `web.config` của site: `web.config` nằm trong gói publish và bị thay mỗi lần chép gói (SR-032-06).
+  Phương án C: biến môi trường của dịch vụ Windows. Gói mới vì vậy không ghi đè cấu hình máy chủ. *(Sửa 21/12/2026, §12.)*
 
 ### 4.2 Giới hạn request khớp giữa các tầng (IIS in-process)
 
@@ -137,7 +139,7 @@ IIS `stdoutLogEnabled` **chỉ** bật tạm khi chẩn đoán khởi động (k
 | Đường dẫn | `D:\MSALogs\msa-.log` (cấu hình `Logging:File:Path`) |
 | Mã hóa | UTF-8, không BOM |
 | Xoay vòng | Hằng ngày + khi vượt 50 MB |
-| Giữ lại | 90 tệp (khoảng 3 tháng). **[PO-T5]** |
+| Giữ lại | **90 ngày**: tệp log cũ hơn 90 ngày bị xóa; không giới hạn số tệp. **[PO-T5]** *(Sửa 21/12/2026, §12: bản trước ghi nhầm "90 tệp".)* |
 | Mức | `Information` cho ứng dụng; `Warning` cho `Microsoft.AspNetCore` và EF Core (như `appsettings.Production.json` hiện có) |
 | Trường bắt buộc | Thời điểm (UTC), mức, category, EventId, `CorrelationId` (= TraceIdentifier, "Mã yêu cầu" trên trang lỗi), `UserName` (sau ADR-002) |
 | Không ghi | Giá trị đo, nội dung tệp, mật khẩu, cookie, token antiforgery |
@@ -175,6 +177,7 @@ IIS `stdoutLogEnabled` **chỉ** bật tạm khi chẩn đoán khởi động (k
 | Sau sao lưu đêm | `PRAGMA wal_checkpoint(TRUNCATE)` (ADR-003 §4.2) |
 | Kèm theo | Gói publish đang chạy (đã có trong `releases\`), bản ghi biến môi trường của máy chủ (tài liệu vận hành, không chứa bí mật) |
 | Diễn tập khôi phục | Hằng quý trên máy/thư mục cô lập, theo `backup-restore.md` §5–6, có biên bản |
+| Khôi phục an toàn | `MSA.Backup restore` từ chối khi ứng dụng còn chạy theo hai dấu hiệu: (a) còn handle mở tệp CSDL/`-wal`; (b) dấu vết `<tên CSDL>.instance` (ADR-003 §4.5.7(2), §4.5.10), được ghi **bất kể** công tắc cổng ghi. Lỗi giữa chừng thì hoàn tác; mọi lỗi báo tiếng Việt, không để lại tệp tạm `.restoring` (bổ sung 21/12/2026) |
 
 Không đưa thư mục khóa Data Protection vào sao lưu (4.4). Thư mục `Report_progress*` (bằng chứng dự án) sao lưu riêng theo lịch của máy phát triển.
 
@@ -221,7 +224,7 @@ Không đưa thư mục khóa Data Protection vào sao lưu (4.4). Thư mục `R
 | Chứng chỉ hết hạn → người dùng bị chặn | Trung bình | Giám sát hạn, nhắc trước 30 ngày |
 | Sao lưu chạy nhưng bản sao hỏng/không ai kiểm | Trung bình | Công cụ sao lưu tự kiểm `integrity_check` + cảnh báo; diễn tập hằng quý |
 | Migration tự chạy làm hỏng dữ liệu khi triển khai | Thấp | Migration chỉ bổ sung; sao lưu trước triển khai; diễn tập rollback |
-| Log quá lớn làm đầy ổ | Thấp | Xoay vòng + giữ 90 tệp + giám sát dung lượng |
+| Log quá lớn làm đầy ổ | Thấp | Xoay vòng + giữ 90 ngày + giám sát dung lượng. Không có trần tổng dung lượng log (SR-032-11): dựa vào cảnh báo ổ < 20% (4.6). *(Sửa 21/12/2026, §12.)* |
 | Log chứa dữ liệu cá nhân | Thấp | Quy tắc "không ghi" ở 4.5; thời hạn lưu |
 
 ## 7. Kế hoạch thực hiện
@@ -249,6 +252,7 @@ Không đưa thư mục khóa Data Protection vào sao lưu (4.4). Thư mục `R
 8. Sao lưu tự động chạy đúng lịch 1 tuần trên staging; mỗi bản `integrity_check=ok`, có SHA-256 trong nhật ký; diễn tập khôi phục đạt RTO ≤ 1 giờ (ghi thời gian thật).
 9. Diễn tập rollback: bản trước chạy được trên bản sao CSDL sau migration của bản mới, hoặc ghi rõ là không chạy được và quy trình khôi phục được dùng thay.
 10. PDF xuất trên máy chủ hiển thị đúng dấu tiếng Việt.
+11. (Bổ sung 21/12/2026) Trên staging IIS: App Pool `MSA` (ApplicationPoolIdentity) chạy nhàn rỗi tới khi pool nhả handle; `MSA.Backup restore` chạy bằng tài khoản dịch vụ sao lưu → mã 3, CSDL không đổi. Lặp lại với `Database__WriteGate__Enabled=false`. Chạy thêm một bản ứng dụng bằng tài khoản khác trỏ cùng CSDL → Warning "Phát hiện nhiều tiến trình cùng dùng CSDL" ở tiến trình khởi động sau.
 
 ## 10. Giả định và câu hỏi cho Project Owner
 
@@ -268,3 +272,17 @@ Giả định: có một máy chủ Windows Server 2019+ trong LAN nhà máy, �
 - `ProtectKeysWithDpapi` dưới ApplicationPoolIdentity.
 - Thời gian sao lưu/khôi phục trên máy chủ thật với kích thước CSDL thật.
 - Giấy phép nhúng phông Arial/DejaVu vào PDF chưa được kiểm về mặt pháp lý.
+
+## 12. Nhật ký sửa đổi
+
+| Ngày | Người sửa | Mục | Nội dung | Loại | Căn cứ |
+|---|---|---|---|---|---|
+| 07/12/2026 | Project Owner | Toàn bộ | APPROVED theo khuyến nghị (PO-T1..PO-T7) | Quyết định | Bảng trạng thái |
+| 21/12/2026 | solution-architect | §4.5 bảng Serilog, dòng "Giữ lại" | "90 tệp (khoảng 3 tháng)" → "90 ngày: tệp log cũ hơn 90 ngày bị xóa; không giới hạn số tệp". Văn bản cũ mâu thuẫn với PO-T5 ("giữ log 90 ngày"). Mã TASK-032 đã làm đúng PO-T5 (`retainedFileTimeLimit` 90 ngày, `retainedFileCountLimit: null`), security-devops và QC đã kiểm xóa theo ngày | Sửa lỗi văn bản, không đổi quyết định | SR-032-10; QC-RETEST-032 §3.7 |
+| 21/12/2026 | solution-architect | §6 dòng "Log quá lớn làm đầy ổ" | "giữ 90 tệp" → "giữ 90 ngày"; ghi rõ không có trần tổng dung lượng log, dựa vào giám sát ổ (4.6) | Sửa lỗi văn bản, không đổi quyết định | SR-032-10, SR-032-11 |
+| 21/12/2026 | solution-architect | §4.1 gạch đầu dòng cuối | Bỏ phương án "biến môi trường trong `web.config`". Chỉ còn: biến môi trường cấp App Pool (`applicationHost.config`), hoặc biến môi trường của dịch vụ với phương án C. Lý do: `web.config` thuộc gói publish và bị thay mỗi lần chép gói; `deployment.md` §6, §7.1 và chú thích trong `web.config` mẫu đã theo cách này từ DEV-FIX-032A. Ý định gốc của §4.1 ("để gói mới không ghi đè") giữ nguyên | Sửa lỗi văn bản (bỏ một lựa chọn tự mâu thuẫn với chính mục tiêu của câu), không đổi quyết định | SR-032-06; QC-RETEST-032 §3.6, §6 mục 3 |
+| 21/12/2026 | solution-architect | Bảng trạng thái, Nguồn, Ngày đề xuất | Ghi bản sửa lỗi văn bản và căn cứ | Ghi chú | |
+| 21/12/2026 | solution-architect | §4.7, §9 mục 11 | Khôi phục an toàn dựa vào dấu vết tiến trình luôn được ghi (ADR-003 §4.5.10) | Bổ sung, PROPOSED | TASK-032 nghiệm thu "Việc mở chuyển tiếp" mục 3 |
+| 21/12/2026 | developer (TASK-040) | Bảng trạng thái | Chép vào repo; ghi nhận bản sửa lỗi văn bản và APPROVED bổ sung §4.7/§9 mục 11 theo quyết định điều phối viên 21/12/2026 (lệnh Project Owner 17/12/2026) | Ghi chú | `TASK-027_Quyet_dinh_Project_Owner.md`, dòng 21/12/2026 mở TASK-040 |
+
+Các sửa đổi ngày 21/12/2026 không đổi quyết định nào đã APPROVED, không đổi mã hay cấu hình mặc định, và không cần TASK phát triển. Developer chép tệp này vào `docs/architecture/` trong task kế tiếp. Manifest đổi vì tệp `.md` dưới `docs/` thuộc phạm vi manifest.

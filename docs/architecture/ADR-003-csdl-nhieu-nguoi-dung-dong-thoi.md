@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) cho §1–§11 bản gốc. **Bổ sung §4.5 (17/12/2026): PROPOSED → Duyệt theo khuyến nghị (lệnh PO 17/12/2026)**, điều phối viên ghi thay Project Owner; Project Owner nên xem lại khi có thể. |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) cho §1–§11 bản gốc. **Bổ sung §4.5 (17/12/2026): PROPOSED → Duyệt theo khuyến nghị (lệnh PO 17/12/2026)**, điều phối viên ghi thay Project Owner; Project Owner nên xem lại khi có thể. **Bổ sung §4.5.10 (21/12/2026): PROPOSED → APPROVED 21/12/2026** — dấu vết tiến trình độc lập với cổng ghi (IM-D1..IM-D5, §10.2); điều phối viên ghi thay Project Owner theo lệnh 17/12/2026. |
 | Ngày đề xuất | 06/12/2026; bổ sung §4.5 ngày 17/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-06 trong `TASK-027_Security_Performance_Report.md` §3 và §5.3; `PERF-05-concurrency.txt`, `PERF-06-write-during-analysis.txt`; QC-RETEST-027B §4.4 (3,8 s CPU mỗi lần xem trước 10.000 dòng). Bổ sung §4.5: `Report_progress\TASK-031\TASK-031_Development_Report.md` §5.2–5.3, §8; `TASK-031\Test_Evidence\perf\`, `Test_Evidence\experiments\write-gate\`, `Test_Evidence\experiments\busy-timeout\` |
@@ -262,6 +262,7 @@ dữ liệu **vẫn đúng** (khóa SQLite, kiểm token, chỉ mục duy nhất
 2. **Dấu vết tiến trình:** khi khởi động ghi tệp `App_Data/<tên CSDL>.instance` (PID, thời điểm khởi động, tên máy) và cập nhật định kỳ 30 s; nếu khi khởi động thấy dấu vết của PID khác còn sống và cập nhật trong 60 s gần nhất
    → log Warning "Phát hiện nhiều tiến trình cùng dùng CSDL". **Chỉ cảnh báo, không chặn khởi động** (overlapped recycle hợp lệ trong vài giây vẫn phải chạy được).
    Tệp dấu vết không phải dữ liệu nghiệp vụ; không xóa tệp khác trong `App_Data`.
+   > Bổ sung 21/12/2026: tệp dấu vết được ghi **bất kể** `Database:WriteGate:Enabled` và còn là căn cứ để `MSA.Backup restore` từ chối khôi phục khi ứng dụng còn chạy (BUG-039). Quy tắc "còn sống" và xử lý tệp hỏng: xem §4.5.10.
 3. Cảnh báo (1)(2) đưa vào giám sát của ADR-004; lặp lại → điều kiện kích hoạt §4.3 mục 6.
 
 #### 4.5.8 Bảo đảm "mọi đường ghi đi qua cổng"
@@ -281,6 +282,18 @@ dữ liệu **vẫn đúng** (khóa SQLite, kiểm token, chỉ mục duy nhất
 - Người dùng: thời gian ghi ổn định hơn; tình huống mới duy nhất là thông điệp bận khi chờ cổng > 15 s (quá tải hoặc lỗi giữ cổng).
 - Vận hành: ba khóa cấu hình mới (§4.5.4), hai cảnh báo mới (§4.5.7). Không đổi lược đồ, không đổi tệp CSDL.
 - Phát triển: quy tắc §4.5.5 thành mục bắt buộc trong review kiến trúc mọi TASK có ghi CSDL.
+
+#### 4.5.10 Dấu vết tiến trình độc lập với cổng ghi (bổ sung 21/12/2026)
+
+Nguồn: `TASK-032_Nghiem_thu.md` "Việc mở chuyển tiếp" mục 3; QC-RETEST-032 §3.1, §6; bản nháp `Report_progress\TASK-032\drafts\docs\architecture\ADR-003-bo-sung-4.5.10-dau-vet-tien-trinh.md` (phân tích phương án M0–M3, L0–L4).
+
+Tệp `<tên CSDL>.instance` có hai vai trò: (1) cảnh báo nhiều tiến trình (§4.5.7(2)); (2) dấu hiệu (b) để `MSA.Backup restore` từ chối khôi phục khi ứng dụng còn chạy nhưng nhàn rỗi (BUG-039, ADR-004 §4.7). Vai trò (2) là bảo vệ an toàn dữ liệu nên không được phụ thuộc công tắc tối ưu hiệu năng.
+
+1. **Luôn ghi** dấu vết cho mọi chuỗi kết nối SQLite dạng tệp, không phụ thuộc `Database:WriteGate:Enabled`, không có công tắc riêng. CSDL bộ nhớ: không ghi. Định dạng, tên, vị trí, nhịp 30 s, `stopped=` khi dừng êm, category log và thông điệp cảnh báo giữ nguyên.
+2. **Quy tắc còn sống (cùng máy)**, giống `MSA.Backup`: PID không tồn tại hoặc đã thoát → chết; đọc được `StartTime` và tiến trình khởi động sau `started` + 5 s → chết (PID bị dùng lại); **không đọc được** thông tin tiến trình (khác tài khoản) → **còn sống**. Ưu tiên cảnh báo thừa hơn bỏ sót.
+3. Khác biệt có chủ đích giữa ứng dụng (cảnh báo) và công cụ (từ chối): cùng máy ứng dụng còn đòi `updated` ≤ 60 s, công cụ thì không; khác máy 60 s / 120 s; tệp hỏng: ứng dụng bỏ qua và ghi đè, công cụ từ chối. Một bảng ca test dùng chung khẳng định phần giao và các khác biệt này.
+4. **Tệp phụ không được làm dừng ứng dụng:** đọc/phân tích tệp không bao giờ ném ra ngoài (khóa trùng: dòng cuối thắng). Không ghi được tệp → log `Warning` nêu hệ quả với `restore` (tối đa 1 lần/10 phút), không chặn khởi động.
+5. Thực hiện: TASK-040. Không migration, không thư viện mới, không đổi Core, không đổi logic `restore` đã nghiệm thu.
 
 ## 5. Hệ quả
 
@@ -410,6 +423,16 @@ Giả định: ≤ 50 tài khoản, ≤ 20 người dùng hoạt động đồng
 | WG-D6 | Thực hiện trong DEV-FIX-031A thuộc TASK-031, gộp sửa `ArrWorksheetFiles.ExportAsync` không dispose wrapper | Gộp | **Duyệt theo khuyến nghị (lệnh PO 17/12/2026)** |
 
 Project Owner nên xem lại WG-D3 (câu chữ thông điệp bận mới) khi có thể; các điểm còn lại là kỹ thuật thuần.
+
+### 10.2 Điểm quyết định của bổ sung §4.5.10 (21/12/2026)
+
+| Mã | Điểm quyết định | Khuyến nghị | Trạng thái |
+|---|---|---|---|
+| IM-D1 | Luôn ghi tệp dấu vết, không phụ thuộc `Database:WriteGate:Enabled`, không thêm công tắc riêng (M1) | **Duyệt** | **APPROVED 21/12/2026** (điều phối viên, lệnh PO 17/12/2026) |
+| IM-D2 | Ứng dụng coi tiến trình không đọc được là còn sống, kiểm PID bị dùng lại theo `StartTime`, giống `MSA.Backup` (L1); chấp nhận cảnh báo dương tính giả hiếm | **Duyệt** | **APPROVED 21/12/2026** (điều phối viên, lệnh PO 17/12/2026) |
+| IM-D3 | Cứng hóa: tệp hỏng không bao giờ làm lỗi khởi động hay dừng tiến trình (L3); không ghi được tệp thì log `Warning` (L4) | **Duyệt** | **APPROVED 21/12/2026** (điều phối viên, lệnh PO 17/12/2026) |
+| IM-D4 | Gộp sửa `restore` vào CSDL đích ReadOnly (thông điệp tiếng Việt, không sót `.restoring`) vào TASK-040 | **Duyệt** | **APPROVED 21/12/2026** (điều phối viên, lệnh PO 17/12/2026) |
+| IM-D5 | NUL/`FormValueLength`: đưa vào TASK-039 (cần Project Owner quyết định), không gộp TASK-040 | **Duyệt**; hoặc chấp nhận như hiện tại | **APPROVED 21/12/2026**: đưa vào TASK-039 (điều phối viên, lệnh PO 17/12/2026) |
 
 ## 11. NOT VERIFIED
 

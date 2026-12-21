@@ -9,6 +9,9 @@
 > `/healthz` (§6.4), HSTS/`https_port`/cookie Secure (§8), `web.config` mẫu (§2, §7.1), tệp tĩnh thiếu trả 404 (§3), khuyến cáo không ghi CSDL
 > bằng công cụ ngoài (§6.1), danh mục kiểm tra (§10). Sao lưu/khôi phục bằng `tools/MSA.Backup`: [backup-restore.md](backup-restore.md).
 > Phần cần hạ tầng thật (IIS, chứng chỉ CA nội bộ, NAS, giám sát) vẫn **NOT VERIFIED**, làm ở TASK-033.
+>
+> Cập nhật 21/12/2026 (solution-architect, TASK-040): §8 và §10 khớp TASK-036 (ADR-005, nghiệm thu 21/12/2026). Đã bỏ mẫu `customHeaders` IIS cũ
+> có `'unsafe-inline'`. Tài liệu nay ghi CSP đích và `Permissions-Policy` mà ứng dụng phát, kèm yêu cầu không để IIS/proxy thêm, ghi đè hay nhân đôi header.
 
 ## 1. Nguyên tắc
 
@@ -347,28 +350,79 @@ icacls D:\MSAData; icacls D:\MSAData\keys; icacls D:\MSALogs; icacls E:\MSABacku
 - Đã kiểm trên máy phát triển với Kestrel + chứng chỉ tự ký trong test: HTTP → 307 `https://msa.test/…`, HSTS `max-age=86400` qua HTTPS,
   không có qua HTTP, cookie antiforgery có `secure; httponly`.
 - Cần chứng chỉ do CA nội bộ của nhà máy cấp cho tên máy chủ trong `AllowedHosts`. **NOT VERIFIED:** chứng chỉ CA nội bộ, binding IIS, trình duyệt máy khác (TASK-033).
-- Từ DEV-FIX-027A (SP-03), ứng dụng tự phát các header sau cho mọi phản hồi (kể cả tệp tĩnh và trang lỗi):
-  `Content-Security-Policy` (giá trị như bên dưới), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-  `Referrer-Policy: same-origin`; Kestrel không phát `Server: Kestrel`. Phương thức ngoài GET/HEAD/POST (ví dụ TRACE) trả 405.
-  Từ TASK-032 (BUG-037) header `Allow` của 405 liệt kê đúng phương thức của tài nguyên: trang có thao tác POST → `GET, HEAD, POST`;
-  trang chỉ xem, tệp tĩnh, `/healthz`, URL không tồn tại → `GET, HEAD` (giống phản hồi 405 khi POST tới trang chỉ xem).
-  **Không** thêm lại các header này ở IIS để tránh trùng lặp; trên IIS chỉ cần bỏ `X-Powered-By` và header `Server` của IIS
-  (`<requestFiltering removeServerHeader="true" />`, chưa thử trên IIS thật).
-- Mẫu IIS dưới đây chỉ còn dùng cho bản cũ trước DEV-FIX-027A (chưa thử trên IIS thật):
 
-  ```xml
-  <httpProtocol>
-    <customHeaders>
-      <add name="X-Content-Type-Options" value="nosniff" />
-      <add name="X-Frame-Options" value="DENY" />
-      <add name="Referrer-Policy" value="same-origin" />
-      <add name="Content-Security-Policy" value="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" />
-      <remove name="X-Powered-By" />
-    </customHeaders>
-  </httpProtocol>
+### 8.1 Header do ứng dụng phát
+
+Ứng dụng tự phát các header dưới đây cho **mọi** phản hồi: trang, tệp tĩnh, tệp tĩnh 404, trang lỗi 400/404/405/413/500/503, `/healthz`, tải PDF/XLSX.
+Nguồn là middleware `src\MSA.Analyzer.Web\Hosting\SecurityHeaders.cs`. Header được thêm lúc bắt đầu gửi phản hồi, nên trang lỗi cũng có.
+
+| Header | Giá trị | Từ |
+|---|---|---|
+| `Content-Security-Policy` | Chuỗi CSP đích ở dưới | DEV-FIX-027A (SP-03). Từ TASK-036 (ADR-005) không còn `'unsafe-inline'` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=()` | TASK-036 (ADR-005 §4.3) |
+| `X-Content-Type-Options` | `nosniff` | DEV-FIX-027A |
+| `X-Frame-Options` | `DENY` | DEV-FIX-027A |
+| `Referrer-Policy` | `same-origin` | DEV-FIX-027A |
+| `Strict-Transport-Security` | `max-age=86400` theo `Hsts__MaxAgeDays`, chỉ khi truy cập qua HTTPS | TASK-032 |
+| `Server` | Không phát. Kestrel không gửi `Server: Kestrel`; IIS cần `removeServerHeader` (mục 7.1) | DEV-FIX-027A, TASK-032 |
+
+`Content-Security-Policy`, nguyên chuỗi (hằng số `SecurityHeaders.ContentSecurityPolicy`, một dòng):
+
+```text
+default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+```
+
+- Trang không còn script hay style nội tuyến. Mã giao diện nằm trong `wwwroot\js\site.js`, `wwwroot\js\pages\*.js`, `wwwroot\css\site.css` và `wwwroot\css\report-preview.css`.
+  Thiếu một tệp trong số này trong gói (mục 3) thì chức năng của trang đó hỏng: lớp chặn phía trình duyệt, biểu đồ, hộp xác nhận, nút In.
+- Ứng dụng không phát `Content-Security-Policy-Report-Only`, không có `report-uri` hay `report-to`, và không có endpoint nhận báo cáo vi phạm (ADR-005 §4.2).
+- CSP và `Permissions-Policy` là **hằng số trong mã**. Không có biến môi trường hay khóa cấu hình nào để nới lỏng.
+  Muốn quay lại CSP cũ thì triển khai lại gói phát hành trước (ADR-005 §8), không sửa header ở IIS.
+- Phương thức ngoài GET/HEAD/POST (ví dụ TRACE) trả 405. Từ TASK-032 (BUG-037), header `Allow` của 405 liệt kê đúng phương thức của tài nguyên:
+  - Trang có thao tác POST: `GET, HEAD, POST`.
+  - Trang chỉ xem, tệp tĩnh, `/healthz`, URL không tồn tại: `GET, HEAD` (giống phản hồi 405 khi POST tới trang chỉ xem).
+
+### 8.2 Không để IIS hoặc proxy thêm, ghi đè hay nhân đôi header
+
+- **Không** khai báo lại các header ở mục 8.1 ở bất kỳ tầng nào phía trước ứng dụng:
+  - `customHeaders` trong `web.config` của site;
+  - `applicationHost.config` cấp máy chủ: cấu hình ở đây kế thừa xuống mọi site, nên phải kiểm cả cấp này;
+  - IIS Manager → HTTP Response Headers;
+  - URL Rewrite outbound rules;
+  - reverse proxy (IIS ARR, nginx `add_header`) nếu dùng phương án Docker.
+  
+  Proxy chỉ chuyển tiếp nguyên header của ứng dụng.
+- Trên IIS chỉ cần bỏ `X-Powered-By` (`<remove name="X-Powered-By" />`) và header `Server` của IIS (`<requestFiltering removeServerHeader="true" />`).
+  `web.config` mẫu trong gói đã có đúng hai mục này và không có gì khác (mục 7.1).
+- Lý do:
+  - Một header khai báo ở hai nơi có thể đến trình duyệt thành hai dòng, hoặc một giá trị ghép bằng dấu phẩy. Cách IIS kết hợp với header của ứng dụng **NOT VERIFIED**.
+  - Với CSP, trình duyệt áp **mọi** chính sách nhận được. Vì vậy một CSP thứ hai ở IIS không nới lỏng được, chỉ làm chặt thêm và có thể chặn tài nguyên hợp lệ.
+  - Với các header khác, hành vi khi trùng không đồng nhất giữa các trình duyệt.
+  - Ngoài ra không còn đối chiếu được với tiêu chí ADR-005 §9.1: mỗi phản hồi mang **đúng một** CSP, bằng đúng chuỗi ở mục 8.1.
+- Mẫu `customHeaders` IIS cũ có CSP `'unsafe-inline'` (dùng cho bản trước DEV-FIX-027A) đã được **bỏ khỏi tài liệu này**.
+  Nếu máy chủ nào đã chép mẫu đó vào `web.config` hoặc `applicationHost.config` thì xóa đi. Kiểm bằng PowerShell quyền Administrator, thay `<tên site>`:
+
+  ```powershell
+  $appcmd = "$env:windir\System32\inetsrv\appcmd.exe"
+  & $appcmd list config -section:system.webServer/httpProtocol                 # cấp máy chủ: customHeaders không được có header của mục 8.1
+  & $appcmd list config "<tên site>" -section:system.webServer/httpProtocol    # cấp site: chỉ có <remove name="X-Powered-By" />
   ```
 
-  `'unsafe-inline'` là cần thiết tạm thời vì các trang có script nội tuyến; bỏ được sau khi `developer` chuyển script ra tệp hoặc dùng nonce.
+- Kiểm sau triển khai. Trong PowerShell gọi `curl.exe`, vì `curl` trong Windows PowerShell 5.1 là bí danh của `Invoke-WebRequest`:
+
+  ```powershell
+  curl.exe -sS -D - -o NUL https://<tên DNS>/Studies
+  curl.exe -sS -D - -o NUL -H "Accept-Encoding: gzip, br" https://<tên DNS>/css/site.css
+  curl.exe -sS -D - -o NUL https://<tên DNS>/healthz
+  ```
+
+  Kết quả mong đợi ở cả ba phản hồi:
+  - Mỗi header của mục 8.1 xuất hiện **đúng một lần**.
+  - `Content-Security-Policy` bằng đúng chuỗi ở mục 8.1 và không chứa `unsafe-inline`.
+  - Không có `Content-Security-Policy-Report-Only`, `X-Powered-By` hay `Server`.
+
+  Trên trình duyệt, mở DevTools → Console ở Dashboard, Worksheet GR&R và Kết quả AR&R. Phải không có dòng vi phạm CSP ("Refused to …"), và biểu đồ phải vẽ được.
+  Nếu có vi phạm thì báo `developer`, vì đó là lỗi mã hoặc gói thiếu tệp. **Không** nới CSP.
+- **NOT VERIFIED:** IIS thật, reverse proxy, chứng chỉ thật (TASK-033); trình duyệt khác Edge (ADR-005 §11).
 
 ## 9. Chưa có đăng nhập và phân quyền **[Cần ADR]**
 
@@ -392,9 +446,14 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] (DEV-FIX-032A) Chỉ dùng 443 và HTTP → HTTPS đã chạy: đặt `Cookies__SecurePolicy=Always`, recycle, kiểm cookie antiforgery có `Secure` (mục 6).
 - [ ] Biến `AllowedHosts` liệt kê đủ tên máy chủ/IP người dùng dùng (mặc định chỉ localhost); Host lạ trả 400; nhật ký EF Core ở mức Warning.
 - [ ] Phông PDF tồn tại (xuất thử một báo cáo PDF sau khi triển khai).
-- [ ] Header bảo mật có mặt (kiểm bằng `curl -I`); HTTPS hoạt động nếu đã có chứng chỉ.
+- [ ] (TASK-036) Header bảo mật kiểm bằng `curl.exe` theo mục 8.2 (trang, tệp tĩnh, `/healthz`):
+  - `Content-Security-Policy` bằng đúng chuỗi ở mục 8.1, không có `'unsafe-inline'`;
+  - có `Permissions-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`;
+  - mỗi header **đúng một lần**, không có `Content-Security-Policy-Report-Only`.
+
+  IIS ở cấp site và cấp máy chủ không có `customHeaders` nào ngoài `<remove name="X-Powered-By" />`. HTTPS hoạt động nếu đã có chứng chỉ.
 - [ ] Đã chạy sao lưu đầu tiên và diễn tập khôi phục ([backup-restore.md](backup-restore.md)).
-- [ ] Kiểm tra trình duyệt: CSS/JS tải đủ (DevTools → Network, kích thước khác 0).
+- [ ] Kiểm tra trình duyệt: CSS/JS tải đủ (DevTools → Network, kích thước khác 0, gồm `js/pages/*.js` và `css/report-preview.css`); Console không có vi phạm CSP ("Refused to …").
 - [ ] (TASK-032) `DataProtection__KeysPath` và `Logging__File__Path` đã đặt; log khởi động **không** có Warning "Chưa cấu hình …"; thư mục khóa/log chỉ App Pool + Administrators.
 - [ ] (TASK-032) `GET https://<tên DNS>/healthz` → `200 Healthy`; giám sát gọi mỗi phút.
 - [ ] (TASK-032) Log tệp `msa-yyyyMMdd.log` có dòng khởi động, đọc đúng tiếng Việt; log không có dòng "Thiếu tệp tĩnh trong webroot".

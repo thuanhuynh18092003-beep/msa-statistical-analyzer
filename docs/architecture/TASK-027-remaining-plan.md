@@ -128,7 +128,7 @@ migration chỉ bổ sung; không đổi công thức thống kê; báo cáo the
 
 | Mục | Nội dung |
 |---|---|
-| Phạm vi | ADR-005: chuyển 9 khối script, 2 script một dòng, `onsubmit`, `<style>`, 3 thuộc tính `style` ra tệp; bỏ importmap rỗng; CSP đích; `Permissions-Policy`; test quét HTML; mở rộng phạm vi manifest cho `wwwroot/js/pages/*.js` |
+| Phạm vi | ADR-005: chuyển 9 khối script, 2 script một dòng, `onsubmit`, `<style>`, 3 thuộc tính `style` ra tệp; bỏ importmap rỗng; CSP đích; `Permissions-Policy`; test quét HTML; mở rộng phạm vi manifest cho `wwwroot/js/pages/*.js`. *Ghi chú 21/12/2026 (TASK-040): thực tế 7 khối script / 4 thuộc tính `style`, xem ADR-005 §5.* |
 | Phụ thuộc | ADR-005 APPROVED (PO-C1) |
 | Vai trò | developer; qc-tester |
 | Hoàn thành khi | ADR-005 §9 đạt (0 vi phạm CSP, lớp chặn phía trình duyệt và biểu đồ hoạt động) |
