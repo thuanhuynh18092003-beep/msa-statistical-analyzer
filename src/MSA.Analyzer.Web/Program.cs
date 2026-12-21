@@ -114,8 +114,8 @@ await using (var scope = app.Services.CreateAsyncScope())
 }
 
 // DEV-FIX-031A (ADR-003 §4.5.7(2)): dấu vết tiến trình cạnh tệp CSDL; nhiều tiến trình cùng dùng CSDL thì log Warning (không chặn).
-if (app.Services.GetRequiredService<SqliteWriteGateOptions>().Enabled &&
-    SqliteInstanceMarker.Start(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "",
+// TASK-040 (ADR-003 §4.5.10, IM-D1): luôn ghi, bất kể Database:WriteGate:Enabled — MSA.Backup restore dựa vào tệp này (BUG-039).
+if (SqliteInstanceMarker.Start(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "",
         app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(SqliteWriteGateSetup.LoggerCategory)) is { } instanceMarker)
     app.Lifetime.ApplicationStopping.Register(instanceMarker.Dispose);
 

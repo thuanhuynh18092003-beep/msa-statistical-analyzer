@@ -129,7 +129,10 @@ public sealed class BusyHandlingAndMarkerTests
         {
             var now = new DateTimeOffset(2026, 12, 20, 1, 0, 0, TimeSpan.Zero);
             var path = Path.Combine(directory.FullName, "data.instance");
-            File.WriteAllText(path, $"pid={other.Id}\nmachine={Environment.MachineName}\nstarted={now.AddMinutes(-5):o}\nupdated={now.AddSeconds(-20):o}\n");
+            // TASK-040 (L1, ADR-003 §4.5.10 mục 2): started phải khớp thời điểm khởi động thật của tiến trình kia; trước đây là "now − 5 phút" của
+            // đồng hồ giả (trước thời điểm khởi động thật của tiến trình con), nay quy tắc mới coi đó là PID bị dùng lại. Chỉ sửa dữ liệu, không sửa khẳng định.
+            var otherStarted = new DateTimeOffset(other.StartTime.ToUniversalTime(), TimeSpan.Zero);
+            File.WriteAllText(path, $"pid={other.Id}\nmachine={Environment.MachineName}\nstarted={otherStarted:o}\nupdated={now.AddSeconds(-20):o}\n");
             var logger = new ListLogger<SqliteInstanceMarker>();
             using var marker = SqliteInstanceMarker.Start(Connection(directory), logger, new ManualTimeProvider(now), TimeSpan.FromHours(1))!;
             Assert.Equal(1, marker.Warnings);

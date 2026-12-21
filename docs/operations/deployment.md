@@ -195,7 +195,7 @@ làm ứng dụng **dừng khi khởi động**, thông báo nêu tên khóa —
 | `Default Timeout=30` trong `ConnectionStrings__AnalyzerDatabase` | 30 s (đã có trong `appsettings.json` của gói) | Thời gian `Microsoft.Data.Sqlite` thử lại khi khóa ghi bị tác nhân **ngoài** cổng giữ (tiến trình thứ hai, công cụ sao lưu/checkpoint bên ngoài). Đặt chuỗi kết nối riêng cho máy chủ thì phải ghi lại `;Default Timeout=30`. Không đặt `PRAGMA busy_timeout`. |
 | `Analysis__MaxConcurrent` | `max(2, số nhân CPU / 2)` | Số phân tích được tính đồng thời. Phân tích vượt mức xếp hàng. |
 | `Analysis__QueueTimeoutSeconds` | `120` | Chờ chỗ tính tối đa; quá thì báo bận, không tạo run. Độc lập với thời gian chờ cổng ghi. |
-| `Database__WriteGate__Enabled` | `true` | Cổng ghi FIFO trong tiến trình. `false` = công tắc rollback: trở lại hành vi TASK-031 (chỉ thử lại của SQLite), không đổi dữ liệu hay lược đồ. Khởi động lại ứng dụng để có hiệu lực. |
+| `Database__WriteGate__Enabled` | `true` | Cổng ghi FIFO trong tiến trình. `false` = công tắc rollback: trở lại hành vi TASK-031 (chỉ thử lại của SQLite), không đổi dữ liệu hay lược đồ. Khởi động lại ứng dụng để có hiệu lực. Từ TASK-040 công tắc này **không** ảnh hưởng tệp dấu vết `.instance` (vẫn ghi). |
 | `Database__WriteGate__TimeoutSeconds` | `15` | Chờ cổng ghi tối đa. Quá thì không ghi gì; người dùng nhận thông điệp bận (dưới), phát hành báo cáo trả HTTP 503 như TASK-026. |
 | `Database__WriteGate__HoldWarningMilliseconds` | `1000` | Một giao dịch giữ cổng lâu hơn mức này → log `Warning` "Giữ cổng ghi … ms" kèm tên thao tác. |
 | `Database__WriteGate__Guard` | theo môi trường: Production ghi log `Error`; Development/Testing ném lỗi | Bộ canh lệnh ghi ngoài cổng. Ở Production **không đặt** (giữ chế độ log, không chặn). |
@@ -208,13 +208,20 @@ Yêu cầu bận không được trang nào xử lý trả **HTTP 503** kèm `Re
 IIS in-process, Application Pool **Maximum Worker Processes = 1**, **Disable Overlapped Recycle = True**; Docker chỉ một replica (ADR-004).
 Vi phạm thì dữ liệu vẫn đúng (khóa SQLite, kiểm token, chỉ mục duy nhất) nhưng đuôi trễ ghi quay lại như trước TASK-031.
 
-Hai cảnh báo vận hành mới (logger `MSA.Analyzer.Infrastructure.Data.SqliteWriteGate`, mức `Warning`), nên đưa vào giám sát (ADR-004):
+Các cảnh báo vận hành (logger `MSA.Analyzer.Infrastructure.Data.SqliteWriteGate`, mức `Warning`), nên đưa vào giám sát (ADR-004):
 
 1. "Khóa ghi SQLite đang bị giữ bởi tác nhân ngoài cổng ghi (tiến trình khác, công cụ bên ngoài hoặc đường ghi lách cổng)" — sau khi có cổng,
    `BEGIN IMMEDIATE` còn chờ > 200 ms. Thường do công cụ sao lưu/checkpoint chạy trong giờ làm việc hoặc tiến trình thứ hai.
 2. "Phát hiện nhiều tiến trình cùng dùng CSDL" — khi khởi động (và mỗi 30 s) ứng dụng ghi tệp dấu vết `<tên CSDL>.instance` cạnh tệp `.db`
    (PID, thời điểm khởi động, tên máy); thấy dấu vết của PID khác còn sống, cập nhật trong 60 s gần nhất thì cảnh báo. **Chỉ cảnh báo, không chặn khởi động**
    (overlapped recycle vài giây vẫn chạy). Tệp `.instance` không phải dữ liệu nghiệp vụ: không cần sao lưu, xóa được khi ứng dụng đã dừng.
+   Từ TASK-040 (ADR-003 §4.5.10): tệp được ghi **bất kể** `Database__WriteGate__Enabled` (kể cả khi tắt cổng ghi), vì `MSA.Backup restore` dựa vào nó
+   để từ chối khôi phục khi ứng dụng còn chạy ([backup-restore.md](backup-restore.md) §5). Tiến trình kia chạy bằng tài khoản khác (không đọc được thông
+   tin tiến trình) được coi là còn sống → vẫn cảnh báo; nghi cảnh báo thừa thì kiểm `tasklist /fi "PID eq <pid>"` với PID trong thông điệp.
+3. "Không ghi được tệp dấu vết tiến trình <đường dẫn>: MSA.Backup restore sẽ không nhận biết được ứng dụng đang chạy khi nhàn rỗi; cảnh báo nhiều
+   tiến trình không hoạt động…" (TASK-040, L4) — tài khoản App Pool không ghi được tệp `.instance` cạnh tệp `.db` (quyền NTFS §7.3, antivirus, thư mục
+   chỉ đọc). Ghi ngay khi khởi động, lặp tối đa 1 lần mỗi 10 phút; **không chặn khởi động**. Khi có dòng này, sửa quyền rồi khởi động lại; trong lúc đó
+   phải tự bảo đảm đã dừng ứng dụng trước khi khôi phục.
 
 Ngoài ra: "Hết thời gian chờ cổng ghi" (Warning, mỗi lần một yêu cầu bận) và lỗi bộ canh "Lệnh ghi chạy ngoài cổng ghi" (Error, lỗi lập trình — báo `developer`).
 Lặp lại thường xuyên → điều kiện kích hoạt xem xét chuyển CSDL (ADR-003 §4.3).

@@ -8,6 +8,10 @@
 >
 > Cập nhật 21/12/2026 (developer, DEV-FIX-032A, chờ Independent QC): `restore` nhận biết ứng dụng còn chạy qua tệp `<tên CSDL>.instance` (BUG-039),
 > bắt buộc có `.sha256` (SR-032-04), hoàn tác khi lỗi giữa chừng (SR-032-05); quyền tài khoản sao lưu (SR-032-01); tác vụ Task Scheduler (SR-032-09).
+>
+> Cập nhật 21/12/2026 (developer, TASK-040, chờ Independent QC; ADR-003 §4.5.10, ADR-004 §4.7): ứng dụng ghi tệp `.instance` **bất kể** công tắc
+> cổng ghi, nên dấu hiệu (b) của `restore` có cả khi `Database__WriteGate__Enabled=false` (bỏ lưu ý cũ ở mục 5); `restore` vào CSDL đích chỉ đọc
+> hoặc không có quyền ghi báo lỗi tiếng Việt, không để lại `.restoring` (mục 5).
 
 ## 1. Vì sao không được sao chép tệp thô
 
@@ -147,14 +151,21 @@ Số dòng không được giảm bất thường so với bản trước, vì �
      `D:\MSAData\msa-analyzer.instance` (ứng dụng ghi lúc khởi động và mỗi 30 s, ghi thêm `stopped=` khi dừng êm) cho thấy tiến trình ứng dụng
      trên máy này còn sống — **kể cả khi ứng dụng nhàn rỗi và pool kết nối đã nhả tệp CSDL** (BUG-039). Tiến trình ở máy khác: còn chạy nếu
      dấu vết cập nhật trong 120 s. Tệp `.instance` hỏng/không đọc được → từ chối; nếu chắc chắn ứng dụng đã dừng (ví dụ máy chủ vừa mất điện),
-     đổi tên tệp `.instance` rồi chạy lại. Lưu ý: khi tắt cổng ghi (`Database__WriteGate__Enabled=false`, công tắc rollback) ứng dụng không ghi
-     tệp `.instance`, chỉ còn dấu hiệu (a) — khi đó phải tự bảo đảm đã dừng ứng dụng (bước 2);
+     đổi tên tệp `.instance` rồi chạy lại. Từ TASK-040 ứng dụng ghi tệp `.instance` **bất kể** `Database__WriteGate__Enabled` (kể cả khi tắt
+     cổng ghi bằng công tắc rollback), nên dấu hiệu (b) luôn có. Ứng dụng không ghi được tệp này (quyền thư mục, antivirus) thì log Warning
+     "Không ghi được tệp dấu vết tiến trình …" — khi thấy dòng đó, chỉ còn dấu hiệu (a): phải tự bảo đảm đã dừng ứng dụng (bước 2);
+   - **từ chối nếu CSDL đích không ghi được** (mã 3, không đổi gì, không để lại `.restoring`): tệp `msa-analyzer.db` (hoặc `-wal`/`-shm`) có thuộc tính
+     **chỉ đọc** — thường gặp khi chép tay CSDL từ đĩa CD/USB chỉ đọc — hoặc tài khoản chạy công cụ không có quyền ghi. Thông báo nêu tên tệp và
+     cách xử lý: bỏ thuộc tính chỉ đọc (`attrib -R "D:\MSAData\msa-analyzer.db"` hoặc Properties → bỏ chọn Read-only) hoặc cấp quyền Modify trên
+     `D:\MSAData` cho tài khoản chạy công cụ (mục 2, `deployment.md` §7.3), rồi chạy lại;
    - giữ khóa chặn trên tệp CSDL trong lúc chuyển tệp (ứng dụng không mở được CSDL cũ giữa chừng), chuyển `-wal`, `-shm` hiện tại vào
      `D:\MSAData\_before_restore_<thời điểm>\` (trùng giây thì thêm `_2`, `_3`…), rồi thay `msa-analyzer.db` bằng bản khôi phục trong một bước
      (`ReplaceFile`, CSDL cũ chuyển vào cùng thư mục giữ lại; **không xóa**, đường dẫn CSDL không có lúc nào vắng tệp) → bật WAL, kiểm tra lại.
      Bản sao gốc không bị sửa.
    - **lỗi giữa chừng** (ổ đầy, antivirus giữ tệp, kiểm tra sau khôi phục không đạt): công cụ **hoàn tác** — đưa CSDL cũ và `-wal`/`-shm` về đúng chỗ,
      xóa thư mục giữ lại nếu rỗng — rồi báo mã 3 với dòng "Đã hoàn tác: CSDL đích giữ nguyên…" (SR-032-05).
+   - mọi đường thoát (thành công, từ chối, lỗi) đều xóa tệp tạm `msa-analyzer.db.restoring` (TASK-040): tệp này là bản chép toàn bộ dữ liệu, không
+     được nằm lại ngoài thư mục sao lưu có quyền chặt.
 
    > **Mã thoát khác 0 thì KHÔNG khởi động ứng dụng ngay.** Đọc thông báo: có "Đã hoàn tác" thì CSDL cũ đã về chỗ, có thể khởi động lại để phục vụ
    > tiếp rồi xử lý nguyên nhân. Có "HOÀN TÁC CHƯA TRỌN" hoặc không chắc: kiểm `D:\MSAData` (phải có `msa-analyzer.db`), thư mục `_before_restore_*`

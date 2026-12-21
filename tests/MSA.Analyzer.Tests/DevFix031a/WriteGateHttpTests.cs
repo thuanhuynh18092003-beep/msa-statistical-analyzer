@@ -318,8 +318,12 @@ public sealed partial class WriteGateHttpTests
         Assert.Contains($"'{key}'", error.Message);
     }
 
+    /// <summary>
+    /// TASK-040 (ADR-003 §4.5.10, IM-D1, thay đổi có chủ đích T1): trước đây khẳng định "không có <c>.instance</c>" khi tắt cổng
+    /// (tên cũ <c>DisabledGate_StillServesWrites_AndWritesNoInstanceMarker</c>); nay tệp dấu vết luôn được ghi để <c>MSA.Backup restore</c> nhận ra ứng dụng.
+    /// </summary>
     [Fact]
-    public async Task DisabledGate_StillServesWrites_AndWritesNoInstanceMarker()
+    public async Task DisabledGate_StillServesWrites_AndStillWritesInstanceMarker()
     {
         await using var app = await WebAppProcess.StartAsync(["--Database:WriteGate:Enabled", "false"]);
         var id = await DevFix027bHttpTests.CreateGrrStudyAsync(app);
@@ -328,6 +332,6 @@ public sealed partial class WriteGateHttpTests
         using var response = await client.PostAsync($"/GRR/{id}/Worksheet?handler=Save",
             new FormUrlEncodedContent(GrrForm(html, ["6.25", "8.25", "7.75", "9.75", "9.75", "11.75", "12.25", "14.25"])));
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        Assert.False(File.Exists(Path.ChangeExtension(app.DatabasePath, ".instance")));
+        Assert.Contains($"pid={app.ProcessId}\n", File.ReadAllText(Path.ChangeExtension(app.DatabasePath, ".instance")));
     }
 }

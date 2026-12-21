@@ -260,7 +260,7 @@ public static partial class SqliteBackupTool
     public const string AllowMissingShaOption = "allow-missing-sha256";
 
     /// <summary>
-    /// Điểm chèn lỗi cho kiểm thử (SR-032-05): gọi tại các bước <c>sidecars-moved</c> (đã chuyển <c>-wal</c>/<c>-shm</c>, chưa thay tệp CSDL)
+    /// Điểm chèn lỗi cho kiểm thử (SR-032-05): gọi tại các bước <c>staged</c> (TASK-040: đã chép <c>.restoring</c>, chưa kiểm), <c>sidecars-moved</c> (đã chuyển <c>-wal</c>/<c>-shm</c>, chưa thay tệp CSDL)
     /// và <c>replaced</c> (đã đặt bản khôi phục, chưa bật WAL/kiểm tra lại). Phạm vi theo luồng gọi (<see cref="AsyncLocal{T}"/>).
     /// Chỉ dùng trong kiểm thử; dòng lệnh không bao giờ gán giá trị này.
     /// </summary>
@@ -284,7 +284,8 @@ public static partial class SqliteBackupTool
     /// thay tệp CSDL bằng <see cref="File.Replace(string, string, string?, bool)"/> nên đường dẫn CSDL không có lúc nào vắng tệp;</item>
     /// <item>SR-032-05: lỗi ở bất kỳ bước chuyển tệp nào, hoặc CSDL sau khôi phục không hợp lệ → hoàn tác: đưa CSDL cũ và
     /// <c>-wal</c>/<c>-shm</c> về chỗ cũ (đích không bao giờ bị bỏ trống);</item>
-    /// <item>bật lại WAL, kiểm tra lại.</item>
+    /// <item>bật lại WAL, kiểm tra lại;</item>
+    /// <item>TASK-040: đích có thuộc tính chỉ đọc hoặc không có quyền ghi → từ chối, thông điệp tiếng Việt; mọi đường thoát đều xóa <c>.restoring</c>.</item>
     /// </list>
     /// </summary>
     public static RestoreResult Restore(string backupFile, string database, TimeProvider? time = null, bool allowMissingSha256 = false)
@@ -316,25 +317,32 @@ public static partial class SqliteBackupTool
         var directory = Path.GetDirectoryName(target)!;
         Directory.CreateDirectory(directory);
         var staging = target + ".restoring";
-        File.Copy(backup, staging, overwrite: true);
-        if (!string.Equals(Sha256(staging), sha, StringComparison.Ordinal))
+        // TASK-040 (AC-7): mọi đường thoát sau khi bắt đầu tạo bản chép tạm — kể cả ngoại lệ không mong đợi — đều xóa .restoring
+        // (bản chép toàn bộ dữ liệu không được nằm lại ngoài thư mục sao lưu). Khi thành công, .restoring đã được chuyển thành CSDL đích.
+        try
         {
-            TryDelete(staging);
-            return new(false, null, sha, null, "Bản chép tạm khác SHA-256 của bản sao.", warning);
+            return RestoreFromStaging(backup, target, directory, staging, sha, warning, time);
         }
-        var verification = Verify(staging);
-        if (!verification.IsValid)
+        finally
         {
             TryDelete(staging);
             DeleteSidecars(staging);
+        }
+    }
+
+    private static RestoreResult RestoreFromStaging(string backup, string target, string directory, string staging, string sha, string? warning,
+        TimeProvider time)
+    {
+        File.Copy(backup, staging, overwrite: true);
+        Fault("staged");
+        if (!string.Equals(Sha256(staging), sha, StringComparison.Ordinal))
+            return new(false, null, sha, null, "Bản chép tạm khác SHA-256 của bản sao.", warning);
+        var verification = Verify(staging);
+        if (!verification.IsValid)
             return new(false, null, sha, verification, "Bản sao không hợp lệ: " + Describe(verification), warning);
-        }
         DeleteSidecars(staging);
-        if ((InUse(target) ?? RunningInstance(target, time)) is { } busy)
-        {
-            TryDelete(staging);
+        if ((NotWritable(target) ?? InUse(target) ?? RunningInstance(target, time)) is { } busy)
             return new(false, null, sha, verification, busy, warning);
-        }
 
         var existing = new[] { target, target + "-wal", target + "-shm", target + "-journal" }.Where(File.Exists).ToList();
         var guards = new List<FileStream>();
@@ -346,7 +354,6 @@ public static partial class SqliteBackupTool
         catch (IOException)
         {
             foreach (var guard in guards) guard.Dispose();
-            TryDelete(staging);
             return new(false, null, sha, verification, InUseMessage(Path.GetFileName(target)), warning);
         }
 
@@ -406,8 +413,6 @@ public static partial class SqliteBackupTool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
         {
-            TryDelete(staging);
-            DeleteSidecars(staging);
             var undo = Rollback(target, previous, movedSidecars, placedWithoutPrevious);
             return new(false, undo.Kept ? previous : null, sha, verification, $"Khôi phục thất bại khi chuyển tệp ({e.Message}). {undo.Message}", warning);
         }
@@ -489,9 +494,49 @@ public static partial class SqliteBackupTool
             {
                 return InUseMessage(Path.GetFileName(file));
             }
+            catch (UnauthorizedAccessException)
+            {
+                return NotWritableMessage(file); // TASK-040: không để lỗi quyền ném ra ngoài (thông điệp .NET tiếng Anh)
+            }
         }
         return null;
     }
+
+    /// <summary>
+    /// TASK-040 (AC-7, ADR-004 §4.7): thông điệp lỗi (tiếng Việt, nêu tên tệp, nguyên nhân và cách xử lý) nếu tệp CSDL đích hoặc
+    /// <c>-wal</c>/<c>-shm</c>/<c>-journal</c> có thuộc tính chỉ đọc hoặc tài khoản đang chạy không có quyền ghi; ngược lại null.
+    /// Chỉ mở để kiểm quyền, không ghi byte nào. Tệp đang bị tiến trình khác giữ thì để <see cref="InUse"/> xử lý.
+    /// </summary>
+    public static string? NotWritable(string database)
+    {
+        foreach (var file in new[] { database, database + "-wal", database + "-shm", database + "-journal" })
+        {
+            if (!File.Exists(file)) continue;
+            if ((File.GetAttributes(file) & FileAttributes.ReadOnly) != 0) return ReadOnlyMessage(file);
+            try
+            {
+                using var _ = new FileStream(file, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return NotWritableMessage(file);
+            }
+            catch (IOException)
+            {
+                // Đang bị giữ: InUse báo "đang được mở bởi tiến trình khác".
+            }
+        }
+        return null;
+    }
+
+    private static string ReadOnlyMessage(string file) =>
+        $"Tệp CSDL đích {Path.GetFileName(file)} có thuộc tính chỉ đọc (ReadOnly) nên không khôi phục được; chưa thay đổi gì. " +
+        $"Bỏ thuộc tính chỉ đọc (attrib -R \"{file}\" hoặc Properties → bỏ chọn Read-only), kiểm quyền Modify của tài khoản chạy công cụ " +
+        "trên thư mục CSDL (backup-restore.md §2) rồi chạy lại.";
+
+    private static string NotWritableMessage(string file) =>
+        $"Tài khoản đang chạy công cụ không có quyền ghi tệp CSDL đích {Path.GetFileName(file)} nên không khôi phục được; chưa thay đổi gì. " +
+        $"Cấp quyền Modify cho tài khoản này trên thư mục {Path.GetDirectoryName(file)} (backup-restore.md §2, deployment.md §7.3) rồi chạy lại.";
 
     /// <summary>Cùng quy ước với <c>SqliteInstanceMarker.MarkerPathFor</c> (DEV-FIX-031A): <c>…\msa-analyzer.db</c> → <c>…\msa-analyzer.instance</c>.</summary>
     public static string InstanceMarkerPath(string database) => Path.ChangeExtension(Path.GetFullPath(database), ".instance");
@@ -659,7 +704,7 @@ public static partial class SqliteBackupTool
     private static void TryDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); }
-        catch (IOException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private static string? Join(string? a, string b) => a is null ? b : a + " " + b;
