@@ -17,8 +17,12 @@ namespace MSA.Analyzer.Web.Hosting;
 /// </summary>
 public static class FileLogging
 {
+    /// <summary>
+    /// Mẫu một dòng sự kiện. Ngoại lệ không nằm trong mẫu: <see cref="SafeLogFormatter"/> ghi nó ở các dòng sau, thụt đầu dòng
+    /// (DEV-FIX-032A, SR-032-03). Tên tệp theo ngày giờ địa phương của máy chủ (<c>msa-yyyyMMdd.log</c>), dấu thời gian trong dòng là UTC.
+    /// </summary>
     public const string OutputTemplate =
-        "{UtcTimestamp:yyyy-MM-dd HH:mm:ss.fff}Z [{Level:u3}] {SourceContext} {EventId} CorrelationId={CorrelationId} {Message:lj}{NewLine}{Exception}";
+        "{UtcTimestamp:yyyy-MM-dd HH:mm:ss.fff}Z [{Level:u3}] {SourceContext} {EventId} CorrelationId={CorrelationId} {Message:lj}{NewLine}";
 
     /// <summary>Thêm sink tệp nếu có <see cref="DeploymentSettings.LogFilePath"/>; trả về false nếu không cấu hình.</summary>
     public static bool AddFileLogging(this ILoggingBuilder logging, DeploymentSettings settings)
@@ -28,9 +32,8 @@ public static class FileLogging
         var logger = new LoggerConfiguration()
             // Lọc mức do Microsoft.Extensions.Logging làm (Logging:LogLevel); Serilog nhận mọi thứ được chuyển tới.
             .MinimumLevel.Verbose()
-            .WriteTo.File(path,
-                outputTemplate: OutputTemplate,
-                formatProvider: CultureInfo.InvariantCulture,
+            // SR-032-03 (CWE-117): thoát ký tự xuống dòng/điều khiển trong mọi giá trị thuộc tính và ngoại lệ trước khi ghi tệp.
+            .WriteTo.File(new SafeLogFormatter(OutputTemplate, CultureInfo.InvariantCulture), path,
                 encoding: new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
                 rollingInterval: RollingInterval.Day,
                 fileSizeLimitBytes: settings.LogFileSizeLimitBytes,

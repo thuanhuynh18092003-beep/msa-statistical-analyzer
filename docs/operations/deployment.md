@@ -123,8 +123,19 @@ Từ DEV-FIX-027A, gói publish đã có `appsettings.Production.json` với gi�
 }
 ```
 
-Cấu hình riêng của máy chủ **đặt bằng biến môi trường** (IIS: `<environmentVariables>` trong `web.config` hoặc Configuration Editor;
-Windows Service: biến môi trường của dịch vụ). Biến môi trường ưu tiên hơn tệp JSON và không bị ghi đè khi chép gói publish mới:
+Cấu hình riêng của máy chủ **đặt bằng biến môi trường ở cấp App Pool** (`applicationHost.config`), **không** ghi vào `web.config` của site
+vì tệp đó bị thay mỗi lần chép gói publish (DEV-FIX-032A, SR-032-06; mục 7.1). Windows Service + Kestrel (phương án C): biến môi trường của dịch vụ.
+Biến môi trường ưu tiên hơn tệp JSON và không bị ghi đè khi chép gói publish mới. Ví dụ IIS 10 (chạy PowerShell quyền Administrator, App Pool tên `MSA`):
+
+```powershell
+$appcmd = "$env:windir\System32\inetsrv\appcmd.exe"
+& $appcmd set config -section:system.applicationHost/applicationPools "/+[name='MSA'].environmentVariables.[name='ASPNETCORE_ENVIRONMENT',value='Production']" /commit:apphost
+& $appcmd set config -section:system.applicationHost/applicationPools "/+[name='MSA'].environmentVariables.[name='ConnectionStrings__AnalyzerDatabase',value='Data Source=D:\MSAData\msa-analyzer.db;Default Timeout=30']" /commit:apphost
+# … tương tự cho từng biến bên dưới. Sửa giá trị đã có: thay "/+" bằng "/" và chỉ rõ mục: "/[name='MSA'].environmentVariables.[name='AllowedHosts'].value:..."
+& $appcmd list config -section:system.applicationHost/applicationPools   # kiểm lại; sau đó recycle App Pool
+```
+
+Có thể làm tương tự trong IIS Manager → Configuration Editor → `system.applicationHost/applicationPools` → chọn `MSA` → `environmentVariables`.
 
 ```text
 ASPNETCORE_ENVIRONMENT            = Production
@@ -149,6 +160,9 @@ Khóa cấu hình mới của TASK-032 (đều có mặc định; giá trị sai
 | `Cookies__SecurePolicy` | `SameAsRequest` | Cookie antiforgery/TempData có `Secure` khi yêu cầu qua HTTPS. `Always`: luôn `Secure` — **chỉ đặt khi mọi truy cập đều qua HTTPS**; yêu cầu HTTP tới trang có form sẽ lỗi 500 (framework từ chối phát cookie không Secure). |
 | `ASPNETCORE_HTTPS_PORT` (hoặc `https_port`) | tự dò từ địa chỉ HTTPS của Kestrel; IIS: ANCM đặt | Cổng dùng khi chuyển HTTP → HTTPS. Đặt rõ để hết cảnh báo "Failed to determine the https port". |
 
+- `Cookies__SecurePolicy=Always` (ADR-004 §4.3, DEV-FIX-032A SR-032-08): khi site **chỉ** dùng HTTPS 443, sau khi đã xác nhận
+  `http://<tên DNS>/Studies` chuyển sang `https://…` (307) và trang có form mở được qua HTTPS, đặt biến này ở cấp App Pool rồi recycle.
+  Kiểm: DevTools → Application → Cookies: cookie antiforgery có `Secure`. Nếu còn binding HTTP phục vụ trực tiếp (không chuyển hướng) thì giữ `SameAsRequest`.
 - `AllowedHosts` (SP-10): danh sách tên máy chủ cách nhau bằng `;` (không ghi cổng). Mặc định chỉ chấp nhận `localhost`, `127.0.0.1`, `[::1]`:
   **người dùng truy cập bằng tên máy chủ hoặc IP LAN sẽ nhận HTTP 400 cho tới khi đặt biến `AllowedHosts`.** Ghi đủ mọi tên DNS/IP
   mà trình duyệt dùng để mở ứng dụng; không dùng `*` ở Production. Kiểm tra: `curl -H "Host: evil.example" http://<máy chủ>/Studies` phải trả 400.
@@ -221,6 +235,9 @@ sao lưu trực tuyến bằng `tools\MSA.Backup` (chỉ đọc) và `--checkpoi
   mất khóa chỉ làm người dùng phải gửi lại form (sau ADR-002: đăng nhập lại).
 - Kiểm chứng trên máy phát triển (Kestrel, test `FormOpenedBeforeRestart_…`): mở Worksheet → khởi động lại ứng dụng cùng thư mục khóa → lưu thành công;
   thư mục khóa khác → 400. **NOT VERIFIED:** recycle App Pool thật, DPAPI dưới ApplicationPoolIdentity (TASK-033).
+- **Bắt buộc `Load User Profile = True`** cho App Pool (mục 7.2, SR-032-02): DPAPI theo tài khoản cần hồ sơ người dùng của `IIS AppPool\MSA`.
+  Để `False` thì tạo/giải mã khóa có thể lỗi → mọi POST có antiforgery bị từ chối (ứng dụng gần như không nhận dữ liệu).
+- Quyền thư mục khóa: lệnh `icacls` ở mục 7.3 (ứng dụng tự tạo thư mục với ACL **kế thừa**, không tự siết quyền).
 
 ### 6.3 Log tệp Serilog (TASK-032, ADR-004 §4.5 bước 2, PO-T4, PO-T5)
 
@@ -230,7 +247,14 @@ sao lưu trực tuyến bằng `tools\MSA.Backup` (chỉ đọc) và `--checkpoi
   tệp cũ hơn 90 ngày bị xóa khi mở tệp mới (không giới hạn số tệp — giám sát dung lượng ổ theo ADR-004 §4.6).
 - Định dạng dòng: `2026-12-21 03:12:45.123Z [WRN] <category> { Id: 2701, Name: "…" } CorrelationId=00-<trace>-<span>-00 <nội dung>`.
   `CorrelationId` trùng "Mã yêu cầu" trên trang lỗi; dùng để tìm log của một lỗi người dùng báo. Thời điểm là UTC.
-- Ứng dụng không ghi giá trị đo, nội dung tệp, cookie hay token antiforgery (đã kiểm bằng test). Thư mục log chỉ cấp Modify cho App Pool.
+- **Tên tệp theo ngày giờ địa phương của máy chủ, còn dấu thời gian trong dòng là UTC** (SR-032-12). Ví dụ máy chủ UTC+7: tệp `msa-20261221.log`
+  chứa các dòng từ `2026-12-20 17:00Z` tới `2026-12-21 16:59Z`. Tìm sự cố lúc 06:30 sáng 21/12 giờ Việt Nam → mở `msa-20261221.log`, tìm `2026-12-20 23:30`.
+- **Không giới hạn tổng dung lượng log** (SR-032-11): chỉ xóa theo tuổi (90 ngày) và tách tệp theo 50 MB, không giới hạn số tệp. Giám sát dung lượng
+  ổ chứa `D:\MSALogs` (cảnh báo khi còn < 20%, ADR-004 §4.6).
+- Chống chèn dòng log giả (DEV-FIX-032A, SR-032-03, CWE-117): mỗi sự kiện là **một** dòng bắt đầu bằng dấu thời gian; ký tự xuống dòng/điều khiển
+  trong giá trị (ví dụ mã Study người dùng gõ) được ghi dạng `\r`, `\n`, `\uXXXX`. Ngoại lệ ghi ở các dòng sau, **thụt 4 dấu cách**. Công cụ đọc log
+  coi dòng thụt đầu là phần tiếp của sự kiện phía trên.
+- Ứng dụng không ghi giá trị đo, nội dung tệp, cookie hay token antiforgery (đã kiểm bằng test). Thư mục log chỉ cấp Modify cho App Pool (mục 7.3).
 
 ### 6.4 `/healthz` (TASK-032, ADR-004 §4.6)
 
@@ -262,6 +286,55 @@ Gói publish có `web.config` (nguồn: `src\MSA.Analyzer.Web\web.config`): ANCM
 `requestLimits maxAllowedContentLength="30000000"` (bằng trần cứng của ứng dụng); bỏ `X-Powered-By`. Không có header bảo mật (ứng dụng tự phát)
 và không có biến môi trường (đặt ở cấp App Pool/`applicationHost.config`, vì `web.config` bị thay mỗi lần chép gói).
 `removeServerHeader` cần IIS 10 trở lên. **NOT VERIFIED:** chưa chạy trên IIS thật (TASK-033).
+Nếu tạm bật `stdoutLogEnabled` để chẩn đoán: thư mục `releases\<phiên bản>` chỉ có Read & Execute, nên đặt `stdoutLogFile="D:\MSALogs\stdout"`
+(App Pool có Modify) thay cho `.\logs\stdout`; chẩn đoán xong tắt lại và xóa tệp.
+
+### 7.2 App Pool `MSA` (bắt buộc với SQLite; chép từ ADR-004 §4.1, DEV-FIX-032A SR-032-02)
+
+| Thiết lập (IIS Manager → Application Pools → MSA → Advanced Settings) | Giá trị |
+|---|---|
+| .NET CLR version | No Managed Code |
+| Managed pipeline | Integrated |
+| Maximum Worker Processes | **1** (không web garden) |
+| Disable Overlapped Recycle | **True** (tránh hai tiến trình cùng mở SQLite) |
+| Regular Time Interval (recycle định kỳ) | **0** (tắt). Nếu IT yêu cầu, đặt lịch cố định ngoài ca, ví dụ 03:00 |
+| Idle Time-out | **0** (tắt): tránh khởi động nguội đầu ca, giữ bộ đệm xem trước |
+| **Load User Profile** | **True** — bắt buộc cho DPAPI của khóa Data Protection (mục 6.2) |
+| Identity | ApplicationPoolIdentity (`IIS AppPool\MSA`) |
+| Start Mode | AlwaysRunning |
+
+```powershell
+$appcmd = "$env:windir\System32\inetsrv\appcmd.exe"
+& $appcmd set apppool MSA /managedRuntimeVersion:"" /managedPipelineMode:Integrated /processModel.maxProcesses:1 `
+  /recycling.disallowOverlappingRotation:true /recycling.periodicRestart.time:00:00:00 /processModel.idleTimeout:00:00:00 `
+  /processModel.loadUserProfile:true /processModel.identityType:ApplicationPoolIdentity /startMode:AlwaysRunning
+& $appcmd list apppool MSA /text:*    # đối chiếu từng giá trị với bảng trên
+```
+
+**NOT VERIFIED** trên IIS thật (TASK-033).
+
+### 7.3 Quyền NTFS (`icacls`, DEV-FIX-032A SR-032-07)
+
+Ứng dụng và `MSA.Backup` tự tạo thư mục còn thiếu với ACL **kế thừa** từ thư mục cha, không tự siết quyền. Tạo sẵn thư mục và đặt quyền trước lần
+khởi động đầu tiên (PowerShell quyền Administrator; thay `MSA-SVC-BACKUP` bằng tài khoản dịch vụ sao lưu thật, dạng `DOMAIN\tên` hoặc `.\tên`):
+
+```powershell
+New-Item -ItemType Directory -Force D:\MSAData, D:\MSAData\keys, D:\MSALogs, E:\MSABackup | Out-Null
+# CSDL: App Pool và tài khoản sao lưu đều cần Modify (SQLite ở chế độ WAL phải tạo/ghi -wal, -shm; --checkpoint cần khóa ghi; restore chuyển tệp).
+icacls D:\MSAData      /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "IIS AppPool\MSA:(OI)(CI)M" "MSA-SVC-BACKUP:(OI)(CI)M"
+# Khóa Data Protection: chỉ App Pool + Administrators (bỏ kế thừa để tài khoản sao lưu không đọc được khóa).
+icacls D:\MSAData\keys /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "IIS AppPool\MSA:(OI)(CI)M"
+icacls D:\MSALogs      /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "IIS AppPool\MSA:(OI)(CI)M"
+# Sao lưu: App Pool không có quyền; chỉ tài khoản sao lưu và Administrators (bản sao chứa toàn bộ dữ liệu đo).
+icacls E:\MSABackup    /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "MSA-SVC-BACKUP:(OI)(CI)M"
+# Gói ứng dụng: chỉ đọc/chạy.
+icacls D:\Apps\MSA     /grant "IIS AppPool\MSA:(OI)(CI)RX"
+icacls D:\MSAData; icacls D:\MSAData\keys; icacls D:\MSALogs; icacls E:\MSABackup   # đối chiếu
+```
+
+- Tệp `-wal`/`-shm` do tài khoản sao lưu tạo kế thừa ACL của `D:\MSAData`, nên App Pool vẫn ghi được.
+- Sau khi khôi phục (backup-restore.md §5), tệp CSDL mới kế thừa ACL thư mục; chạy lại `icacls D:\MSAData\msa-analyzer.db` để kiểm.
+- **NOT VERIFIED** trên máy chủ thật (TASK-033).
 
 ## 8. HTTPS và header bảo mật
 
@@ -314,6 +387,9 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] `ASPNETCORE_ENVIRONMENT=Production`; gói không có `appsettings.Development.json` và `.pdb` (xóa bản cũ còn sót trên máy chủ).
 - [ ] Chuỗi kết nối tuyệt đối tới thư mục CSDL ngoài thư mục ứng dụng; tài khoản dịch vụ có quyền Modify. Chuỗi kết nối có `;Default Timeout=30`.
 - [ ] Một tiến trình ghi CSDL: IIS Maximum Worker Processes = 1, Disable Overlapped Recycle = True (hoặc Docker một replica); không đặt `Database__WriteGate__Guard` (mục 6.1).
+- [ ] (DEV-FIX-032A) App Pool đúng bảng mục 7.2, gồm **Load User Profile = True**, Idle Time-out = 0, Start Mode = AlwaysRunning.
+- [ ] (DEV-FIX-032A) Quyền NTFS đặt theo mục 7.3 (`icacls` cho `D:\MSAData`, `D:\MSAData\keys`, `D:\MSALogs`, `E:\MSABackup`); biến môi trường ở cấp App Pool, không trong `web.config` (mục 6).
+- [ ] (DEV-FIX-032A) Chỉ dùng 443 và HTTP → HTTPS đã chạy: đặt `Cookies__SecurePolicy=Always`, recycle, kiểm cookie antiforgery có `Secure` (mục 6).
 - [ ] Biến `AllowedHosts` liệt kê đủ tên máy chủ/IP người dùng dùng (mặc định chỉ localhost); Host lạ trả 400; nhật ký EF Core ở mức Warning.
 - [ ] Phông PDF tồn tại (xuất thử một báo cáo PDF sau khi triển khai).
 - [ ] Header bảo mật có mặt (kiểm bằng `curl -I`); HTTPS hoạt động nếu đã có chứng chỉ.

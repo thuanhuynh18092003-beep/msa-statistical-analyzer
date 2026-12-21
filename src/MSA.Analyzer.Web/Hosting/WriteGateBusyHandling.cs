@@ -21,7 +21,7 @@ public static class WriteGateBusyHandling
         {
             context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(WriteGateBusyHandling).FullName!)
                 .LogWarning("Yêu cầu {Method} {Path} không ghi được vì hết thời gian chờ cổng ghi ({TimeoutSeconds} s); trả 503.",
-                    context.Request.Method, context.Request.Path, e.Timeout.TotalSeconds);
+                    LogText.Safe(context.Request.Method, 16), LogText.Safe(context.Request.Path.Value), e.Timeout.TotalSeconds);
             context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             context.Response.Headers.RetryAfter = RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
             context.Response.Headers.CacheControl = "no-store";

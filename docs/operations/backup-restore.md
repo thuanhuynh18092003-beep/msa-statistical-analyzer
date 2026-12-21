@@ -5,6 +5,9 @@
 >
 > Cập nhật 21/12/2026 (developer, TASK-032, chờ Independent QC): công cụ chính thức `tools\MSA.Backup` (ADR-004 §4.7, PO-T7) thay cho
 > `sqlite3.exe`; lịch/giữ lại/RPO/RTO theo PO-T3 đã duyệt; mục 2–5 viết lại. Lịch Task Scheduler, NAS, giám sát: **NOT VERIFIED** (TASK-033).
+>
+> Cập nhật 21/12/2026 (developer, DEV-FIX-032A, chờ Independent QC): `restore` nhận biết ứng dụng còn chạy qua tệp `<tên CSDL>.instance` (BUG-039),
+> bắt buộc có `.sha256` (SR-032-04), hoàn tác khi lỗi giữa chừng (SR-032-05); quyền tài khoản sao lưu (SR-032-01); tác vụ Task Scheduler (SR-032-09).
 
 ## 1. Vì sao không được sao chép tệp thô
 
@@ -30,9 +33,10 @@ dotnet publish .\tools\MSA.Backup -c Release -o .\artifacts\publish\MSA.Backup  
 |---|---|
 | `MSA.Backup backup --database <tệp .db> --target <thư mục> [--kind intraday\|daily\|weekly\|monthly\|predeploy] [--keep N] [--checkpoint]` | Sao lưu **trực tuyến** (Online Backup API, một bước, ảnh nhất quán; ứng dụng vẫn ghi được nhờ WAL) → kiểm tra bản sao → SHA-256 → nhật ký → xoay vòng bản cũ **cùng loại**. `--checkpoint`: `PRAGMA wal_checkpoint(TRUNCATE)` trên nguồn sau khi bản sao đạt (bản đêm, ADR-003 §4.2). |
 | `MSA.Backup verify --file <tệp>` | Kiểm tra một bản sao/CSDL, in SHA-256. |
-| `MSA.Backup restore --backup <bản sao> --database <tệp .db>` | Khôi phục khi ứng dụng **đã dừng** (mục 5). |
+| `MSA.Backup restore --backup <bản sao> --database <tệp .db> [--allow-missing-sha256]` | Khôi phục khi ứng dụng **đã dừng** (mục 5). Bắt buộc có tệp `<bản sao>.sha256` khớp; `--allow-missing-sha256` cho phép thiếu tệp đó (in `CẢNH BÁO`). |
 
-- Mã thoát: **0** đạt; **1** bản sao/CSDL không hợp lệ; **2** sai tham số; **3** lỗi khi chạy (không thấy CSDL, CSDL đang mở khi khôi phục, lỗi I/O).
+- Mã thoát: **0** đạt; **1** bản sao/CSDL không hợp lệ; **2** sai tham số; **3** lỗi khi chạy (không thấy CSDL, ứng dụng còn chạy khi khôi phục,
+  thiếu `.sha256`, lỗi I/O — khi khôi phục lỗi giữa chừng công cụ đã hoàn tác, xem mục 5).
   Task Scheduler/giám sát coi mã khác 0 là lỗi.
 - Nguồn mở ở chế độ `ReadWrite` không tạo tệp: đường dẫn CSDL sai thì báo lỗi, **không** tạo CSDL rỗng.
 - Bản sao: `<thư mục>\msa-analyzer_<loại>_<yyyyMMdd_HHmmss>.db` (giờ địa phương), kèm `….db.sha256` (định dạng `HASH  tên-tệp`). Bản sao giữ chế độ WAL
@@ -58,7 +62,11 @@ Remove-Item 'D:\Apps\MSA\current\app_offline.htm'
 ## 3. Lịch, nơi lưu, thời gian giữ, RPO/RTO (PO-T3, ADR-004 §4.7)
 
 - **RPO ≤ 4 giờ** trong ca (06:00–22:00), ≤ 24 giờ ngoài ca; **RTO ≤ 1 giờ** (khôi phục bản gần nhất trên cùng máy chủ).
-- Task Scheduler, tài khoản dịch vụ sao lưu riêng (đọc `D:\MSAData`, Modify `E:\MSABackup`), "Run whether user is logged on or not":
+- Task Scheduler, tài khoản dịch vụ sao lưu riêng, "Run whether user is logged on or not" (cách tạo: mục 3.1).
+  **Tài khoản sao lưu cần Modify trên `D:\MSAData`**, không chỉ quyền đọc (DEV-FIX-032A, SR-032-01): SQLite ở chế độ WAL phải tạo/ghi `-wal`, `-shm`
+  khi mở CSDL; `--checkpoint` cần khóa ghi; `restore` chuyển tệp trong thư mục đó. Chỉ có quyền đọc thì sao lưu thất bại
+  `SQLite 14: unable to open database file` (mã thoát 3) mỗi khi ứng dụng dừng, và bước checkpoint 23:30 luôn lỗi. Cần thêm Modify `E:\MSABackup`.
+  Lệnh `icacls`: [deployment.md](deployment.md) §7.3.
 
 | Giờ | Lệnh | Giữ lại (mặc định của công cụ) |
 |---|---|---|
@@ -73,6 +81,39 @@ Remove-Item 'D:\Apps\MSA\current\app_offline.htm'
 - Nơi lưu: `E:\MSABackup\` (ổ vật lý khác) + sao chép hằng ngày ra NAS/thư mục được IT sao lưu (**PO-T6 chưa có thông tin — NOT VERIFIED**).
   Thư mục sao lưu chỉ Administrators và tài khoản sao lưu: bản sao chứa toàn bộ dữ liệu đo. Không sao lưu thư mục khóa Data Protection.
 - Giám sát (ADR-004 §4.6): mã thoát của tác vụ; dòng `LOI`/`CẢNH BÁO` mới trong `backup-log.txt`; tuổi của bản `OK` mới nhất (> 4 giờ trong ca → cảnh báo).
+- Khi chép bản sao ra NAS, chép **kèm** tệp `….db.sha256` và `backup-log.txt` (đối chiếu chéo SHA-256; `restore` từ chối bản sao thiếu `.sha256`).
+
+### 3.1 Tạo tác vụ Task Scheduler (DEV-FIX-032A, SR-032-09; **NOT VERIFIED** trên máy chủ thật)
+
+Yêu cầu chung cho mọi tác vụ:
+
+- Tài khoản dịch vụ sao lưu riêng (không dùng tài khoản cá nhân), có quyền **"Log on as a batch job"** (`secpol.msc` → Local Policies →
+  User Rights Assignment), quyền NTFS theo [deployment.md](deployment.md) §7.3. Không cần "Run with highest privileges".
+- "Run whether user is logged on or not"; "Start in" = thư mục công cụ `D:\Apps\MSA\tools\MSA.Backup`.
+- **Không chạy chồng:** "If the task is already running: Do not start a new instance" (`MultipleInstances IgnoreNew`).
+- **Giới hạn thời gian:** "Stop the task if it runs longer than: 1 hour" (`ExecutionTimeLimit` 1 giờ; một lần sao lưu thường vài giây).
+- "Run task as soon as possible after a scheduled start is missed" (máy chủ khởi động lại đúng giờ chạy).
+
+Ví dụ tác vụ trong ngày (PowerShell quyền Administrator; làm tương tự cho daily/weekly/monthly theo bảng trên):
+
+```powershell
+$tool   = 'D:\Apps\MSA\tools\MSA.Backup\MSA.Backup.exe'
+$action = New-ScheduledTaskAction -Execute $tool -WorkingDirectory 'D:\Apps\MSA\tools\MSA.Backup' `
+          -Argument 'backup --database D:\MSAData\msa-analyzer.db --target E:\MSABackup --kind intraday'
+$triggers = '10:00','14:00','18:00','22:00' | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ }
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 1) `
+            -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$cred = Get-Credential 'MSA-SVC-BACKUP'
+Register-ScheduledTask -TaskName 'MSA\Backup-Intraday' -Action $action -Trigger $triggers -Settings $settings `
+  -User $cred.UserName -Password $cred.GetNetworkCredential().Password -RunLevel Limited
+# Bản đêm: -Argument 'backup --database D:\MSAData\msa-analyzer.db --target E:\MSABackup --kind daily --checkpoint', trigger -Daily -At 23:30
+Start-ScheduledTask -TaskName 'MSA\Backup-Intraday'; Get-ScheduledTaskInfo -TaskName 'MSA\Backup-Intraday'   # LastTaskResult phải là 0
+```
+
+**Giám sát mã thoát:** `Get-ScheduledTaskInfo … | Select LastRunTime, LastTaskResult` (0 = đạt; 1 = bản sao không hợp lệ; 2 = sai tham số;
+3 = lỗi khi chạy; 267014 = bị dừng vì quá 1 giờ). Bật "Enable All Tasks History" trong Task Scheduler, rồi cho công cụ giám sát theo dõi nhật ký
+`Microsoft-Windows-TaskScheduler/Operational`: Event ID **201** (Action completed) có trường `ResultCode` khác 0, ID **322** (không chạy vì tác vụ trước
+còn chạy), ID **329** (bị dừng vì quá thời gian). Song song, cảnh báo khi `backup-log.txt` có dòng `LOI` mới hoặc bản `OK` mới nhất cũ hơn 4 giờ trong ca.
 
 ## 4. Kiểm tra mỗi bản sao (tự động trong `backup`, chạy tay bằng `verify`)
 
@@ -97,9 +138,28 @@ Số dòng không được giảm bất thường so với bản trước, vì �
    D:\Apps\MSA\tools\MSA.Backup\MSA.Backup.exe restore --backup E:\MSABackup\msa-analyzer_daily_20261221_233000.db --database D:\MSAData\msa-analyzer.db
    ```
 
-   Công cụ: đối chiếu SHA-256 với tệp `.sha256` (nếu có) → chép bản sao ra tệp tạm và kiểm tra → **từ chối nếu CSDL đích còn đang được mở**
-   (ứng dụng chưa dừng; mã thoát 3, không đổi gì) → chuyển `msa-analyzer.db`, `-wal`, `-shm` hiện tại vào `D:\MSAData\_before_restore_<thời điểm>\`
-   (**không xóa**) → đặt bản khôi phục vào chỗ, bật WAL, kiểm tra lại. Bản sao gốc không bị sửa.
+   Công cụ (DEV-FIX-032A):
+   - đối chiếu SHA-256 với tệp `<bản sao>.sha256`. **Thiếu tệp `.sha256` thì từ chối** (mã 3), vì không phân biệt được bản sao hỏng/bị sửa khi chép
+     qua NAS. Chỉ khi đã tự đối chiếu SHA-256 của bản sao với dòng tương ứng trong `backup-log.txt` mới chạy lại với `--allow-missing-sha256`
+     (công cụ in `CẢNH BÁO` kèm SHA-256 thực tế);
+   - chép bản sao ra tệp tạm `msa-analyzer.db.restoring` và kiểm tra (`integrity_check`, `foreign_key_check`);
+   - **từ chối nếu ứng dụng còn chạy** (mã thoát 3, không đổi gì), theo hai dấu hiệu: (a) còn handle mở tệp CSDL/`-wal`; (b) tệp dấu vết tiến trình
+     `D:\MSAData\msa-analyzer.instance` (ứng dụng ghi lúc khởi động và mỗi 30 s, ghi thêm `stopped=` khi dừng êm) cho thấy tiến trình ứng dụng
+     trên máy này còn sống — **kể cả khi ứng dụng nhàn rỗi và pool kết nối đã nhả tệp CSDL** (BUG-039). Tiến trình ở máy khác: còn chạy nếu
+     dấu vết cập nhật trong 120 s. Tệp `.instance` hỏng/không đọc được → từ chối; nếu chắc chắn ứng dụng đã dừng (ví dụ máy chủ vừa mất điện),
+     đổi tên tệp `.instance` rồi chạy lại. Lưu ý: khi tắt cổng ghi (`Database__WriteGate__Enabled=false`, công tắc rollback) ứng dụng không ghi
+     tệp `.instance`, chỉ còn dấu hiệu (a) — khi đó phải tự bảo đảm đã dừng ứng dụng (bước 2);
+   - giữ khóa chặn trên tệp CSDL trong lúc chuyển tệp (ứng dụng không mở được CSDL cũ giữa chừng), chuyển `-wal`, `-shm` hiện tại vào
+     `D:\MSAData\_before_restore_<thời điểm>\` (trùng giây thì thêm `_2`, `_3`…), rồi thay `msa-analyzer.db` bằng bản khôi phục trong một bước
+     (`ReplaceFile`, CSDL cũ chuyển vào cùng thư mục giữ lại; **không xóa**, đường dẫn CSDL không có lúc nào vắng tệp) → bật WAL, kiểm tra lại.
+     Bản sao gốc không bị sửa.
+   - **lỗi giữa chừng** (ổ đầy, antivirus giữ tệp, kiểm tra sau khôi phục không đạt): công cụ **hoàn tác** — đưa CSDL cũ và `-wal`/`-shm` về đúng chỗ,
+     xóa thư mục giữ lại nếu rỗng — rồi báo mã 3 với dòng "Đã hoàn tác: CSDL đích giữ nguyên…" (SR-032-05).
+
+   > **Mã thoát khác 0 thì KHÔNG khởi động ứng dụng ngay.** Đọc thông báo: có "Đã hoàn tác" thì CSDL cũ đã về chỗ, có thể khởi động lại để phục vụ
+   > tiếp rồi xử lý nguyên nhân. Có "HOÀN TÁC CHƯA TRỌN" hoặc không chắc: kiểm `D:\MSAData` (phải có `msa-analyzer.db`), thư mục `_before_restore_*`
+   > và tệp `*.restoring`; chép tay CSDL cũ về đúng tên trước khi khởi động. Nếu khởi động khi thiếu `msa-analyzer.db`, ứng dụng sẽ tạo CSDL **rỗng**
+   > và người dùng bắt đầu ghi vào đó.
 4. Kiểm quyền NTFS của `D:\MSAData\msa-analyzer.db` cho `IIS AppPool\MSA` (tệp mới chép kế thừa quyền thư mục).
 5. Khởi động ứng dụng (xóa `app_offline.htm`/khởi động App Pool). Nếu bản sao cũ hơn phiên bản ứng dụng, migration bổ sung tự chạy — xem log.
 6. Kiểm tra chức năng: `/healthz` = `Healthy`, mở `/Studies`, `/Dashboard`, một trang Kết quả, xuất một báo cáo PDF, lưu thử một thay đổi.

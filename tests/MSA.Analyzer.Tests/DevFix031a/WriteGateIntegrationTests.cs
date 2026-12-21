@@ -521,7 +521,13 @@ public sealed class WriteGateIntegrationTests
         Assert.Equal(each, await check.ArrAnalysisRuns.CountAsync(x => analysisArr.Select(g => g.Item1).Contains(x.StudyId)));
         Assert.Equal(each, await check.ReportRecords.CountAsync(x => reports.Select(g => g.Item1).Contains(x.StudyId) && x.ReportCode != null));
         Assert.Equal(each, await check.AnalysisStudies.CountAsync(x => x.Code.StartsWith("WG-C-NEW")));
-        Assert.Equal(each, await check.AnalysisStudies.CountAsync(x => x.Description == "Sửa đồng thời" && x.Code.StartsWith("WG-C-ED")));
+        // BUG-040: đếm đúng 4 Study gốc theo Id. Bản nhân bản (DuplicateAsync chạy cùng lúc với UpdateAsync trên cùng Study) chép mô tả
+        // của nguồn tại lúc đọc, nên có thể mang "Sửa đồng thời" hoặc mô tả cũ tùy thứ tự — cả hai đều đúng, không đưa vào phép đếm này.
+        var editIds = edits.Select(e => e.Item1).ToList();
+        Assert.Equal(each, await check.AnalysisStudies.CountAsync(x => editIds.Contains(x.Id) && x.Description == "Sửa đồng thời"));
+        // Mỗi Study gốc có đúng một bản nhân bản (đường ghi DuplicateAsync thành công, không bận).
+        foreach (var (editId, n) in editIds.Select((id, n) => (id, n)))
+            Assert.Equal(1, await check.AnalysisStudies.CountAsync(x => x.Id != editId && x.Code.StartsWith($"WG-C-ED{n}-SAO-")));
         Assert.True((await check.AnalysisStudies.SingleAsync(x => x.Id == archive.Item1)).IsArchived);
         Assert.False((await check.ArrReferences.SingleAsync(x => x.StudyId == import.Item1 && x.PartId == 1)).IsAccepted);
         var s = database.Gate.Snapshot();

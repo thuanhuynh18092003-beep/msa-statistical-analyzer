@@ -25,7 +25,8 @@ public sealed record CheckpointResult(long Busy, long LogFrames, long Checkpoint
 public sealed record BackupResult(bool Success, string? FilePath, long SizeBytes, string? Sha256, VerificationResult? Verification,
     TimeSpan Elapsed, IReadOnlyList<string> Pruned, string? Warning, string? Error, CheckpointResult? Checkpoint);
 
-public sealed record RestoreResult(bool Success, string? PreviousFilesDirectory, string? Sha256, VerificationResult? Verification, string? Error);
+public sealed record RestoreResult(bool Success, string? PreviousFilesDirectory, string? Sha256, VerificationResult? Verification, string? Error,
+    string? Warning = null);
 
 /// <summary>
 /// TASK-032 (ADR-004 §4.7): sao lưu trực tuyến CSDL SQLite bằng Online Backup API (ứng dụng vẫn chạy, chế độ WAL nên ứng dụng vẫn ghi được),
@@ -255,23 +256,61 @@ public static partial class SqliteBackupTool
 
     // ---------- Khôi phục ----------
 
+    /// <summary>Tên tham số dòng lệnh cho phép khôi phục bản sao không có tệp <c>.sha256</c> (SR-032-04).</summary>
+    public const string AllowMissingShaOption = "allow-missing-sha256";
+
     /// <summary>
-    /// Khôi phục <paramref name="backupFile"/> vào <paramref name="database"/> (backup-restore.md §5): kiểm SHA-256 (nếu có tệp <c>.sha256</c>)
-    /// và kiểm tra bản sao; từ chối nếu CSDL đích đang được mở (ứng dụng chưa dừng); <b>giữ lại</b> CSDL hiện tại và tệp <c>-wal</c>/<c>-shm</c>
-    /// trong thư mục <c>_before_restore_&lt;thời điểm&gt;</c> cạnh CSDL (không xóa); chép bản sao, đối chiếu SHA-256, bật lại WAL, kiểm tra lại.
+    /// Điểm chèn lỗi cho kiểm thử (SR-032-05): gọi tại các bước <c>sidecars-moved</c> (đã chuyển <c>-wal</c>/<c>-shm</c>, chưa thay tệp CSDL)
+    /// và <c>replaced</c> (đã đặt bản khôi phục, chưa bật WAL/kiểm tra lại). Phạm vi theo luồng gọi (<see cref="AsyncLocal{T}"/>).
+    /// Chỉ dùng trong kiểm thử; dòng lệnh không bao giờ gán giá trị này.
     /// </summary>
-    public static RestoreResult Restore(string backupFile, string database, TimeProvider? time = null)
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static readonly AsyncLocal<Action<string>?> FaultInjection = new();
+
+    private static void Fault(string step) => FaultInjection.Value?.Invoke(step);
+
+    /// <summary>
+    /// Khôi phục <paramref name="backupFile"/> vào <paramref name="database"/> (backup-restore.md §5):
+    /// <list type="number">
+    /// <item>SR-032-04: bắt buộc có tệp <c>.sha256</c> cạnh bản sao và SHA-256 phải khớp; thiếu tệp thì từ chối, trừ khi
+    /// <paramref name="allowMissingSha256"/> (khi đó kết quả có cảnh báo);</item>
+    /// <item>kiểm tra bản sao trên bản chép tạm <c>.restoring</c> (không mở chính bản sao);</item>
+    /// <item>từ chối khi ứng dụng còn chạy: (a) có handle đang mở tệp CSDL/<c>-wal</c>; (b) BUG-039: tệp dấu vết tiến trình
+    /// <c>&lt;tên CSDL&gt;.instance</c> (DEV-FIX-031A) cho thấy tiến trình ứng dụng còn sống, kể cả khi ứng dụng nhàn rỗi và pool kết nối
+    /// đã nhả tệp (<see cref="RunningInstance"/>);</item>
+    /// <item>giữ khóa chặn (chỉ chia sẻ quyền xóa/đổi tên) trên tệp CSDL và <c>-wal</c>/<c>-shm</c> trong lúc chuyển tệp, để không tiến trình
+    /// nào mở được CSDL cũ giữa chừng;</item>
+    /// <item><b>giữ lại</b> CSDL hiện tại và <c>-wal</c>/<c>-shm</c> trong thư mục <c>_before_restore_&lt;thời điểm&gt;</c> (không xóa);
+    /// thay tệp CSDL bằng <see cref="File.Replace(string, string, string?, bool)"/> nên đường dẫn CSDL không có lúc nào vắng tệp;</item>
+    /// <item>SR-032-05: lỗi ở bất kỳ bước chuyển tệp nào, hoặc CSDL sau khôi phục không hợp lệ → hoàn tác: đưa CSDL cũ và
+    /// <c>-wal</c>/<c>-shm</c> về chỗ cũ (đích không bao giờ bị bỏ trống);</item>
+    /// <item>bật lại WAL, kiểm tra lại.</item>
+    /// </list>
+    /// </summary>
+    public static RestoreResult Restore(string backupFile, string database, TimeProvider? time = null, bool allowMissingSha256 = false)
     {
         time ??= TimeProvider.System;
         var backup = Path.GetFullPath(backupFile);
         var target = Path.GetFullPath(database);
         if (!File.Exists(backup)) return new(false, null, null, null, $"Không thấy bản sao: {backup}");
         var sha = Sha256(backup);
+        string? warning = null;
         if (File.Exists(backup + ShaExtension))
         {
             var expected = File.ReadAllText(backup + ShaExtension).Split(' ', 2)[0].Trim();
             if (!string.Equals(expected, sha, StringComparison.OrdinalIgnoreCase))
                 return new(false, null, sha, null, $"SHA-256 của bản sao ({sha}) khác tệp {Path.GetFileName(backup + ShaExtension)} ({expected}).");
+        }
+        else if (!allowMissingSha256)
+        {
+            return new(false, null, sha, null,
+                $"Thiếu tệp {Path.GetFileName(backup + ShaExtension)} cạnh bản sao nên không đối chiếu được SHA-256 (chép kèm tệp .sha256 từ thư mục sao lưu/NAS). " +
+                $"Nếu chắc chắn bản sao đúng (đã đối chiếu SHA-256 {sha} với backup-log.txt), chạy lại với --{AllowMissingShaOption}.");
+        }
+        else
+        {
+            warning = $"CẢNH BÁO: không có tệp {Path.GetFileName(backup + ShaExtension)}; bỏ qua đối chiếu SHA-256 theo --{AllowMissingShaOption}. " +
+                      $"SHA-256 bản sao: {sha} — đối chiếu với backup-log.txt.";
         }
         // Kiểm trên bản chép tạm, không mở chính bản sao (giữ nguyên byte của bản sao).
         var directory = Path.GetDirectoryName(target)!;
@@ -281,45 +320,160 @@ public static partial class SqliteBackupTool
         if (!string.Equals(Sha256(staging), sha, StringComparison.Ordinal))
         {
             TryDelete(staging);
-            return new(false, null, sha, null, "Bản chép tạm khác SHA-256 của bản sao.");
+            return new(false, null, sha, null, "Bản chép tạm khác SHA-256 của bản sao.", warning);
         }
         var verification = Verify(staging);
         if (!verification.IsValid)
         {
             TryDelete(staging);
             DeleteSidecars(staging);
-            return new(false, null, sha, verification, "Bản sao không hợp lệ: " + Describe(verification));
+            return new(false, null, sha, verification, "Bản sao không hợp lệ: " + Describe(verification), warning);
         }
-        if (InUse(target) is { } busy)
+        DeleteSidecars(staging);
+        if ((InUse(target) ?? RunningInstance(target, time)) is { } busy)
+        {
+            TryDelete(staging);
+            return new(false, null, sha, verification, busy, warning);
+        }
+
+        var existing = new[] { target, target + "-wal", target + "-shm", target + "-journal" }.Where(File.Exists).ToList();
+        var guards = new List<FileStream>();
+        try
+        {
+            // Khóa chặn: chỉ chia sẻ quyền xóa/đổi tên (để chính công cụ chuyển được tệp); ứng dụng (SQLite) không mở được tệp, kể cả chỉ đọc.
+            foreach (var file in existing) guards.Add(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Delete));
+        }
+        catch (IOException)
+        {
+            foreach (var guard in guards) guard.Dispose();
+            TryDelete(staging);
+            return new(false, null, sha, verification, InUseMessage(Path.GetFileName(target)), warning);
+        }
+
+        string? previous = null;
+        var movedSidecars = new List<(string Original, string Kept)>();
+        var placedWithoutPrevious = false;
+        try
+        {
+            try
+            {
+                if (existing.Count > 0)
+                {
+                    previous = UniqueDirectory(Path.Combine(directory,
+                        "_before_restore_" + time.GetLocalNow().ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)));
+                    Directory.CreateDirectory(previous);
+                }
+                foreach (var file in existing.Where(f => f != target))
+                {
+                    var kept = Path.Combine(previous!, Path.GetFileName(file));
+                    File.Move(file, kept);
+                    movedSidecars.Add((file, kept));
+                }
+                Fault("sidecars-moved");
+                if (existing.Contains(target))
+                {
+                    // Thay tại chỗ: CSDL cũ chuyển vào thư mục giữ lại, bản khôi phục mang tên CSDL; đường dẫn đích không lúc nào vắng tệp.
+                    File.Replace(staging, target, Path.Combine(previous!, Path.GetFileName(target)), ignoreMetadataErrors: true);
+                }
+                else
+                {
+                    File.Move(staging, target);
+                    placedWithoutPrevious = true;
+                }
+            }
+            finally
+            {
+                foreach (var guard in guards) guard.Dispose();
+            }
+            Fault("replaced");
+            using (var connection = new SqliteConnection(ConnectionString(target, SqliteOpenMode.ReadWrite)))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                // CSDL do ứng dụng tạo luôn ở chế độ WAL (EF Core); giữ đúng chế độ đó sau khi khôi phục.
+                command.CommandText = "PRAGMA journal_mode = 'wal'";
+                command.ExecuteScalar();
+            }
+            SqliteConnection.ClearAllPools();
+            var after = Verify(target);
+            if (!after.IsValid)
+            {
+                var undo = Rollback(target, previous, movedSidecars, placedWithoutPrevious);
+                return new(false, undo.Kept ? previous : null, sha, after,
+                    "CSDL sau khôi phục không hợp lệ: " + Describe(after) + " " + undo.Message, warning);
+            }
+            return new(true, previous, sha, after, null, warning);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
         {
             TryDelete(staging);
             DeleteSidecars(staging);
-            return new(false, null, sha, verification, busy);
+            var undo = Rollback(target, previous, movedSidecars, placedWithoutPrevious);
+            return new(false, undo.Kept ? previous : null, sha, verification, $"Khôi phục thất bại khi chuyển tệp ({e.Message}). {undo.Message}", warning);
         }
-        string? previous = null;
-        var existing = new[] { target, target + "-wal", target + "-shm", target + "-journal" }.Where(File.Exists).ToList();
-        if (existing.Count > 0)
-        {
-            previous = Path.Combine(directory, "_before_restore_" + time.GetLocalNow().ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture));
-            Directory.CreateDirectory(previous);
-            foreach (var file in existing) File.Move(file, Path.Combine(previous, Path.GetFileName(file)));
-        }
-        DeleteSidecars(staging);
-        File.Move(staging, target);
-        using (var connection = new SqliteConnection(ConnectionString(target, SqliteOpenMode.ReadWrite)))
-        {
-            connection.Open();
-            using var command = connection.CreateCommand();
-            // CSDL do ứng dụng tạo luôn ở chế độ WAL (EF Core); giữ đúng chế độ đó sau khi khôi phục.
-            command.CommandText = "PRAGMA journal_mode = 'wal'";
-            command.ExecuteScalar();
-        }
-        SqliteConnection.ClearAllPools();
-        var after = Verify(target);
-        return after.IsValid
-            ? new(true, previous, sha, after, null)
-            : new(false, previous, sha, after, "CSDL sau khôi phục không hợp lệ: " + Describe(after));
     }
+
+    /// <summary>
+    /// SR-032-05: đưa CSDL cũ và <c>-wal</c>/<c>-shm</c> từ thư mục giữ lại về đúng chỗ (bản khôi phục dở dang — một bản chép của bản sao — bị bỏ).
+    /// Thư mục giữ lại được xóa nếu rỗng sau khi hoàn tác. <c>Kept</c> = thư mục giữ lại vẫn còn (hoàn tác chưa trọn).
+    /// </summary>
+    private static (string Message, bool Kept) Rollback(string target, string? previous, List<(string Original, string Kept)> movedSidecars,
+        bool placedWithoutPrevious)
+    {
+        SqliteConnection.ClearAllPools();
+        var errors = new List<string>();
+        var keptDatabase = previous is null ? null : Path.Combine(previous, Path.GetFileName(target));
+        try
+        {
+            if (keptDatabase is not null && File.Exists(keptDatabase))
+            {
+                // -wal/-shm cạnh đích lúc này là của bản khôi phục (của CSDL cũ đã nằm trong thư mục giữ lại).
+                DeleteSidecars(target);
+                File.Move(keptDatabase, target, overwrite: true);
+            }
+            else if (placedWithoutPrevious && File.Exists(target))
+            {
+                // Trước khôi phục đích không có CSDL: trả về đúng trạng thái đó.
+                File.Delete(target);
+                DeleteSidecars(target);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            errors.Add($"{Path.GetFileName(target)}: {e.Message}");
+        }
+        foreach (var (original, kept) in Enumerable.Reverse(movedSidecars))
+        {
+            try
+            {
+                if (File.Exists(kept)) File.Move(kept, original, overwrite: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                errors.Add($"{Path.GetFileName(original)}: {e.Message}");
+            }
+        }
+        var keptDirectory = previous is not null && Directory.Exists(previous);
+        if (keptDirectory && errors.Count == 0 && !Directory.EnumerateFileSystemEntries(previous!).Any())
+        {
+            try { Directory.Delete(previous!); keptDirectory = false; }
+            catch (IOException) { }
+        }
+        return errors.Count == 0
+            ? ("Đã hoàn tác: CSDL đích giữ nguyên như trước khi khôi phục. Có thể khởi động lại ứng dụng.", keptDirectory)
+            : ($"HOÀN TÁC CHƯA TRỌN ({string.Join("; ", errors)}). KHÔNG khởi động ứng dụng; chép tay các tệp trong {previous} về {Path.GetDirectoryName(target)} " +
+               "(backup-restore.md §5).", true);
+    }
+
+    private static string UniqueDirectory(string path)
+    {
+        var candidate = path;
+        for (var n = 2; Directory.Exists(candidate) || File.Exists(candidate); n++) candidate = $"{path}_{n}";
+        return candidate;
+    }
+
+    private static string InUseMessage(string file) =>
+        $"CSDL đang được mở bởi tiến trình khác ({file}). Dừng ứng dụng (app_offline.htm hoặc dừng App Pool/dịch vụ) rồi chạy lại.";
 
     /// <summary>Thông điệp lỗi nếu CSDL đang được tiến trình khác mở (không mở độc quyền được), ngược lại null.</summary>
     public static string? InUse(string database)
@@ -333,10 +487,106 @@ public static partial class SqliteBackupTool
             }
             catch (IOException)
             {
-                return $"CSDL đang được mở bởi tiến trình khác ({Path.GetFileName(file)}). Dừng ứng dụng (app_offline.htm hoặc dừng App Pool/dịch vụ) rồi chạy lại.";
+                return InUseMessage(Path.GetFileName(file));
             }
         }
         return null;
+    }
+
+    /// <summary>Cùng quy ước với <c>SqliteInstanceMarker.MarkerPathFor</c> (DEV-FIX-031A): <c>…\msa-analyzer.db</c> → <c>…\msa-analyzer.instance</c>.</summary>
+    public static string InstanceMarkerPath(string database) => Path.ChangeExtension(Path.GetFullPath(database), ".instance");
+
+    /// <summary>Tiến trình ở máy khác (CSDL trên thư mục chia sẻ): coi là còn chạy nếu dấu vết được cập nhật trong khoảng này (nhịp 30 s).</summary>
+    public static readonly TimeSpan RemoteInstanceFreshness = TimeSpan.FromSeconds(120);
+
+    /// <summary>
+    /// BUG-039: nhận biết ứng dụng còn chạy trên <paramref name="database"/> qua tệp dấu vết tiến trình <c>&lt;tên CSDL&gt;.instance</c>
+    /// (ADR-003 §4.5.7(2), ghi lúc khởi động và mỗi 30 s; khi dừng êm ghi thêm <c>stopped=</c>). Không phụ thuộc pool kết nối: ứng dụng nhàn rỗi,
+    /// pool đã đóng kết nối và nhả tệp CSDL thì vẫn bị nhận ra. Trả thông điệp lỗi nếu ứng dụng còn chạy, null nếu không.
+    /// <list type="bullet">
+    /// <item>Không có tệp, hoặc có dòng <c>stopped=</c>: không còn chạy.</item>
+    /// <item>Cùng máy: PID còn sống thì còn chạy — trừ khi đọc được thời điểm khởi động của tiến trình đó và nó khởi động sau <c>started</c>
+    /// của dấu vết (PID đã bị tiến trình khác dùng lại sau khi ứng dụng chết đột ngột). Không đọc được (khác tài khoản) thì coi là còn chạy.</item>
+    /// <item>Khác máy: còn chạy nếu <c>updated</c> trong <see cref="RemoteInstanceFreshness"/>.</item>
+    /// <item>Tệp không đọc được hoặc sai định dạng: từ chối (an toàn), thông điệp hướng dẫn xử lý.</item>
+    /// </list>
+    /// </summary>
+    public static string? RunningInstance(string database, TimeProvider? time = null)
+    {
+        time ??= TimeProvider.System;
+        var marker = InstanceMarkerPath(database);
+        Dictionary<string, string>? values = null;
+        string? problem = null;
+        // Ứng dụng ghi lại tệp mỗi 30 s (cắt rồi ghi): đọc lỗi hoặc tệp rỗng giữa chừng thì thử lại vài lần.
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            if (!File.Exists(marker)) return null;
+            try
+            {
+                using var stream = new FileStream(marker, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                values = reader.ReadToEnd().Split('\n').Select(line => line.Split('=', 2)).Where(x => x.Length == 2)
+                    .GroupBy(x => x[0].Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.Last()[1].Trim(), StringComparer.OrdinalIgnoreCase);
+                if (values.ContainsKey("pid")) break;
+                problem = "không có dòng pid=";
+            }
+            catch (FileNotFoundException)
+            {
+                return null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                problem = e.Message;
+                values = null;
+            }
+            Thread.Sleep(200);
+        }
+        if (values is null || !values.ContainsKey("pid"))
+            return $"Không đọc được tệp dấu vết tiến trình {marker} ({problem}) nên không xác định được ứng dụng đã dừng hay chưa. " +
+                   "Dừng ứng dụng; nếu chắc chắn ứng dụng đã dừng, đổi tên tệp .instance đó rồi chạy lại.";
+        if (values.ContainsKey("stopped")) return null;
+        if (!int.TryParse(values["pid"], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ||
+            !DateTimeOffset.TryParse(values.GetValueOrDefault("started"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var started) ||
+            !DateTimeOffset.TryParse(values.GetValueOrDefault("updated"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var updated))
+            return $"Tệp dấu vết tiến trình {marker} sai định dạng nên không xác định được ứng dụng đã dừng hay chưa. " +
+                   "Dừng ứng dụng; nếu chắc chắn ứng dụng đã dừng, đổi tên tệp .instance đó rồi chạy lại.";
+        var machine = values.GetValueOrDefault("machine") ?? "";
+        var running = string.Equals(machine, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
+            ? IsSameProcessAlive(pid, started)
+            : time.GetUtcNow() - updated <= RemoteInstanceFreshness;
+        return running
+            ? $"Ứng dụng còn đang chạy trên CSDL này: tiến trình {pid} trên máy {machine} (khởi động {started.ToString("o", CultureInfo.InvariantCulture)}, " +
+              $"dấu vết cập nhật {updated.ToString("o", CultureInfo.InvariantCulture)}, tệp {Path.GetFileName(marker)}). " +
+              "Dừng ứng dụng (app_offline.htm hoặc dừng App Pool/dịch vụ) rồi chạy lại."
+            : null;
+    }
+
+    /// <summary>PID còn sống và (nếu đọc được) khởi động không muộn hơn <paramref name="markerStarted"/> + 5 s (dấu vết ghi sau khi tiến trình khởi động).</summary>
+    private static bool IsSameProcessAlive(int pid, DateTimeOffset markerStarted)
+    {
+        Process process;
+        try
+        {
+            process = Process.GetProcessById(pid);
+        }
+        catch (ArgumentException)
+        {
+            return false; // không có tiến trình nào mang PID này
+        }
+        using (process)
+        {
+            try
+            {
+                if (process.HasExited) return false;
+                return new DateTimeOffset(process.StartTime.ToUniversalTime(), TimeSpan.Zero) <= markerStarted.ToUniversalTime().AddSeconds(5);
+            }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                // Không có quyền đọc tiến trình (ví dụ w3wp chạy bằng IIS AppPool\MSA): tiến trình có tồn tại → coi là còn chạy.
+                return true;
+            }
+        }
     }
 
     // ---------- Nhật ký ----------

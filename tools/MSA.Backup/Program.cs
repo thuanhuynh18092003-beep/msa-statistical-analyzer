@@ -23,8 +23,10 @@ namespace MSA.Backup
                       (intraday: số ngày). --checkpoint: PRAGMA wal_checkpoint(TRUNCATE) sau bản sao đêm.
               verify  --file <tệp>
                       Kiểm tra một bản sao hoặc CSDL.
-              restore --backup <bản sao> --database <tệp .db>
-                      Khôi phục khi ứng dụng ĐÃ DỪNG. CSDL hiện tại được giữ trong _before_restore_<thời điểm>.
+              restore --backup <bản sao> --database <tệp .db> [--allow-missing-sha256]
+                      Khôi phục khi ứng dụng ĐÃ DỪNG (từ chối nếu CSDL còn mở hoặc tệp <tên CSDL>.instance cho thấy ứng dụng còn chạy).
+                      Bắt buộc có tệp <bản sao>.sha256 khớp; --allow-missing-sha256: cho phép thiếu tệp đó (in cảnh báo).
+                      CSDL hiện tại được giữ trong _before_restore_<thời điểm>; lỗi giữa chừng thì hoàn tác về CSDL cũ.
 
             Mã thoát: 0 đạt; 1 không hợp lệ; 2 sai tham số; 3 lỗi khi chạy.
             """;
@@ -101,8 +103,12 @@ namespace MSA.Backup
 
         private static int Restore(Dictionary<string, string?> options, TextWriter output, TextWriter error)
         {
-            Allow(options, "backup", "database");
-            var result = SqliteBackupTool.Restore(Required(options, "backup"), Required(options, "database"));
+            Allow(options, "backup", "database", SqliteBackupTool.AllowMissingShaOption);
+            if (options.TryGetValue(SqliteBackupTool.AllowMissingShaOption, out var flag) && flag is not null)
+                throw new ArgumentException($"--{SqliteBackupTool.AllowMissingShaOption} không nhận giá trị.");
+            var result = SqliteBackupTool.Restore(Required(options, "backup"), Required(options, "database"),
+                allowMissingSha256: options.ContainsKey(SqliteBackupTool.AllowMissingShaOption));
+            if (result.Warning is not null) error.WriteLine(result.Warning);
             if (!result.Success)
             {
                 error.WriteLine($"LỖI: {result.Error}");

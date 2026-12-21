@@ -38,7 +38,8 @@ public sealed class CreateModel(IStudyService studyService, ILogger<CreateModel>
         }
         catch (StudyOperationException exception)
         {
-            logger.LogWarning(exception, "Không thể tạo nghiên cứu {StudyCode}", Input.Code);
+            // SR-032-03: Input.Code là đầu vào chưa qua kiểm (lỗi xảy ra đúng lúc kiểm thất bại) → thoát ký tự xuống dòng, cắt độ dài.
+            logger.LogWarning(exception, "Không thể tạo nghiên cứu {StudyCode}", MSA.Analyzer.Web.Hosting.LogText.Safe(Input.Code, 64));
             // TASK-030: khóa "Input" (tiền tố của partial _StudyForm) để thông báo hiện trong tóm tắt lỗi đầu form.
             StudyFormErrors.AddServiceErrors(ModelState, exception);
             return Page();

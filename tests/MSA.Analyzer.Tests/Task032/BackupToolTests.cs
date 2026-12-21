@@ -414,7 +414,8 @@ public sealed class BackupToolTests
         var invalid = temp.Combine("orphan-backup.db");
         await CreateOrphanPagesDatabaseAsync(invalid);
 
-        Assert.Equal(BackupCli.Invalid, Cli(out _, out var error, "restore", "--backup", invalid, "--database", database));
+        // DEV-FIX-032A (SR-032-04): thiếu .sha256 bị từ chối trước tiên; cho phép thiếu để kiểm đúng lớp chặn bản sao không hợp lệ.
+        Assert.Equal(BackupCli.Invalid, Cli(out _, out var error, "restore", "--backup", invalid, "--database", database, "--allow-missing-sha256"));
         Assert.Contains("Bản sao không hợp lệ", error);
         Assert.Equal(before, SqliteBackupTool.Sha256(database));
         var directory = Path.GetDirectoryName(database)!;

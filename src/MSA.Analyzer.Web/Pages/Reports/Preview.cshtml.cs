@@ -57,7 +57,7 @@ public sealed class PreviewModel(ReportVersionService reports, IConfiguration co
         catch (ReportIssueException e)
         {
             logger.LogWarning("Xuất báo cáo {Kind} {StudyId}/{ResultId} ({Format}) không thành công: {Failure}.",
-                kind, studyId, resultId, format, e.Failure);
+                MSA.Analyzer.Web.Hosting.LogText.Safe(kind, 16), studyId, resultId, MSA.Analyzer.Web.Hosting.LogText.Safe(format, 16), e.Failure);
             Response.StatusCode = e.Failure switch
             {
                 ReportIssueFailure.Busy => StatusCodes.Status503ServiceUnavailable,
