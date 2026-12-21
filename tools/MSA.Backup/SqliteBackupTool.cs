@@ -286,6 +286,8 @@ public static partial class SqliteBackupTool
     /// <c>-wal</c>/<c>-shm</c> về chỗ cũ (đích không bao giờ bị bỏ trống);</item>
     /// <item>bật lại WAL, kiểm tra lại;</item>
     /// <item>TASK-040: đích có thuộc tính chỉ đọc hoặc không có quyền ghi → từ chối, thông điệp tiếng Việt; mọi đường thoát đều xóa <c>.restoring</c>.</item>
+    /// <item>DEV-FIX-040A: kiểm quyền ghi tệp đích và thư mục CSDL trước khi chép (BUG-044); gỡ ReadOnly của <c>.restoring</c> và kiểm CSDL đích ghi được
+    /// sau khi thay (BUG-042); mọi ngoại lệ sau khi bắt đầu chuyển tệp đều hoàn tác (BUG-043).</item>
     /// </list>
     /// </summary>
     public static RestoreResult Restore(string backupFile, string database, TimeProvider? time = null, bool allowMissingSha256 = false)

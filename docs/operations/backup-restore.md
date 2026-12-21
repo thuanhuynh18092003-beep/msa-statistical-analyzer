@@ -12,6 +12,10 @@
 > Cập nhật 21/12/2026 (developer, TASK-040, chờ Independent QC; ADR-003 §4.5.10, ADR-004 §4.7): ứng dụng ghi tệp `.instance` **bất kể** công tắc
 > cổng ghi, nên dấu hiệu (b) của `restore` có cả khi `Database__WriteGate__Enabled=false` (bỏ lưu ý cũ ở mục 5); `restore` vào CSDL đích chỉ đọc
 > hoặc không có quyền ghi báo lỗi tiếng Việt, không để lại `.restoring` (mục 5).
+>
+> Cập nhật 21/12/2026 (developer, DEV-FIX-040A, chờ Independent QC; BUG-042/043/044): khôi phục được từ bản sao mang thuộc tính chỉ đọc (chép từ
+> CD/USB/NAS) — CSDL sau khôi phục không còn chỉ đọc; kiểm quyền ghi tệp CSDL và **thư mục** CSDL trước khi chép bản sao; mọi lỗi sau khi đã chuyển
+> tệp đều hoàn tác; lỗi bất ngờ báo tiếng Việt, mã 3 (mục 2, 5).
 
 ## 1. Vì sao không được sao chép tệp thô
 
@@ -40,7 +44,8 @@ dotnet publish .\tools\MSA.Backup -c Release -o .\artifacts\publish\MSA.Backup  
 | `MSA.Backup restore --backup <bản sao> --database <tệp .db> [--allow-missing-sha256]` | Khôi phục khi ứng dụng **đã dừng** (mục 5). Bắt buộc có tệp `<bản sao>.sha256` khớp; `--allow-missing-sha256` cho phép thiếu tệp đó (in `CẢNH BÁO`). |
 
 - Mã thoát: **0** đạt; **1** bản sao/CSDL không hợp lệ; **2** sai tham số; **3** lỗi khi chạy (không thấy CSDL, ứng dụng còn chạy khi khôi phục,
-  thiếu `.sha256`, lỗi I/O — khi khôi phục lỗi giữa chừng công cụ đã hoàn tác, xem mục 5).
+  thiếu `.sha256`, lỗi I/O, thiếu quyền, lỗi không mong đợi — khi khôi phục lỗi giữa chừng công cụ đã hoàn tác, xem mục 5). Mã 2 chỉ dành cho
+  lỗi gõ lệnh (kèm dòng "Chạy 'MSA.Backup --help'…"); lỗi phát sinh trong lúc chạy luôn là mã 3 (DEV-FIX-040A).
   Task Scheduler/giám sát coi mã khác 0 là lỗi.
 - Nguồn mở ở chế độ `ReadWrite` không tạo tệp: đường dẫn CSDL sai thì báo lỗi, **không** tạo CSDL rỗng.
 - Bản sao: `<thư mục>\msa-analyzer_<loại>_<yyyyMMdd_HHmmss>.db` (giờ địa phương), kèm `….db.sha256` (định dạng `HASH  tên-tệp`). Bản sao giữ chế độ WAL
@@ -146,7 +151,11 @@ Số dòng không được giảm bất thường so với bản trước, vì �
    - đối chiếu SHA-256 với tệp `<bản sao>.sha256`. **Thiếu tệp `.sha256` thì từ chối** (mã 3), vì không phân biệt được bản sao hỏng/bị sửa khi chép
      qua NAS. Chỉ khi đã tự đối chiếu SHA-256 của bản sao với dòng tương ứng trong `backup-log.txt` mới chạy lại với `--allow-missing-sha256`
      (công cụ in `CẢNH BÁO` kèm SHA-256 thực tế);
-   - chép bản sao ra tệp tạm `msa-analyzer.db.restoring` và kiểm tra (`integrity_check`, `foreign_key_check`);
+   - **trước khi chép**, kiểm quyền ghi tệp `msa-analyzer.db` (và `-wal`/`-shm`) và quyền tạo tệp trong thư mục `D:\MSAData` (xem gạch đầu dòng
+     "từ chối nếu CSDL đích không ghi được" bên dưới) — thiếu quyền thì không chép gì (DEV-FIX-040A);
+   - chép bản sao ra tệp tạm `msa-analyzer.db.restoring` và kiểm tra (`integrity_check`, `foreign_key_check`). Bản sao mang thuộc tính **chỉ đọc**
+     (chép từ CD/USB/NAS) vẫn dùng được: công cụ bỏ thuộc tính chỉ đọc của tệp tạm (bản sao gốc giữ nguyên), nên CSDL sau khôi phục ghi được
+     (BUG-042);
    - **từ chối nếu ứng dụng còn chạy** (mã thoát 3, không đổi gì), theo hai dấu hiệu: (a) còn handle mở tệp CSDL/`-wal`; (b) tệp dấu vết tiến trình
      `D:\MSAData\msa-analyzer.instance` (ứng dụng ghi lúc khởi động và mỗi 30 s, ghi thêm `stopped=` khi dừng êm) cho thấy tiến trình ứng dụng
      trên máy này còn sống — **kể cả khi ứng dụng nhàn rỗi và pool kết nối đã nhả tệp CSDL** (BUG-039). Tiến trình ở máy khác: còn chạy nếu
@@ -155,17 +164,23 @@ Số dòng không được giảm bất thường so với bản trước, vì �
      cổng ghi bằng công tắc rollback), nên dấu hiệu (b) luôn có. Ứng dụng không ghi được tệp này (quyền thư mục, antivirus) thì log Warning
      "Không ghi được tệp dấu vết tiến trình …" — khi thấy dòng đó, chỉ còn dấu hiệu (a): phải tự bảo đảm đã dừng ứng dụng (bước 2);
    - **từ chối nếu CSDL đích không ghi được** (mã 3, không đổi gì, không để lại `.restoring`): tệp `msa-analyzer.db` (hoặc `-wal`/`-shm`) có thuộc tính
-     **chỉ đọc** — thường gặp khi chép tay CSDL từ đĩa CD/USB chỉ đọc — hoặc tài khoản chạy công cụ không có quyền ghi. Thông báo nêu tên tệp và
+     **chỉ đọc** — thường gặp khi chép tay CSDL từ đĩa CD/USB chỉ đọc — hoặc tài khoản chạy công cụ không có quyền ghi, kể cả khi quyền bị chặn ở
+     **cấp thư mục** `D:\MSAData` (ACE Deny trên thư mục, kế thừa xuống tệp hoặc không — BUG-044). Thông báo nêu tên tệp CSDL hoặc thư mục và
      cách xử lý: bỏ thuộc tính chỉ đọc (`attrib -R "D:\MSAData\msa-analyzer.db"` hoặc Properties → bỏ chọn Read-only) hoặc cấp quyền Modify trên
-     `D:\MSAData` cho tài khoản chạy công cụ (mục 2, `deployment.md` §7.3), rồi chạy lại;
+     `D:\MSAData` cho tài khoản chạy công cụ (mục 2, `deployment.md` §7.3), rồi chạy lại. Nếu sau khi thay tệp mà CSDL vẫn không ghi được (nguồn
+     chỉ đọc khác), công cụ **không** báo "Đã khôi phục" mà hoàn tác (gạch đầu dòng dưới) — tránh trường hợp ứng dụng dừng ngay khi khởi động với
+     lỗi `attempt to write a readonly database`;
    - giữ khóa chặn trên tệp CSDL trong lúc chuyển tệp (ứng dụng không mở được CSDL cũ giữa chừng), chuyển `-wal`, `-shm` hiện tại vào
      `D:\MSAData\_before_restore_<thời điểm>\` (trùng giây thì thêm `_2`, `_3`…), rồi thay `msa-analyzer.db` bằng bản khôi phục trong một bước
      (`ReplaceFile`, CSDL cũ chuyển vào cùng thư mục giữ lại; **không xóa**, đường dẫn CSDL không có lúc nào vắng tệp) → bật WAL, kiểm tra lại.
      Bản sao gốc không bị sửa.
-   - **lỗi giữa chừng** (ổ đầy, antivirus giữ tệp, kiểm tra sau khôi phục không đạt): công cụ **hoàn tác** — đưa CSDL cũ và `-wal`/`-shm` về đúng chỗ,
-     xóa thư mục giữ lại nếu rỗng — rồi báo mã 3 với dòng "Đã hoàn tác: CSDL đích giữ nguyên…" (SR-032-05).
-   - mọi đường thoát (thành công, từ chối, lỗi) đều xóa tệp tạm `msa-analyzer.db.restoring` (TASK-040): tệp này là bản chép toàn bộ dữ liệu, không
-     được nằm lại ngoài thư mục sao lưu có quyền chặt.
+   - **lỗi giữa chừng** (ổ đầy, antivirus giữ tệp, thiếu quyền tạo `_before_restore_*`, kiểm tra sau khôi phục không đạt, CSDL sau khôi phục không
+     ghi được, hoặc **bất kỳ** lỗi nào khác sau khi đã bắt đầu chuyển tệp — DEV-FIX-040A, BUG-043): công cụ **hoàn tác** — đưa CSDL cũ và
+     `-wal`/`-shm` về đúng chỗ, xóa thư mục giữ lại nếu rỗng — rồi báo mã 3 với dòng "Đã hoàn tác: CSDL đích giữ nguyên…" (SR-032-05).
+     Lỗi không mong đợi xảy ra trước khi đụng tới CSDL đích được báo "Lỗi không mong đợi khi chạy lệnh restore (<loại lỗi>: …)", mã 3, CSDL không đổi.
+   - mọi đường thoát (thành công, từ chối, lỗi) đều xóa tệp tạm `msa-analyzer.db.restoring` (TASK-040), kể cả khi bản sao mang thuộc tính chỉ đọc
+     và kể cả tệp tạm chỉ đọc còn sót từ phiên bản công cụ trước DEV-FIX-040A: tệp này là bản chép toàn bộ dữ liệu, không được nằm lại ngoài thư mục
+     sao lưu có quyền chặt.
 
    > **Mã thoát khác 0 thì KHÔNG khởi động ứng dụng ngay.** Đọc thông báo: có "Đã hoàn tác" thì CSDL cũ đã về chỗ, có thể khởi động lại để phục vụ
    > tiếp rồi xử lý nguyên nhân. Có "HOÀN TÁC CHƯA TRỌN" hoặc không chắc: kiểm `D:\MSAData` (phải có `msa-analyzer.db`), thư mục `_before_restore_*`
