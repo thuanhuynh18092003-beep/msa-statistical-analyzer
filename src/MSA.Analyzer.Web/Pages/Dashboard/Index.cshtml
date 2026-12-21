@@ -70,15 +70,12 @@
     }
 </section>
 
+@* TASK-036 (ADR-005): dữ liệu biểu đồ là JSON đã thoát (không phải mã), script vẽ ở wwwroot/js/pages/dashboard.js. *@
+<script type="application/json" id="dashboard-type-data">@Html.Raw(typeData)</script>
+<script type="application/json" id="dashboard-status-data">@Html.Raw(statusData)</script>
+<script type="application/json" id="dashboard-activity-data">@Html.Raw(activityData)</script>
+
 @section Scripts {
     <script src="~/lib/chartjs/chart.umd.min.js"></script>
-    <script>
-        const typeData = @Html.Raw(typeData);
-        const statusData = @Html.Raw(statusData);
-        const activityData = @Html.Raw(activityData);
-        const baseOptions = { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8 } } } };
-        new Chart(document.getElementById('typeChart'), { type: 'doughnut', data: { labels: typeData.map(x => x.label), datasets: [{ data: typeData.map(x => x.value), backgroundColor: ['#2685cc', '#735db3'], borderWidth: 0 }] }, options: baseOptions });
-        new Chart(document.getElementById('statusChart'), { type: 'doughnut', data: { labels: statusData.map(x => x.label), datasets: [{ data: statusData.map(x => x.value), backgroundColor: ['#e2a93b', '#37b8d4', '#38a375', '#64748b'], borderWidth: 0 }] }, options: baseOptions });
-        new Chart(document.getElementById('activityChart'), { type: 'bar', data: { labels: activityData.map(x => x.label), datasets: [{ label: 'Nghiên cứu', data: activityData.map(x => x.value), backgroundColor: '#2685cc', borderRadius: 5 }] }, options: { ...baseOptions, scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { grid: { display: false }, ticks: { maxRotation: 45, minRotation: 45 } } }, plugins: { legend: { display: false } } } });
-    </script>
+    <script src="~/js/pages/dashboard.js" asp-append-version="true"></script>
 }

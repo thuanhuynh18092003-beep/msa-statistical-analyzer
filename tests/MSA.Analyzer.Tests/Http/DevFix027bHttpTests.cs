@@ -282,7 +282,7 @@ public sealed partial class DevFix027bHttpTests(WebAppFixture fixture)
 
     /// <summary>
     /// DEV-FIX-027B (mutant M29): xUnit không chạy JavaScript (không có trình duyệt/engine JS trong bộ test), nên test này
-    /// kiểm tĩnh: script được render so sánh đúng số trường với <c>data-max-fields</c> (= <see cref="WorksheetModel.MaxFormFields"/>)
+    /// kiểm tĩnh: script của trang (từ TASK-036 là tệp /js/pages/*.js mà trang nạp) so sánh đúng số trường với <c>data-max-fields</c> (= <see cref="WorksheetModel.MaxFormFields"/>)
     /// và kích thước tệp với <c>data-max-bytes</c>, và chặn gửi (<c>preventDefault</c>). Hành vi thật trên trình duyệt
     /// vẫn cần ca E2E của QC (RT-013-OVER-*, RT-SP13-01).
     /// </summary>
@@ -295,14 +295,15 @@ public sealed partial class DevFix027bHttpTests(WebAppFixture fixture)
         var worksheet = await client.GetStringAsync($"/GRR/{grr}/Worksheet");
         Assert.Contains($"data-max-fields=\"{WorksheetModel.MaxFormFields}\"", worksheet);
         Assert.Contains($"data-max-bytes=\"{GrrFileService.MaxBytes}\"", worksheet);
-        var script = Regex.Replace(worksheet[worksheet.LastIndexOf("<script>", StringComparison.Ordinal)..], @"\s+", " ");
+        // TASK-036 (ADR-005): script không còn nội tuyến; đọc đúng tệp mà trang nạp (/js/pages/grr-worksheet.js).
+        var script = Regex.Replace(await MSA.Analyzer.Tests.Task036.InlineCodeScanner.PageScriptAsync(client, worksheet, "grr-worksheet"), @"\s+", " ");
         Assert.Contains("const maxFields = Number(form.dataset.maxFields);", script);
         Assert.Matches(new Regex(@"if \(!validating && form\.querySelectorAll\('\[name\]'\)\.length > maxFields\) \{ // SP-01[^}]*event\.preventDefault\(\);"), script);
         Assert.Matches(new Regex(@"if \(file && file\.size > Number\(importForm\.dataset\.maxBytes\)\) \{ event\.preventDefault\(\);"), script);
 
         var import = await client.GetStringAsync($"/ARR/{arr}/Import");
         Assert.Contains($"data-max-bytes=\"{ArrFileService.MaximumBytes}\"", import);
-        var importScript = Regex.Replace(import, @"\s+", " ");
+        var importScript = Regex.Replace(await MSA.Analyzer.Tests.Task036.InlineCodeScanner.PageScriptAsync(client, import, "arr-import"), @"\s+", " ");
         Assert.Matches(new Regex(@"file\.size > Number\([^)]*dataset\.maxBytes\)[^}]*preventDefault\(\)"), importScript);
     }
 }

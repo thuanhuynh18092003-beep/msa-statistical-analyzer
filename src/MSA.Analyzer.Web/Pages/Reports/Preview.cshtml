@@ -13,19 +13,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@report.Title</title>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
-    <style>
-        body { background: #f4f7fb; color: #172d48; }
-        .report { max-width: 76rem; margin-inline: auto; background: white; }
-        @@page { size: A4 landscape; margin: 12mm; }
-        @@media print {
-            body { background: white; font-size: 9pt; }
-            .report { max-width: none; padding: 0 !important; }
-            .table-responsive { overflow: visible; }
-            thead { display: table-header-group; }
-            tr { break-inside: avoid; }
-            h2 { break-after: avoid; }
-        }
-    </style>
+    <link rel="stylesheet" href="~/css/report-preview.css" asp-append-version="true" />
 </head>
 <body>
 <main class="report p-3 p-md-4">
@@ -68,6 +56,6 @@
         </section>
     }
 </main>
-<script>document.getElementById('print-report').addEventListener('click', () => window.print());</script>
+<script src="~/js/pages/report-preview.js" asp-append-version="true"></script>
 </body>
 </html>

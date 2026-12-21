@@ -102,7 +102,7 @@
     <h2 class="h5" id="arr-chart-heading">So sánh theo người đánh giá</h2>
     <p id="arr-chart-description">Tỷ lệ theo phần trăm. Giá trị N/A được bỏ trống trên biểu đồ. Xem bảng theo người đánh giá để đọc các giá trị và khoảng tin cậy.</p>
     <div class="overflow-auto">
-        <div style="min-width:@(Math.Max(300, appraisers.Length * 56))px;height:340px">
+        <div class="arr-chart-box" id="arr-chart-box" data-min-width="@(Math.Max(300, appraisers.Length * 56))">
             <canvas id="arr-chart" role="img" aria-label="So sánh đồng thuận, FAR và FRR theo người đánh giá" aria-describedby="arr-chart-description"></canvas>
         </div>
     </div>
@@ -112,20 +112,5 @@
 <partial name="_IssuedReports" model="Model.IssuedReports" />
 @section Scripts {
     <script src="~/lib/chartjs/chart.umd.min.js"></script>
-    <script>
-        (() => {
-            if (typeof Chart !== 'function') return;
-            const percent = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
-            new Chart(document.getElementById('arr-chart'), {
-                type: 'bar',
-                data: JSON.parse(document.getElementById('arr-chart-data').textContent),
-                options: {
-                    locale: 'vi-VN',
-                    maintainAspectRatio: false,
-                    scales: { y: { min: 0, max: 100, ticks: { callback: value => percent.format(value) + '%' } } },
-                    plugins: { tooltip: { callbacks: { label: item => item.dataset.label + ': ' + percent.format(item.parsed.y) + '%' } } }
-                }
-            });
-        })();
-    </script>
+    <script src="~/js/pages/arr-results.js" asp-append-version="true"></script>
 }

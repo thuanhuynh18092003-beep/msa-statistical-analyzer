@@ -47,7 +47,7 @@
                             {
                                 <a class="btn btn-sm btn-light border" asp-page="/Studies/Edit" asp-route-id="@study.Id">Sửa</a>
                                 <form method="post" asp-page-handler="Duplicate" class="d-inline"><input type="hidden" name="id" value="@study.Id" /><button class="btn btn-sm btn-light border">Nhân bản</button></form>
-                                <form method="post" asp-page-handler="Archive" class="d-inline" onsubmit="return confirm('Bạn có chắc muốn lưu trữ nghiên cứu này?');"><input type="hidden" name="id" value="@study.Id" /><input type="hidden" name="concurrencyToken" value="@study.ConcurrencyToken" /><button class="btn btn-sm btn-outline-danger">Lưu trữ</button></form>
+                                <form method="post" asp-page-handler="Archive" class="d-inline" data-confirm="Bạn có chắc muốn lưu trữ nghiên cứu này?"><input type="hidden" name="id" value="@study.Id" /><input type="hidden" name="concurrencyToken" value="@study.ConcurrencyToken" /><button class="btn btn-sm btn-outline-danger">Lưu trữ</button></form>
                             }
                         </td>
                     </tr>

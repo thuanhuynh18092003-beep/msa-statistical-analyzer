@@ -121,20 +121,5 @@
     </nav>
 }
 @section Scripts {
-    <script>
-        const worksheet = document.getElementById('arr-worksheet');
-        let dirty = worksheet.dataset.draft === 'true';
-        const analyze = document.querySelector('#arr-analyze-form button');
-        worksheet.addEventListener('change', () => {
-            dirty = true;
-            if (analyze) analyze.disabled = true;
-        });
-        worksheet.addEventListener('submit', () => { dirty = false; });
-        window.addEventListener('beforeunload', event => {
-            if (dirty) {
-                event.preventDefault();
-                event.returnValue = '';
-            }
-        });
-    </script>
+    <script src="~/js/pages/arr-worksheet.js" asp-append-version="true"></script>
 }

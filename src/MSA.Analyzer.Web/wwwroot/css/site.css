@@ -202,3 +202,11 @@ a { text-decoration: none; }
 /* Dòng Study đã lưu trữ: làm mờ từng ô thay cho cả dòng, để ô Thao tác (dính mép) vẫn che kín nội dung cuộn bên dưới. */
 #report-versions tr.archived-row { opacity: 1; }
 #report-versions tr.archived-row > td:not(:last-child) { opacity: .7; }
+
+/* TASK-036 (ADR-005 §4.1 quy tắc 3): thay các thuộc tính style nội tuyến, để CSP chỉ cần style-src 'self'. */
+/* GR&R Worksheet: khung cuộn bảng dữ liệu, bảng tối thiểu 650 px, ô chọn tệp nhập tối đa 350 px. */
+.worksheet-scroll { max-height: 65vh; overflow: auto; }
+.worksheet-table { min-width: 650px; }
+.import-file-input { max-width: 350px; }
+/* AR&R Results: khung biểu đồ cao 340 px; chiều rộng tối thiểu theo số người đánh giá đặt bằng JS từ data-min-width (CSSOM). */
+.arr-chart-box { min-width: 300px; height: 340px; }

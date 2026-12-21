@@ -141,7 +141,8 @@ public sealed partial class Task030HttpTests(WebAppFixture fixture, ITestOutputH
         Assert.Contains("data-max-total=\"10000\"", html);
         Assert.Contains("data-min-parts=\"2\" data-max-parts=\"500\"", html);
         Assert.Contains("data-min-trials=\"2\" data-max-trials=\"20\"", html);
-        Assert.Contains("form.addEventListener('submit'", html);
+        // TASK-036 (ADR-005): script của form ở /js/pages/study-form.js mà trang nạp.
+        Assert.Contains("form.addEventListener('submit'", await MSA.Analyzer.Tests.Task036.InlineCodeScanner.PageScriptAsync(client, html, "study-form"));
     }
 
     // ---------- Sửa Study (AC-04, B22, LIM-025) ----------

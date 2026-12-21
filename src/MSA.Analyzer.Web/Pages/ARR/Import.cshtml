@@ -77,16 +77,4 @@
         }
     </section>
 }
-<script>
-(() => {
-    // SP-13: báo ngay trên trình duyệt khi tệp vượt giới hạn 5 MiB, không gửi tệp lên máy chủ.
-    const form = document.getElementById('arr-preview-form');
-    form.addEventListener('submit', event => {
-        const file = form.querySelector('input[type=file]').files[0];
-        if (file && file.size > Number(form.dataset.maxBytes)) {
-            event.preventDefault();
-            alert('Tệp "' + file.name + '" vượt giới hạn 5 MiB. Hãy chia tệp và xem trước từng phần.');
-        }
-    });
-})();
-</script>
+<script src="~/js/pages/arr-import.js" asp-append-version="true"></script>

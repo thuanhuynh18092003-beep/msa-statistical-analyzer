@@ -40,13 +40,13 @@
     <div asp-validation-summary="ModelOnly" class="text-danger mb-2"></div>
     <div class="d-flex gap-2 mb-3"><button type="button" class="btn btn-light border" id="generate">Tạo dòng theo cấu hình</button><button type="submit" class="btn btn-primary app-button">Lưu bản nháp</button><a class="btn btn-light border" asp-page="/GRR/Worksheet" asp-route-studyId="@Model.StudyId" id="reload">Tải lại</a><button type="submit" asp-page-handler="Validate" class="btn btn-light border" id="validate">Kiểm tra dữ liệu đã lưu</button><span id="save-state" class="align-self-center">@(Model.ModelState.IsValid ? "Đã lưu" : "Lưu thất bại hoặc dữ liệu không hợp lệ")</span></div>
     <p class="small text-muted mb-2">Nhập số thập phân bằng dấu chấm (ví dụ: 10.125); không dùng dấu phân nhóm hàng nghìn.</p>
-    <div class="table-responsive panel" style="max-height:65vh;overflow:auto"><table class="table table-sm table-hover mb-0" style="min-width:650px"><thead class="table-light sticky-top"><tr><th>Dòng</th><th>Chi tiết</th><th>Người vận hành</th><th>Lần thử</th><th>Số đo (@Model.Unit)</th></tr></thead><tbody>
+    <div class="table-responsive panel worksheet-scroll"><table class="table table-sm table-hover mb-0 worksheet-table"><thead class="table-light sticky-top"><tr><th>Dòng</th><th>Chi tiết</th><th>Người vận hành</th><th>Lần thử</th><th>Số đo (@Model.Unit)</th></tr></thead><tbody>
     @for (var i = 0; i < Model.Rows.Count; i++) { <tr><td>@(i+1)</td><td>@Model.Rows[i].PartId</td><td>@Model.Rows[i].OperatorId</td><td>@Model.Rows[i].Trial</td><td><input class="form-control form-control-sm measurement" name="Measurements[@i]" value="@Model.Measurements.ElementAtOrDefault(i)" inputmode="decimal" autocomplete="off" aria-label="Số đo dòng @(i+1)" />@{ var measurementError = Model.MeasurementError(i); }<span class="text-danger small @(measurementError is null ? "field-validation-valid" : "field-validation-error")" data-valmsg-for="Measurements[@i]" data-valmsg-replace="true">@measurementError</span></td></tr> }
     </tbody></table></div>
 </form>
 <section class="panel p-3 mt-3"><h2 class="h5">Nhập và xuất dữ liệu</h2>
 <form method="post" enctype="multipart/form-data" asp-page-handler="Preview" asp-route-studyId="@Model.StudyId" id="import-form" data-max-bytes="@MSA.Analyzer.Infrastructure.Services.GrrFileService.MaxBytes" class="d-flex flex-wrap gap-2 align-items-center">
-  <input type="hidden" name="Token" value="@Model.Token" /><input asp-for="ImportFile" type="file" accept=".csv,.xlsx" class="form-control" style="max-width:350px" />
+  <input type="hidden" name="Token" value="@Model.Token" /><input asp-for="ImportFile" type="file" accept=".csv,.xlsx" class="form-control import-file-input" />
   <button class="btn btn-primary" type="submit">Xem trước tệp</button>
   <a class="btn btn-light border" asp-page-handler="Export" asp-route-studyId="@Model.StudyId" asp-route-format="csv">Xuất CSV</a>
   <a class="btn btn-light border" asp-page-handler="Export" asp-route-studyId="@Model.StudyId" asp-route-format="xlsx">Xuất XLSX</a>
@@ -58,78 +58,5 @@
  @if (Model.ImportKey is not null) { <form method="post" asp-page-handler="Confirm" asp-route-studyId="@Model.StudyId" class="mt-2"><input type="hidden" name="importKey" value="@Model.ImportKey" /><input type="hidden" name="Token" value="@Model.Token" /><label><input type="checkbox" name="replaceExisting" value="true" /> Cho phép ghi đè các số đo đã lưu có xung đột</label><div class="mt-2"><button class="btn btn-primary" type="submit">Xác nhận nhập</button> <a class="btn btn-light border" asp-page="/GRR/Worksheet" asp-route-studyId="@Model.StudyId">Hủy</a></div></form> }
 }
 </section>
-<script>
-(() => {
-    const form = document.getElementById('worksheet-form');
-    const inputs = [...form.querySelectorAll('.measurement')];
-    const state = document.getElementById('save-state');
-    const reload = document.getElementById('reload');
-    let dirty = form.dataset.unsavedDraft === 'true';
-    let submitting = false;
-
-    form.addEventListener('input', event => {
-        if (!event.target.matches('.measurement')) return;
-        dirty = true;
-        state.textContent = 'Thay đổi chưa lưu';
-        document.querySelector('#analyze-form button').disabled = true;
-        document.getElementById('completed-count').textContent = inputs.filter(input => input.value.trim()).length;
-    });
-    const blockIfDirty = event => {
-        if (!dirty) return false;
-        event.preventDefault();
-        alert('Hãy lưu bản nháp hoặc tải lại trang trước khi tiếp tục.');
-        return true;
-    };
-    form.addEventListener('submit', event => {
-        const validating = event.submitter?.id === 'validate';
-        if (validating && blockIfDirty(event)) return;
-        const maxFields = Number(form.dataset.maxFields);
-        if (!validating && form.querySelectorAll('[name]').length > maxFields) {
-            // SP-01: không gửi biểu mẫu vượt giới hạn máy chủ, giữ nguyên dữ liệu đã gõ trên trang.
-            event.preventDefault();
-            state.textContent = 'Chưa lưu: bảng vượt giới hạn số ô';
-            alert('Bảng có ' + inputs.length.toLocaleString('vi-VN') + ' ô, vượt giới hạn lưu một lần (' +
-                (maxFields - 32).toLocaleString('vi-VN') + ' ô). Dữ liệu chưa được gửi và vẫn còn trên trang. ' +
-                'Hãy điều chỉnh cấu hình nghiên cứu (tối đa ' + (maxFields - 32).toLocaleString('vi-VN') + ' dòng).');
-            return;
-        }
-        submitting = true;
-        state.textContent = validating ? 'Đang kiểm tra...' : 'Đang lưu...';
-    });
-    const importForm = document.getElementById('import-form');
-    importForm.addEventListener('submit', event => {
-        // SP-13: báo ngay trên trình duyệt khi tệp vượt giới hạn, không gửi tệp lên máy chủ.
-        const file = importForm.querySelector('input[type=file]').files[0];
-        if (file && file.size > Number(importForm.dataset.maxBytes)) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            alert('Tệp "' + file.name + '" vượt giới hạn 2 MB. Hãy chọn tệp nhỏ hơn hoặc chia tệp.');
-        }
-    });
-    for (const id of ['import-form', 'analyze-form'])
-        document.getElementById(id).addEventListener('submit', blockIfDirty);
-
-    window.addEventListener('beforeunload', event => {
-        if (dirty && !submitting) {
-            event.preventDefault();
-            event.returnValue = '';
-        }
-    });
-    for (const link of [reload, document.getElementById('analysis-history')]) {
-        link.addEventListener('click', event => {
-            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-            if (dirty && !confirm('Bỏ các thay đổi chưa lưu?')) {
-                event.preventDefault();
-                return;
-            }
-            dirty = false;
-        });
-    }
-    document.getElementById('generate').addEventListener('click', () => {
-        if (dirty && !confirm('Tạo lại dòng sẽ bỏ các thay đổi chưa lưu. Tiếp tục?')) return;
-        dirty = false;
-        location.assign(reload.href);
-    });
-})();
-</script>
+<script src="~/js/pages/grr-worksheet.js" asp-append-version="true"></script>
 }

@@ -48,7 +48,7 @@ public sealed class Bug024HttpTests(WebAppFixture fixture)
     /// Ba trường kích thước mang <c>data-val-range*</c> đúng <paramref name="expected"/> và cả hai bộ giá trị để script đổi theo loại.
     /// Không còn chuỗi "phải từ 1 đến" trong data-val-range khi <paramref name="expected"/> là GR&amp;R.
     /// </summary>
-    private static void AssertRanges(string html, DimRange[] expected)
+    private static async Task AssertRangesAsync(HttpClient client, string html, DimRange[] expected)
     {
         for (var i = 0; i < expected.Length; i++)
         {
@@ -66,8 +66,10 @@ public sealed class Bug024HttpTests(WebAppFixture fixture)
             // Thuộc tính khác do tag helper sinh vẫn giữ (bắt buộc, kiểu số).
             Assert.True(input.ContainsKey("data-val-required"));
         }
-        Assert.Contains("const syncRanges=", html);
-        Assert.Contains("rules('add'", html);
+        // TASK-036 (ADR-005): script của form không còn nội tuyến; đọc đúng tệp mà trang nạp (/js/pages/study-form.js).
+        var script = await MSA.Analyzer.Tests.Task036.InlineCodeScanner.PageScriptAsync(client, html, "study-form");
+        Assert.Contains("const syncRanges=", script);
+        Assert.Contains("rules('add'", script);
     }
 
     private static Dictionary<string, string> StudyForm(string antiforgery, string type, string parts, string appraisers, string trials)
@@ -91,14 +93,14 @@ public sealed class Bug024HttpTests(WebAppFixture fixture)
     public async Task CreateForm_Grr_RendersGrrRangeAndMessages(string url)
     {
         using var client = App.CreateClient();
-        AssertRanges(await client.GetStringAsync(url), Grr);
+        await AssertRangesAsync(client, await client.GetStringAsync(url), Grr);
     }
 
     [Fact]
     public async Task CreateForm_Arr_KeepsCommonRangeAndMessages()
     {
         using var client = App.CreateClient();
-        AssertRanges(await client.GetStringAsync("/Studies/Create?type=Arr"), Common);
+        await AssertRangesAsync(client, await client.GetStringAsync("/Studies/Create?type=Arr"), Common);
     }
 
     [Theory]
@@ -115,7 +117,7 @@ public sealed class Bug024HttpTests(WebAppFixture fixture)
         using var response = await client.PostAsync("/Studies/Create", new FormUrlEncodedContent(StudyForm(antiforgery, "Grr", parts, appraisers, trials)));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var raw = await response.Content.ReadAsStringAsync();
-        AssertRanges(raw, Grr);
+        await AssertRangesAsync(client, raw, Grr);
         var html = WebUtility.HtmlDecode(raw);
         // Thông điệp chung chỉ còn trong data-range-common-msg (để đổi sang AR&R), không trong nội dung hiển thị hay data-val-range.
         foreach (var range in Common)
@@ -133,7 +135,7 @@ public sealed class Bug024HttpTests(WebAppFixture fixture)
         using var response = await client.PostAsync("/Studies/Create", new FormUrlEncodedContent(StudyForm(antiforgery, "Arr", "0", "3", "3")));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var raw = await response.Content.ReadAsStringAsync();
-        AssertRanges(raw, Common);
+        await AssertRangesAsync(client, raw, Common);
         Assert.Contains(">" + Common[0].Message + "<", WebUtility.HtmlDecode(raw));
     }
 
@@ -148,13 +150,13 @@ public sealed class Bug024HttpTests(WebAppFixture fixture)
             legacy = await LegacyStudies.CreateAsync(db, 1, 3, 3, code: "B024-EDIT-LEGACY");
         }
         using var client = App.CreateClient();
-        AssertRanges(await client.GetStringAsync($"/Studies/{grr}/Edit"), Grr);
-        AssertRanges(await client.GetStringAsync($"/Studies/{arr}/Edit"), Common);
+        await AssertRangesAsync(client, await client.GetStringAsync($"/Studies/{grr}/Edit"), Grr);
+        await AssertRangesAsync(client, await client.GetStringAsync($"/Studies/{arr}/Edit"), Common);
         // Study GR&R cũ (a = 1): máy chủ render khoảng GR&R; script đổi sang khoảng chung khi giữ nguyên cấu hình đã lưu (LIM-025).
         var legacyHtml = await client.GetStringAsync($"/Studies/{legacy}/Edit");
-        AssertRanges(legacyHtml, Grr);
+        await AssertRangesAsync(client, legacyHtml, Grr);
         Assert.Contains("data-stored-type=\"Grr\" data-stored-parts=\"1\" data-stored-appraisers=\"3\" data-stored-trials=\"3\"", legacyHtml);
-        Assert.Contains("syncRanges(type.value==='Grr' && !keeps)", legacyHtml);
+        Assert.Contains("syncRanges(type.value==='Grr' && !keeps)", await MSA.Analyzer.Tests.Task036.InlineCodeScanner.PageScriptAsync(client, legacyHtml, "study-form"));
     }
 
     [Fact]

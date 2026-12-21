@@ -98,20 +98,5 @@
 @if (Model.IssuedReports is { } issued) { <partial name="_IssuedReports" model="issued" /> }
 @section Scripts {
     <script src="~/lib/chartjs/chart.umd.min.js"></script>
-    <script>
-        (() => {
-            const canvas = document.getElementById('grr-components');
-            if (!canvas || typeof Chart !== 'function') return;
-            const formatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 });
-            new Chart(canvas, {
-                type: 'bar',
-                data: JSON.parse(document.getElementById('grr-chart-data').textContent),
-                options: {
-                    locale: 'vi-VN',
-                    scales: { y: { beginAtZero: true, ticks: { callback: value => formatter.format(value) + '%' } } },
-                    plugins: { tooltip: { callbacks: { label: item => item.dataset.label + ': ' + formatter.format(item.parsed.y) + '%' } } }
-                }
-            });
-        })();
-    </script>
+    <script src="~/js/pages/grr-results.js" asp-append-version="true"></script>
 }

@@ -1,0 +1,12 @@
+/* TASK-036 (ADR-005): kiểu của Pages/Reports/Preview.cshtml (trang không dùng layout chung), trước đây là khối <style> nội tuyến. */
+body { background: #f4f7fb; color: #172d48; }
+.report { max-width: 76rem; margin-inline: auto; background: white; }
+@page { size: A4 landscape; margin: 12mm; }
+@media print {
+    body { background: white; font-size: 9pt; }
+    .report { max-width: none; padding: 0 !important; }
+    .table-responsive { overflow: visible; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    h2 { break-after: avoid; }
+}

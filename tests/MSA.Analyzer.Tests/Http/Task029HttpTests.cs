@@ -288,7 +288,8 @@ public sealed class Task029HttpTests(WebAppFixture fixture)
         using var client = App.CreateClient();
         var html = await client.GetStringAsync($"/ARR/{arr}/Import");
         Assert.Matches(new Regex($@"<form[^>]*id=""arr-preview-form""[^>]*data-max-bytes=""{ArrFileService.MaximumBytes}"""), html);
-        var script = Regex.Replace(html[html.LastIndexOf("<script>", StringComparison.Ordinal)..], @"\s+", " ");
+        // TASK-036 (ADR-005): script không còn nội tuyến; đọc đúng tệp mà trang nạp (/js/pages/arr-import.js).
+        var script = Regex.Replace(await MSA.Analyzer.Tests.Task036.InlineCodeScanner.PageScriptAsync(client, html, "arr-import"), @"\s+", " ");
         Assert.Contains("const form = document.getElementById('arr-preview-form');", script);
         Assert.Contains("form.addEventListener('submit', event => {", script);
         Assert.Contains("const file = form.querySelector('input[type=file]').files[0];", script);
