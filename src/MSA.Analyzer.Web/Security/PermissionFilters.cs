@@ -168,11 +168,10 @@ public sealed class PagePermissionAuthorizationFilter(ILogger<PagePermissionAuth
         if (requirement.Defer) return;
         if (requirement.Deny || !user.HasAnyPermission(requirement.Permissions))
         {
-            AccessDeniedLog.Denied(logger, http, page.ViewEnginePath, requirement.Permissions, "page");
+            await AccessDeniedLog.DeniedAsync(logger, http, page.ViewEnginePath, requirement.Permissions, "page");
             RejectedRequest.CloseIfBodyPending(http);
             context.Result = new StatusCodeResult(StatusCodes.Status403Forbidden);
         }
-        await Task.CompletedTask;
     }
 }
 
@@ -224,7 +223,7 @@ public sealed class HandlerPermissionPageFilter(ILogger<HandlerPermissionPageFil
         }
         if (!http.User.HasAnyPermission(permissions))
         {
-            AccessDeniedLog.Denied(logger, http, context.ActionDescriptor.ViewEnginePath, permissions, context.HandlerMethod?.Name ?? "page");
+            await AccessDeniedLog.DeniedAsync(logger, http, context.ActionDescriptor.ViewEnginePath, permissions, context.HandlerMethod?.Name ?? "page");
             context.Result = new StatusCodeResult(StatusCodes.Status403Forbidden);
             return;
         }
@@ -242,6 +241,29 @@ internal static class AccessDeniedLog
             RequestLimitLogger.Safe(http.User.Identity?.Name, 50), RequestLimitLogger.Safe(http.Request.Method, 16),
             RequestLimitLogger.Safe(http.Request.Path.Value, 200), RequestLimitLogger.Safe(PageHandlerName.Selected(http), 32),
             RequestLimitLogger.Safe(page, 100), scope, string.Join("|", required));
+
+    /// <summary>
+    /// Log Warning [2702] và (TASK-035, ADR-002 §4.6) sự kiện kiểm toán <c>Access.Denied</c> ngoài giao dịch nghiệp vụ, có giới hạn tần suất
+    /// theo người dùng (<see cref="MSA.Analyzer.Infrastructure.Auditing.AuditFailureThrottle"/>). Chỉ ghi đường dẫn (không query string),
+    /// handler và quyền yêu cầu; không ghi thân yêu cầu. Lỗi ghi nhật ký không đổi kết quả 403.
+    /// </summary>
+    public static async Task DeniedAsync(ILogger logger, HttpContext http, string page, IReadOnlyList<string> required, string scope)
+    {
+        Denied(logger, http, page, required, scope);
+        var audit = http.RequestServices.GetService<MSA.Analyzer.Infrastructure.Auditing.AuditLog>();
+        if (audit is null) return;
+        var key = audit.Trail.UserId ?? http.Connection.RemoteIpAddress?.ToString() ?? "-";
+        await audit.TryRecordSecurityAsync(MSA.Analyzer.Core.Auditing.AuditActions.AccessDenied, MSA.Analyzer.Core.Auditing.AuditOutcomes.Denied, key,
+            new Dictionary<string, object?>
+            {
+                ["method"] = RequestLimitLogger.Safe(http.Request.Method, 16),
+                ["path"] = RequestLimitLogger.Safe(http.Request.Path.Value, 200),
+                ["handler"] = RequestLimitLogger.Safe(PageHandlerName.Selected(http), 32),
+                ["page"] = RequestLimitLogger.Safe(page, 100),
+                ["scope"] = RequestLimitLogger.Safe(scope, 32),
+                ["required"] = required.ToArray()
+            }, ct: CancellationToken.None);
+    }
 }
 
 /// <summary>

@@ -7,4 +7,8 @@ public sealed record GrrAnalysisSnapshot(string Method, int Parts, int Operators
     string SpecificationVersion, GrrResult Statistics, GrrClassificationResult Classification);
 
 public sealed record GrrAnalysisView(Guid Id, int DatasetVersion, DateTime ExecutedAtUtc,
-    string AlgorithmVersion, bool IsHistorical, GrrAnalysisSnapshot Snapshot);
+    string AlgorithmVersion, bool IsHistorical, GrrAnalysisSnapshot Snapshot)
+{
+    /// <summary>TASK-035: người chạy phân tích; null với run trước khi có đăng nhập.</summary>
+    public string? ExecutedByUserId { get; init; }
+}

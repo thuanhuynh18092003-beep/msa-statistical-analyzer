@@ -22,4 +22,11 @@ public sealed record StudyDetails(
     Guid ConcurrencyToken,
     string? ModelCode,
     string? ProcessCode,
-    string? ProcessName);
+    string? ProcessName)
+{
+    /// <summary>TASK-035 (ADR-002 §4.6): người tạo. Null với Study tạo trước khi có đăng nhập.</summary>
+    public string? CreatedByUserId { get; init; }
+
+    /// <summary>TASK-035: người sửa/lưu dữ liệu gần nhất. Null với Study chưa được sửa sau khi có đăng nhập.</summary>
+    public string? UpdatedByUserId { get; init; }
+}

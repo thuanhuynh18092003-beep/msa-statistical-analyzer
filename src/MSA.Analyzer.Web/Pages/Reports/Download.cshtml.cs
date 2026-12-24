@@ -14,7 +14,7 @@ namespace MSA.Analyzer.Web.Pages.Reports;
 /// BUG-027: chỉ có GET; phương thức khác (POST…) trả 405 (<see cref="Hosting.RejectUnmatchedHandlerAttribute"/>, đăng ký toàn cục từ DEV-FIX-027C), không dựng view.
 /// View chỉ in thông điệp toàn vẹn khi <see cref="IntegrityFailed"/> (đặt duy nhất trong nhánh <see cref="ReportIntegrityException"/>).
 /// </summary>
-public sealed class DownloadModel(ReportVersionService reports) : PageModel
+public sealed class DownloadModel(ReportVersionService reports, MSA.Analyzer.Infrastructure.Auditing.AuditLog audit) : PageModel
 {
     public const string IntegrityMessage = "Tệp báo cáo đã lưu không khớp mã kiểm tra. Liên hệ quản trị.";
 
@@ -29,6 +29,9 @@ public sealed class DownloadModel(ReportVersionService reports) : PageModel
         {
             var file = await reports.GetFileAsync(id, ct);
             if (file is null) return NotFound();
+            // TASK-035: sự kiện Report.Download (giao dịch riêng) trước khi gửi tệp đã kiểm SHA-256.
+            await audit.RecordAsync(MSA.Analyzer.Core.Auditing.AuditActions.ReportDownload, file.StudyId, file.RunId, file.AnalysisResultVersion,
+                new { reportId = file.Id, reportCode = file.ReportCode, fileName = file.FileName }, ct);
             return File(file.Content, file.ContentType, file.FileName);
         }
         catch (ReportIntegrityException)

@@ -353,29 +353,41 @@ public sealed class GrrWorksheetTests
         var options = new DbContextOptionsBuilder<AnalyzerDbContext>().UseSqlite(connection).Options;
         await using var db = new AnalyzerDbContext(options);
         await db.GetService<IMigrator>().MigrateAsync("20261114072003_AddStudyProcessInformation");
+        // TASK-035: entity có cột mới (người thực hiện), nên dữ liệu được dựng bằng dịch vụ trên CSDL tạm đủ lược đồ rồi chép sang
+        // lược đồ cũ đúng các cột cũ (LegacySchema). Cách ghi giữ như trước:
         // DEV-FIX-027A: dữ liệu của lược đồ cũ được ghi như phiên bản trước (chưa có bảng GrrAnalysisRuns),
         // vì SaveAsync hiện hành cần lược đồ đầy đủ để tính lại trạng thái quy trình (BUG-011).
-        var request = Request("CLOSEOUT-BENCH");
-        request.NumberOfParts = request.NumberOfAppraisers = request.NumberOfTrials = 2;
-        request.LowerSpecificationLimit = 0; request.UpperSpecificationLimit = 16;
-        var id = await new StudyService(db).CreateAsync(request);
-        decimal[] values = [6.25m, 8.25m, 7.75m, 9.75m, 9.75m, 11.75m, 12.25m, 14.25m];
-        var rows = (await new GrrWorksheetService(db).LoadAsync(id)).Rows.Select((row, i) => row with { Measurement = values[i] }).ToList();
-        await SaveAsPreviousVersionAsync(db, id, rows);
+        await using var seedDatabase = await MSA.Analyzer.Tests.Task026.Task026Database.CreateAsync();
+        Guid id, arr, historic;
+        StudyDetails original;
+        StudyDetails? originalArr;
+        List<GrrWorksheetRow> rows;
+        await using (var seed = seedDatabase.Context())
+        {
+            var request = Request("CLOSEOUT-BENCH");
+            request.NumberOfParts = request.NumberOfAppraisers = request.NumberOfTrials = 2;
+            request.LowerSpecificationLimit = 0; request.UpperSpecificationLimit = 16;
+            id = await new StudyService(seed).CreateAsync(request);
+            decimal[] values = [6.25m, 8.25m, 7.75m, 9.75m, 9.75m, 11.75m, 12.25m, 14.25m];
+            rows = (await new GrrWorksheetService(seed).LoadAsync(id)).Rows.Select((row, i) => row with { Measurement = values[i] }).ToList();
+            await SaveAsPreviousVersionAsync(seed, id, rows);
+            var seedStudies = new StudyService(seed);
+            request.Code = "MIGRATION-ARR"; request.Type = StudyType.Arr; request.AnalysisMethod = AnalysisMethodCatalog.AttributeAgreement;
+            arr = await seedStudies.CreateAsync(request);
+            // TASK-026: dòng ReportRecords của lược đồ cũ chỉ có 5 cột cũ.
+            await seed.ExecuteSqlRawInWriteTransactionAsync(
+                "INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 1, {2})",
+                Guid.NewGuid(), id, DateTime.UtcNow);
+            rows[0] = rows[0] with { Measurement = 6.25000000000000000001m };
+            await SaveAsPreviousVersionAsync(seed, id, rows);
+            await seed.SaveChangesAsync();
+            original = (await seedStudies.GetAsync(id))!;
+            originalArr = await seedStudies.GetAsync(arr);
+            historic = await seed.ReportRecords.AsNoTracking().Select(x => x.Id).SingleAsync();
+        }
+        await MSA.Analyzer.Tests.Task035.LegacySchema.CopyIntersectingAsync(seedDatabase.FilePath, connection);
         var studies = new StudyService(db);
-        request.Code = "MIGRATION-ARR"; request.Type = StudyType.Arr; request.AnalysisMethod = AnalysisMethodCatalog.AttributeAgreement;
-        var arr = await studies.CreateAsync(request);
-        // TASK-026: entity ReportRecord có thêm cột mới, nên dòng của lược đồ cũ được chèn bằng SQL đúng các cột cũ.
-        await db.ExecuteSqlRawInWriteTransactionAsync(
-            "INSERT INTO \"ReportRecords\" (\"Id\", \"StudyId\", \"AnalysisResultVersion\", \"ReportVersion\", \"GeneratedAtUtc\") VALUES ({0}, {1}, 1, 1, {2})",
-            Guid.NewGuid(), id, DateTime.UtcNow);
         var service = new GrrWorksheetService(db);
-        rows[0] = rows[0] with { Measurement = 6.25000000000000000001m };
-        await SaveAsPreviousVersionAsync(db, id, rows);
-        await db.SaveChangesAsync();
-        var original = (await studies.GetAsync(id))!;
-        var originalArr = await studies.GetAsync(arr);
-        var historic = await db.ReportRecords.AsNoTracking().Select(x => x.Id).SingleAsync();
         connection.BackupDatabase(backup);
         SaveMigrationEvidence(backup, "before.db");
         await db.Database.MigrateAsync();
@@ -487,7 +499,7 @@ public sealed class GrrWorksheetTests
         var before = (await service.LoadAsync(id)).Study.DatasetVersion;
         var data = Encoding.UTF8.GetBytes("Part,Operator,Trial,Measurement\nP01,OP01,1,bad");
         var page = new WorksheetModel(service, new GrrFileService(), new GrrImportStore(TimeProvider.System), new MSA.Analyzer.Tests.Task034.TestCurrentUser("u-test"),
-            NullLogger<WorksheetModel>.Instance)
+            MSA.Analyzer.Tests.Task035.TestAudit.UnusedLog(), NullLogger<WorksheetModel>.Instance)
         {
             PageContext = new PageContext { HttpContext = new DefaultHttpContext() },
             ImportFile = new FormFile(new MemoryStream(data), 0, data.Length, "ImportFile", "invalid.csv")
@@ -528,7 +540,7 @@ public sealed class GrrWorksheetTests
             var context = new DefaultHttpContext();
             context.Request.Method = "POST";
             var page = new WorksheetModel(service, new GrrFileService(), new GrrImportStore(TimeProvider.System), new MSA.Analyzer.Tests.Task034.TestCurrentUser("u-test"),
-            NullLogger<WorksheetModel>.Instance)
+            MSA.Analyzer.Tests.Task035.TestAudit.UnusedLog(), NullLogger<WorksheetModel>.Instance)
             {
                 PageContext = new PageContext { HttpContext = context }, Token = saved.ConcurrencyToken,
                 TempData = new TempDataDictionary(context, new TestTempDataProvider()),
@@ -639,7 +651,7 @@ public sealed class GrrWorksheetTests
         var context = new DefaultHttpContext();
         context.Request.Method = "POST";
         var page = new WorksheetModel(service, new GrrFileService(), new GrrImportStore(TimeProvider.System), new MSA.Analyzer.Tests.Task034.TestCurrentUser("u-test"),
-            NullLogger<WorksheetModel>.Instance)
+            MSA.Analyzer.Tests.Task035.TestAudit.UnusedLog(), NullLogger<WorksheetModel>.Instance)
         { PageContext = new PageContext { HttpContext = context }, Token = study.ConcurrencyToken,
           DatasetVersion = study.DatasetVersion, Measurements = ["999"] };
         await page.OnPostAnalyzeAsync(id, default);
@@ -751,7 +763,7 @@ public sealed class GrrWorksheetTests
         var context = new DefaultHttpContext();
         context.Request.Method = "POST";
         var page = new WorksheetModel(service, new GrrFileService(), new GrrImportStore(TimeProvider.System), new MSA.Analyzer.Tests.Task034.TestCurrentUser("u-test"),
-            NullLogger<WorksheetModel>.Instance)
+            MSA.Analyzer.Tests.Task035.TestAudit.UnusedLog(), NullLogger<WorksheetModel>.Instance)
         { PageContext = new PageContext { HttpContext = context }, Token = before.ConcurrencyToken, DatasetVersion = before.DatasetVersion };
         await page.OnPostAnalyzeAsync(id, default);
         Assert.False(page.CanAnalyze);

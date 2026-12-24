@@ -167,6 +167,8 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
             ["/Pages/Admin/Users/Index.cshtml"] = "/Admin/Users",
             ["/Pages/Admin/Users/Create.cshtml"] = "/Admin/Users/Create",
             ["/Pages/Admin/Users/Edit.cshtml"] = $"/Admin/Users/{adminId}/Edit",
+            // TASK-035: nhật ký kiểm toán (audit.read; quét bằng client Quản trị).
+            ["/Pages/Audit/Index.cshtml"] = "/Audit",
         };
         Assert.Equal(DevFix027cUnmatchedHandlerHttpTests.CompiledPages(), pages.Keys.Order(StringComparer.Ordinal).ToArray());
 
@@ -197,12 +199,15 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
         }
 
         foreach (var (_, url) in pages.Where(p => p.Key is not ("/Pages/Index.cshtml" or "/Pages/Reports/Download.cshtml") && !p.Key.StartsWith("/Pages/Admin/", StringComparison.Ordinal) &&
-                     p.Key != "/Pages/Account/Login.cshtml")) await ScanGet(url);
+                     p.Key is not ("/Pages/Account/Login.cshtml" or "/Pages/Audit/Index.cshtml"))) await ScanGet(url);
         // TASK-034: trang đăng nhập (ẩn danh), quản trị người dùng (Quản trị), trang 403 thật (Người xem).
         var login = await ScanGet(pages["/Pages/Account/Login.cshtml"], by: anonymous);
         await ScanPost("/Account/Login", new FormUrlEncodedContent([new("__RequestVerificationToken", WebAppProcess.Antiforgery(login)),
             new("UserName", "khong.co"), new("Password", "sai-mat-khau-1")]), HttpStatusCode.OK, anonymous);
-        foreach (var key in new[] { "/Pages/Admin/Users/Index.cshtml", "/Pages/Admin/Users/Edit.cshtml" }) await ScanGet(pages[key], by: admin);
+        foreach (var key in new[] { "/Pages/Admin/Users/Index.cshtml", "/Pages/Admin/Users/Edit.cshtml", "/Pages/Audit/Index.cshtml" }) await ScanGet(pages[key], by: admin);
+        // TASK-035: biến thể có thẻ Lịch sử thao tác (audit.read) của trang Study và trang nhật ký có bộ lọc sai.
+        await ScanGet(pages["/Pages/Studies/Details.cshtml"], by: admin);
+        await ScanGet("/Audit?fromDate=sai&actionCode=Study.Create", by: admin);
         var adminCreate = await ScanGet(pages["/Pages/Admin/Users/Create.cshtml"], by: admin);
         await ScanPost("/Admin/Users/Create", new FormUrlEncodedContent([new("__RequestVerificationToken", WebAppProcess.Antiforgery(adminCreate)),
             new("UserName", "x y"), new("TemporaryPassword", "ngan")]), HttpStatusCode.OK, admin);
@@ -253,7 +258,8 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
         await ScanGet($"/Studies/{Guid.Empty}", HttpStatusCode.NotFound);
         foreach (var code in new[] { 400, 403, 413, 429, 500, 503 }) await ScanGet($"/StatusCode/{code}");
 
-        Assert.Equal(17 + 9 + 6 + 10 + 9, scanned.Count);
+        // TASK-035: +3 (trang /Audit, trang Study có thẻ Lịch sử thao tác, /Audit có bộ lọc sai).
+        Assert.Equal(17 + 9 + 6 + 10 + 9 + 3, scanned.Count);
         // Mọi tệp JS theo trang đều được ít nhất một trang nạp và tải được.
         Assert.Equal(["arr-import", "arr-results", "arr-worksheet", "dashboard", "grr-results", "grr-worksheet", "report-preview", "status-code", "study-form"],
             scripts.Order(StringComparer.Ordinal).ToArray());

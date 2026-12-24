@@ -43,3 +43,13 @@ public sealed class HttpContextCurrentUser(IHttpContextAccessor accessor) : ICur
     public string? UserName => IsAuthenticated ? User!.Identity!.Name : null;
     public string? DisplayName => IsAuthenticated ? User!.DisplayName() : null;
 }
+
+/// <summary>
+/// TASK-035 (ADR-002 §4.6): IP máy khách và mã yêu cầu (trùng "Mã yêu cầu" trên trang lỗi và <c>CorrelationId</c> của log) cho nhật ký kiểm toán.
+/// IP là địa chỉ kết nối; sau reverse proxy cần cấu hình Forwarded Headers (ADR-004) để lấy IP thật.
+/// </summary>
+public sealed class HttpContextAuditRequestContext(IHttpContextAccessor accessor) : MSA.Analyzer.Core.Auditing.IAuditRequestContext
+{
+    public string? ClientIp => accessor.HttpContext?.Connection.RemoteIpAddress?.ToString();
+    public string? CorrelationId => accessor.HttpContext is { } http ? Hosting.FileLogging.CorrelationId(http) : null;
+}

@@ -67,6 +67,8 @@ public sealed class Bug037AllowHeaderHttpTests(WebAppFixture fixture)
             ["/Pages/Admin/Users/Index.cshtml"] = ("/Admin/Users", false, true),
             ["/Pages/Admin/Users/Create.cshtml"] = ("/Admin/Users/Create", true, true),
             ["/Pages/Admin/Users/Edit.cshtml"] = ($"/Admin/Users/{adminId}/Edit", true, true),
+            // TASK-035
+            ["/Pages/Audit/Index.cshtml"] = ("/Audit", false, true),
         };
         Assert.Equal(DevFix027cUnmatchedHandlerHttpTests.CompiledPages(), pages.Keys.Order(StringComparer.Ordinal).ToArray());
 

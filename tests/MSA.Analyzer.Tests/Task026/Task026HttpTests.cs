@@ -73,7 +73,8 @@ public sealed partial class Task026HttpTests(WebAppFixture fixture)
                 Assert.Equal(body.LongLength, record.SizeBytes);
                 Assert.Equal(body, stored);
                 Assert.Equal((format, $"{code}-BC{version:000}", run), (record.Format, record.ReportCode, record.RunId!.Value));
-                Assert.Null(record.GeneratedByUserId);
+                // TASK-035 (ADR-002 §4.6): phiên bản báo cáo ghi người phát hành (Kỹ sư MSA của client mặc định).
+                Assert.Equal(await Task034.TestAuth.EnsureUserAsync(App.DatabasePath, Task034.TestUser.Engineer), record.GeneratedByUserId);
                 id = record.Id;
             }
 
@@ -231,7 +232,9 @@ public sealed partial class Task026HttpTests(WebAppFixture fixture)
         Assert.Contains("Trang 1 / 2", html);
         // Mới nhất trước: bản AR&R xuất cuối ở đầu trang 1.
         Assert.Matches("data-report-id=\"[^\"]+\">\\s*<td class=\"fw-semibold report-code\">H26-LIST-A-BC001</td>", html);
-        Assert.Contains("Không xác định (trước khi có đăng nhập)", html);
+        // TASK-035: cột Người tạo hiện "Tên hiển thị (tên đăng nhập)" của người phát hành.
+        Assert.Contains($"<td>Người thử {Task034.TestUser.Engineer.UserName} ({Task034.TestUser.Engineer.UserName})</td>", html);
+        Assert.DoesNotContain("Không xác định (trước khi có đăng nhập)", html);
         Assert.Matches(@"<td class=""text-nowrap"">\d{2}/\d{2}/\d{4} \d{2}:\d{2}:\d{2}</td>", html);
         Assert.Matches(@"<td class=""text-end text-nowrap"">\d+,\d KB</td>", html);
         Assert.Matches("<code title=\"[0-9A-F]{64}\">[0-9A-F]{12}</code>", html);

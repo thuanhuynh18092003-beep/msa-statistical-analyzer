@@ -181,6 +181,9 @@ public sealed class WriteGuardTests
     /// </summary>
     private static readonly Dictionary<string, string> Catalog = new()
     {
+        // TASK-035 (review 25/12/2026): sự kiện ngoài giao dịch nghiệp vụ (xuất tệp, đăng nhập, từ chối) — một giao dịch ghi ngắn qua cổng
+        // trên DbContext của scope riêng; không lồng trong giao dịch khác (gọi sau khi giao dịch nghiệp vụ, nếu có, đã kết thúc).
+        ["MSA.Analyzer.Infrastructure/Auditing/AuditLog.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×1",
         // BeginWriteTransactionAsync (đánh dấu luồng → Database.BeginTransactionAsync) và hai override SaveChanges* (đánh dấu luồng).
         ["MSA.Analyzer.Infrastructure/Data/AnalyzerDbContext.cs"] =
             "BeginTransactionAsync(×1, BeginWriteTransactionAsync(×1, SaveChanges(×2, SaveChangesAsync(×2",
@@ -193,11 +196,13 @@ public sealed class WriteGuardTests
         // Nhập AR&R (qua cổng), xuất AR&R đọc trì hoãn.
         // TASK-034 (review 21/12/2026): quản trị tài khoản, mỗi thao tác một giao dịch ghi qua cổng (UserManager ghi bằng SaveChangesAsync của
         // AnalyzerDbContext). Ghi của đăng nhập (đếm sai, khóa) đi qua override SaveChangesAsync của AnalyzerDbContext (cổng tự động).
-        ["MSA.Analyzer.Infrastructure/Identity/UserAdministrationService.cs"] = "BeginWriteTransactionAsync(×6",
+        // TASK-035 (review 25/12/2026): sự kiện kiểm toán quản trị ghi bằng SaveChangesAsync trong chính giao dịch của thao tác.
+        ["MSA.Analyzer.Infrastructure/Identity/UserAdministrationService.cs"] = "BeginWriteTransactionAsync(×6, SaveChangesAsync(×1",
         ["MSA.Analyzer.Infrastructure/Services/ArrWorksheetFiles.cs"] =
             "BeginTransaction(deferred×1, BeginWriteTransactionAsync(×1, UseTransactionAsync(×1",
-        ["MSA.Analyzer.Infrastructure/Services/ArrWorksheetService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×2",
-        ["MSA.Analyzer.Infrastructure/Services/GrrWorksheetService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×2",
+        // TASK-035: lưu/nhập không đổi ô vẫn ghi đúng một sự kiện (SaveChangesAsync chỉ sự kiện) trong cùng giao dịch qua cổng.
+        ["MSA.Analyzer.Infrastructure/Services/ArrWorksheetService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×3",
+        ["MSA.Analyzer.Infrastructure/Services/GrrWorksheetService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×3",
         ["MSA.Analyzer.Infrastructure/Services/ReportVersionService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×1",
         ["MSA.Analyzer.Infrastructure/Services/StudyService.cs"] = "BeginWriteTransactionAsync(×4, SaveChangesAsync(×7",
         // TASK-032 /healthz: kết nối thô Mode=ReadOnly, Pooling=false, chỉ SELECT sqlite_master — không ghi, không cần cổng (review 21/12/2026).

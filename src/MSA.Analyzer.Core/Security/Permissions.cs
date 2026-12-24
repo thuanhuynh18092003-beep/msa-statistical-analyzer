@@ -19,7 +19,7 @@ public static class Permissions
     /// <summary>Tương lai (ADR-007). Chưa có handler dùng.</summary>
     public const string QrPrint = "qr.print";
     public const string UserManage = "user.manage";
-    /// <summary>Xem nhật ký kiểm toán (trang thuộc TASK-035). Chưa có handler dùng.</summary>
+    /// <summary>Xem nhật ký kiểm toán: trang <c>/Audit</c> và thẻ Lịch sử thao tác của Study (TASK-035).</summary>
     public const string AuditRead = "audit.read";
 
     /// <summary>

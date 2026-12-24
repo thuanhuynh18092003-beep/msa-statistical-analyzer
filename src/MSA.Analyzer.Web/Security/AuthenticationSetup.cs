@@ -137,6 +137,8 @@ public static class AuthenticationSetup
         services.AddSingleton(settings);
         services.AddHttpContextAccessor();
         services.AddScoped<MSA.Analyzer.Core.Security.ICurrentUser, HttpContextCurrentUser>();
+        // TASK-035: IP và mã yêu cầu cho nhật ký kiểm toán (thay bản mặc định không có HTTP của Infrastructure).
+        services.AddScoped<MSA.Analyzer.Core.Auditing.IAuditRequestContext, HttpContextAuditRequestContext>();
         new IdentityBuilder(typeof(ApplicationUser), typeof(IdentityRole), services).AddSignInManager<AnalyzerSignInManager>();
         // SignInManager.SignOutAsync đăng xuất cả External/TwoFactor nên cần đủ các scheme cookie của Identity; chỉ Application được dùng.
         services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();

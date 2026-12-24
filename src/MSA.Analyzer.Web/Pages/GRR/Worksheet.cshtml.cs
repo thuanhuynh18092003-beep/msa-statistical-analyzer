@@ -17,6 +17,7 @@ namespace MSA.Analyzer.Web.Pages.GRR;
 [UploadRequestGuard]
 [RequestFormLimits(ValueCountLimit = WorksheetModel.MaxFormFields, MultipartBodyLengthLimit = WorksheetModel.MaxRequestBytes)]
 public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService files, GrrImportStore imports, ICurrentUser currentUser,
+    MSA.Analyzer.Infrastructure.Auditing.AuditLog audit,
     ILogger<WorksheetModel> logger) : PageModel
 {
     /// <summary>Số trường form tối đa: 10.000 ô đo (SPEC-GRR-LIMITS LIM-004) cộng các trường phụ (Token, WorksheetMarker, antiforgery).</summary>
@@ -199,7 +200,8 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         {
             var map = preview.Rows.ToDictionary(x => (x.Part, x.Operator, x.Trial));
             var merged = Rows.Select(x => map.TryGetValue((x.PartId, x.OperatorId, x.Trial), out var value) ? x with { Measurement = value.Measurement } : x).ToList();
-            await service.SaveAsync(studyId, pending.Token, merged, ct);
+            // TASK-035: sự kiện Worksheet.ImportConfirm (định dạng tệp, số dòng hợp lệ; không ghi tên/nội dung tệp).
+            await service.ImportAsync(studyId, pending.Token, merged, ImportFormat(pending.FileName), preview.ValidRows, replaceExisting, ct);
             imports.Remove(importKey);
             TempData["Success"] = $"Đã nhập {preview.ValidRows} dòng vào cơ sở dữ liệu.";
             return RedirectToPage(new { studyId });
@@ -225,8 +227,11 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         try { (outside, rows) = await LoadForDownloadAsync(studyId, ct); }
         catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 HTML (tải tệp cũng vậy)
         if (outside) return await RejectDownloadAsync(studyId, ct);
-        return format == "csv" ? File(files.ExportCsv(rows), "text/csv; charset=utf-8", "GRR.csv") :
-            File(files.ExportXlsx(rows, false), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR.xlsx");
+        var content = format == "csv" ? files.ExportCsv(rows) : files.ExportXlsx(rows, false);
+        // TASK-035: sự kiện Worksheet.Export (giao dịch riêng) trước khi trả tệp.
+        await audit.RecordAsync(MSA.Analyzer.Core.Auditing.AuditActions.WorksheetExport, studyId, details: new { kind = "GRR", format, template = false }, ct: ct);
+        return format == "csv" ? File(content, "text/csv; charset=utf-8", "GRR.csv") :
+            File(content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR.xlsx");
     }
 
     [RequirePermission(Permissions.WorksheetExport)]
@@ -238,7 +243,9 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         try { (outside, rows) = await LoadForDownloadAsync(studyId, ct); }
         catch (StudyOperationException) { return NotFound(); } // BUG-017: trang 404 HTML (tải tệp cũng vậy)
         if (outside) return await RejectDownloadAsync(studyId, ct);
-        return File(files.ExportXlsx(rows, true), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR_Template.xlsx");
+        var template = files.ExportXlsx(rows, true);
+        await audit.RecordAsync(MSA.Analyzer.Core.Auditing.AuditActions.WorksheetExport, studyId, details: new { kind = "GRR", format = "xlsx", template = true }, ct: ct);
+        return File(template, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "GRR_Template.xlsx");
     }
 
     private async Task LoadAsync(Guid studyId, CancellationToken ct)
@@ -321,6 +328,9 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         }
         catch (StudyOperationException) { return false; }
     }
+
+    private static string ImportFormat(string fileName) =>
+        Path.GetExtension(fileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase) ? "xlsx" : "csv";
 
     private void RestoreWorksheetMeasurements() => Measurements = Rows.Select(x => x.Measurement?.ToString(CultureInfo.InvariantCulture)).ToList();
 }

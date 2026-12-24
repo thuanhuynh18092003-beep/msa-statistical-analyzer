@@ -1,6 +1,8 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using MSA.Analyzer.Core.Auditing;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Auditing;
 using MSA.Analyzer.Infrastructure.Data;
 
 namespace MSA.Analyzer.Infrastructure.Services;
@@ -48,8 +50,11 @@ internal static class AnalysisTransactions
     /// </summary>
     /// <param name="findExisting">Tìm run cùng snapshot (đọc trong giao dịch ghi).</param>
     /// <param name="addRun">Thêm run mới vào context và trả Id; <c>null</c> khi pha đọc đã thấy run cùng snapshot (không có kết quả tính).</param>
-    public static async Task<Guid> WriteRunAsync(AnalyzerDbContext db, Guid studyId, StudyType type,
-        string notFoundMessage, Guid token, long version, Func<Task<Guid?>> findExisting, Func<Guid>? addRun, CancellationToken ct)
+    /// <param name="audit">TASK-035: sự kiện <c>Analysis.Run</c> (run mới) hoặc <c>Analysis.ReuseRun</c> (run cùng snapshot đã có, <c>RunId</c> của run cũ;
+    /// <c>ExecutedByUserId</c> của run cũ không đổi) được thêm trong cùng giao dịch ghi.</param>
+    public static async Task<Guid> WriteRunAsync(AnalyzerDbContext db, AuditTrail audit, Guid studyId, StudyType type,
+        string notFoundMessage, Guid token, long version, string algorithmVersion, Func<Task<Guid?>> findExisting, Func<Guid>? addRun,
+        CancellationToken ct)
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.BeginWriteTransactionAsync(ct);
@@ -61,6 +66,7 @@ internal static class AnalysisTransactions
         {
             // Run cùng snapshot đã có: dữ liệu hiện hành đã được phân tích (BUG-011).
             StudyWorkflow.MarkAnalyzed(study);
+            AddRunEvent(db, audit, AuditActions.AnalysisReuseRun, studyId, existing, version, type, algorithmVersion);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return existing;
@@ -69,6 +75,7 @@ internal static class AnalysisTransactions
         if (addRun is null) throw new StudyOperationException(ChangedMessage);
         var runId = addRun();
         StudyWorkflow.MarkAnalyzed(study);
+        AddRunEvent(db, audit, AuditActions.AnalysisRun, studyId, runId, version, type, algorithmVersion);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -80,6 +87,8 @@ internal static class AnalysisTransactions
             if (await findExisting() is not Guid winner) throw;
             var current = await db.AnalysisStudies.AsTracking().SingleAsync(x => x.Id == studyId, ct);
             StudyWorkflow.MarkAnalyzed(current);
+            // Sự kiện Analysis.Run đã bị bỏ cùng run thua; ghi Analysis.ReuseRun với run thắng.
+            AddRunEvent(db, audit, AuditActions.AnalysisReuseRun, studyId, winner, version, type, algorithmVersion);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             return winner;
@@ -87,4 +96,9 @@ internal static class AnalysisTransactions
         await transaction.CommitAsync(ct);
         return runId;
     }
+
+    private static void AddRunEvent(AnalyzerDbContext db, AuditTrail audit, string action, Guid studyId, Guid runId, long version,
+        StudyType type, string algorithmVersion) =>
+        audit.Add(db, action, studyId, runId, version,
+            new { kind = type == StudyType.Grr ? "GRR" : "ARR", algorithmVersion });
 }

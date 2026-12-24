@@ -19,6 +19,10 @@ public sealed class AnalysisStudy
     public DateTime CreatedAtUtc { get; set; }
     public DateTime UpdatedAtUtc { get; set; }
     public Guid ConcurrencyToken { get; set; }
+    /// <summary>TASK-035 (ADR-002 §4.6): người tạo; null với Study tạo trước khi có đăng nhập (không backfill).</summary>
+    public string? CreatedByUserId { get; set; }
+    /// <summary>TASK-035: người sửa/lưu dữ liệu gần nhất; null cho tới lần sửa đầu sau khi có đăng nhập.</summary>
+    public string? UpdatedByUserId { get; set; }
     public StudyConfiguration Configuration { get; set; } = null!;
     public ICollection<ReportRecord> Reports { get; set; } = [];
 }

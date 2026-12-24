@@ -219,3 +219,6 @@ a { text-decoration: none; }
 .auth-panel { max-width: 460px; margin: 24px auto; }
 .auth-form { padding: 24px; }
 @media (max-width: 767.98px) { .topbar-user-text { display: none; } }
+
+/* TASK-035: bảng nhật ký kiểm toán; chi tiết JSON xuống dòng trong ô. */
+.audit-table .audit-details { display: inline-block; max-width: 28rem; white-space: pre-wrap; word-break: break-all; }

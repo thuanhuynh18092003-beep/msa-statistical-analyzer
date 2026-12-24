@@ -41,9 +41,11 @@ public sealed record UserAccountSummary(
 /// giao dịch ghi (cổng ghi ADR-003 §4.5), kiểm <c>ConcurrencyStamp</c> do trang gửi lên (409 khi lệch) và đổi security stamp để phiên
 /// đang mở của tài khoản đó nhận thay đổi trong ≤ 1 phút. Không xóa tài khoản (khóa mềm <see cref="ApplicationUser.IsActive"/>).
 /// </summary>
-public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUserManager users, ICurrentUser currentUser)
+public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUserManager users, ICurrentUser currentUser,
+    Auditing.AuditTrail? audit = null)
 {
     public const string LastAdminMessage = "Phải còn ít nhất một tài khoản Quản trị đang hoạt động.";
+    private readonly Auditing.AuditTrail audit = audit ?? Auditing.AuditTrail.Unattended;
 
     public async Task<IReadOnlyList<UserAccountSummary>> ListAsync(CancellationToken ct = default)
     {
@@ -85,6 +87,12 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         };
         Check(await users.CreateAsync(user, password ?? ""));
         if (roles.Count > 0) Check(await users.AddToRolesAsync(user, roles.Distinct(StringComparer.Ordinal)));
+        // TASK-035 (ADR-002 §4.6): sự kiện trong cùng giao dịch; không ghi mật khẩu.
+        await AddEventAsync(Core.Auditing.AuditActions.UserCreate, user, new
+        {
+            targetUserId = user.Id, targetUserName = user.UserName, displayName, roles = roles.Distinct(StringComparer.Ordinal).ToArray(),
+            mustChangePassword
+        }, ct);
         await transaction.CommitAsync(ct);
         return user.Id;
     }
@@ -105,6 +113,7 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         var wanted = roles.Distinct(StringComparer.Ordinal).ToList();
         if (current.Contains(Roles.Admin) && !wanted.Contains(Roles.Admin) && user.IsActive)
             await EnsureAnotherActiveAdminAsync(user.Id, ct);
+        var oldDisplayName = user.DisplayName;
         user.DisplayName = displayName;
         Check(await users.UpdateAsync(user));
         var remove = current.Except(wanted, StringComparer.Ordinal).ToList();
@@ -112,6 +121,12 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         if (remove.Count > 0) Check(await users.RemoveFromRolesAsync(user, remove));
         if (add.Count > 0) Check(await users.AddToRolesAsync(user, add));
         Check(await users.UpdateSecurityStampAsync(user));
+        await AddEventAsync(remove.Count + add.Count > 0 ? Core.Auditing.AuditActions.UserRoleChange : Core.Auditing.AuditActions.UserEdit, user, new
+        {
+            targetUserId = user.Id, targetUserName = user.UserName,
+            displayName = oldDisplayName == displayName ? null : new { oldValue = oldDisplayName, newValue = displayName },
+            rolesAdded = add, rolesRemoved = remove
+        }, ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -134,6 +149,7 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         Check(await users.SetLockoutEndDateAsync(user, null));
         Check(await users.ResetAccessFailedCountAsync(user));
         Check(await users.UpdateSecurityStampAsync(user));
+        await AddEventAsync(Core.Auditing.AuditActions.UserResetPassword, user, new { targetUserId = user.Id, targetUserName = user.UserName }, ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -150,6 +166,8 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         user.IsActive = active;
         Check(await users.UpdateAsync(user));
         Check(await users.UpdateSecurityStampAsync(user));
+        await AddEventAsync(active ? Core.Auditing.AuditActions.UserReactivate : Core.Auditing.AuditActions.UserLock, user,
+            new { targetUserId = user.Id, targetUserName = user.UserName }, ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -160,6 +178,7 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         var user = await LoadForWriteAsync(id, concurrencyStamp);
         Check(await users.SetLockoutEndDateAsync(user, null));
         Check(await users.ResetAccessFailedCountAsync(user));
+        await AddEventAsync(Core.Auditing.AuditActions.UserUnlock, user, new { targetUserId = user.Id, targetUserName = user.UserName }, ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -185,6 +204,8 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         if (users.IsLockedOutNow(user))
         {
             Check(await users.UpdateSecurityStampAsync(user));
+            await AddEventAsync(Core.Auditing.AuditActions.AuthPasswordChangeFailed, user, new { reason = "LockedOut" }, ct,
+                Core.Auditing.AuditOutcomes.Denied);
             await transaction.CommitAsync(ct);
             throw new UserAdministrationException(ChangePasswordLockedOutMessage, UserAdministrationErrorKind.LockedOut);
         }
@@ -193,6 +214,9 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
             Check(await users.AccessFailedAsync(user));
             var locked = users.IsLockedOutNow(user);
             if (locked) Check(await users.UpdateSecurityStampAsync(user));
+            // Sai mật khẩu hiện tại: Failed (cùng giao dịch với bộ đếm khóa; số lần bị chặn trên bởi khóa tài khoản).
+            await AddEventAsync(locked ? Core.Auditing.AuditActions.AuthLockout : Core.Auditing.AuditActions.AuthPasswordChangeFailed, user,
+                new { reason = "PasswordMismatch", source = "ChangePassword" }, ct, Core.Auditing.AuditOutcomes.Failed);
             await transaction.CommitAsync(ct);
             throw locked
                 ? new UserAdministrationException(ChangePasswordLockedOutMessage, UserAdministrationErrorKind.LockedOut)
@@ -202,8 +226,22 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         user.MustChangePassword = false;
         Check(await users.UpdateAsync(user));
         if (user.AccessFailedCount > 0) Check(await users.ResetAccessFailedCountAsync(user));
+        await AddEventAsync(Core.Auditing.AuditActions.AuthPasswordChange, user, null, ct);
         await transaction.CommitAsync(ct);
         return user;
+    }
+
+    /// <summary>
+    /// TASK-035: thêm sự kiện kiểm toán vào giao dịch đang mở rồi ghi. Sự kiện quản trị mang người thao tác (người dùng hiện hành);
+    /// sự kiện tự đổi mật khẩu mang chính tài khoản đó.
+    /// </summary>
+    private async Task AddEventAsync(string action, ApplicationUser target, object? details, CancellationToken ct,
+        string outcome = Core.Auditing.AuditOutcomes.Success)
+    {
+        var self = action.StartsWith("Auth.", StringComparison.Ordinal);
+        db.AuditEvents.Add(audit.Create(action, outcome, details: details, overrideUser: self && audit.UserId is null,
+            userId: target.Id, userName: target.UserName));
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>Số tài khoản Quản trị đang hoạt động.</summary>

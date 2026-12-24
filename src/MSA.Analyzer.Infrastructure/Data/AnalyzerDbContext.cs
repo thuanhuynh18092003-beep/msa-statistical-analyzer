@@ -65,6 +65,11 @@ public sealed class AnalyzerDbContext : IdentityDbContext<ApplicationUser, Ident
     public DbSet<ArrAssessment> ArrAssessments => Set<ArrAssessment>();
     public DbSet<ArrReference> ArrReferences => Set<ArrReference>();
     public DbSet<ArrAnalysisRun> ArrAnalysisRuns => Set<ArrAnalysisRun>();
+    /// <summary>TASK-035 (ADR-002 §4.6): nhật ký kiểm toán, chỉ thêm (trigger chặn UPDATE/DELETE).</summary>
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+
+    /// <summary>Độ dài tối đa của cột định danh người dùng (bằng khóa của <c>AspNetUsers</c> theo quy ước Identity).</summary>
+    public const int UserIdMaxLength = 450;
 
     /// <summary>
     /// Vai trò cố định (ADR-002 §4.2) gieo bằng migration (Id và ConcurrencyStamp cố định, không phụ thuộc lần khởi động).
@@ -89,8 +94,25 @@ public sealed class AnalyzerDbContext : IdentityDbContext<ApplicationUser, Ident
             entity.Property(user => user.DisplayName).HasMaxLength(ApplicationUser.DisplayNameMaxLength).IsRequired();
         });
         modelBuilder.Entity<IdentityRole>().HasData(SeedRoles);
+        modelBuilder.Entity<AuditEvent>(entity =>
+        {
+            // TASK-035 (ADR-002 §4.6): không khóa ngoài (sự kiện không bị xóa dây chuyền); chỉ mục cho bộ lọc của trang nhật ký.
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.UserId).HasMaxLength(UserIdMaxLength);
+            entity.Property(x => x.UserName).HasMaxLength(AuditEvent.UserNameMaxLength).IsRequired();
+            entity.Property(x => x.Action).HasMaxLength(Core.Auditing.AuditActions.MaxLength).IsRequired();
+            entity.Property(x => x.Outcome).HasMaxLength(AuditEvent.OutcomeMaxLength).IsRequired();
+            entity.Property(x => x.Details).HasMaxLength(AuditEvent.DetailsMaxBytes).IsRequired();
+            entity.Property(x => x.ClientIp).HasMaxLength(AuditEvent.ClientIpMaxLength);
+            entity.Property(x => x.CorrelationId).HasMaxLength(AuditEvent.CorrelationIdMaxLength).IsRequired();
+            entity.HasIndex(x => x.OccurredAtUtc);
+            entity.HasIndex(x => new { x.StudyId, x.OccurredAtUtc });
+            entity.HasIndex(x => new { x.UserId, x.OccurredAtUtc });
+            entity.HasIndex(x => new { x.Action, x.OccurredAtUtc });
+        });
         modelBuilder.Entity<ArrAnalysisRun>(entity =>
         {
+            entity.Property(x => x.ExecutedByUserId).HasMaxLength(UserIdMaxLength);
             entity.HasIndex(x => new { x.StudyId, x.SnapshotToken, x.AlgorithmVersion }).IsUnique();
             entity.HasOne<AnalysisStudy>().WithMany().HasForeignKey(x => x.StudyId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -106,6 +128,7 @@ public sealed class AnalyzerDbContext : IdentityDbContext<ApplicationUser, Ident
         });
         modelBuilder.Entity<GrrAnalysisRun>(entity =>
         {
+            entity.Property(x => x.ExecutedByUserId).HasMaxLength(UserIdMaxLength);
             entity.HasIndex(x => new { x.StudyId, x.SnapshotToken, x.AlgorithmVersion }).IsUnique();
             entity.HasOne<AnalysisStudy>().WithMany().HasForeignKey(x => x.StudyId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -121,6 +144,8 @@ public sealed class AnalyzerDbContext : IdentityDbContext<ApplicationUser, Ident
             entity.Property(study => study.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
             entity.Property(study => study.Description).HasMaxLength(2000);
             entity.Property(study => study.ConcurrencyToken).IsConcurrencyToken();
+            entity.Property(study => study.CreatedByUserId).HasMaxLength(UserIdMaxLength);
+            entity.Property(study => study.UpdatedByUserId).HasMaxLength(UserIdMaxLength);
             entity.HasIndex(study => study.Code).IsUnique();
             entity.HasIndex(study => new { study.IsArchived, study.Type, study.Status });
             entity.HasIndex(study => study.CreatedAtUtc);

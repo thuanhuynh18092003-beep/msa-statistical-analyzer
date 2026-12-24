@@ -1,0 +1,74 @@
+@page "/Audit"
+@using MSA.Analyzer.Core.Auditing
+@model MSA.Analyzer.Web.Pages.Audit.IndexModel
+@{
+    ViewData["Title"] = "Nhật ký kiểm toán";
+    var events = Model.Events;
+    var culture = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
+    var first = Math.Max(1, events.Page - 2);
+    var last = Math.Min(events.TotalPages, events.Page + 2);
+}
+
+<div class="page-heading">
+    <div><h1>Nhật ký kiểm toán</h1><p>Dấu vết ai làm gì, lúc nào: tạo/sửa/lưu trữ nghiên cứu, nhập dữ liệu, phân tích, xuất báo cáo, đăng nhập và quản trị tài khoản. Nhật ký chỉ được thêm, không sửa hoặc xóa, và không tự xóa. Không chứa giá trị đo, nội dung tệp hay mật khẩu.</p></div>
+    <span class="module-tag report-tag">Kiểm toán</span>
+</div>
+
+<form method="get" class="filter-bar mb-3 flex-wrap" id="audit-filter">
+    <label class="d-flex align-items-center gap-1 small">Từ ngày (UTC) <input type="date" name="fromDate" value="@Model.FromDate" class="form-control" /></label>
+    <label class="d-flex align-items-center gap-1 small">Đến ngày (UTC) <input type="date" name="toDate" value="@Model.ToDate" class="form-control" /></label>
+    <input name="userName" value="@Model.UserName" class="form-control" maxlength="100" placeholder="Tên đăng nhập" aria-label="Tên đăng nhập" />
+    <input name="study" value="@Model.Study" class="form-control" maxlength="100" placeholder="Mã nghiên cứu" aria-label="Mã nghiên cứu" />
+    <select name="actionCode" class="form-select" aria-label="Hành động">
+        <option value="">Tất cả hành động</option>
+        @foreach (var action in AuditActions.All)
+        {
+            <option value="@action" selected="@(Model.ActionCode == action)">@AuditActions.DisplayName(action)</option>
+        }
+    </select>
+    <select name="outcome" class="form-select" aria-label="Kết quả">
+        <option value="">Tất cả kết quả</option>
+        @foreach (var outcome in AuditOutcomes.All)
+        {
+            <option value="@outcome" selected="@(Model.Outcome == outcome)">@AuditOutcomes.DisplayName(outcome)</option>
+        }
+    </select>
+    @if (Model.StudyId is Guid studyId) { <input type="hidden" name="studyId" value="@studyId" /> }
+    <button class="btn btn-dark" type="submit">Lọc</button>
+    <a class="btn btn-light border" asp-page="/Audit/Index">Đặt lại</a>
+</form>
+@if (Model.StudyId is Guid scoped)
+{
+    <p class="small mb-3" id="audit-scope">Đang lọc theo một nghiên cứu. <a asp-page="/Studies/Details" asp-route-id="@scoped">Về nghiên cứu</a> · <a asp-page="/Audit/Index">Xem tất cả</a></p>
+}
+@if (Model.FilterError is string filterError) { <div class="alert alert-warning" id="audit-filter-error">@filterError</div> }
+
+<section class="panel">
+    <div class="panel-heading"><div><span class="eyebrow">Sự kiện</span><h2 id="audit-total">@events.TotalCount.ToString("N0", culture) sự kiện</h2></div><span class="count-badge" id="audit-page">Trang @events.Page / @events.TotalPages</span></div>
+    @if (events.Items.Count == 0)
+    {
+        <div class="empty-state" id="audit-empty">
+            <div class="empty-icon">K</div>
+            <h3>@(Model.HasFilter ? "Không có sự kiện phù hợp bộ lọc" : "Chưa có sự kiện nào")</h3>
+            <p>@(Model.HasFilter ? "Hãy điều chỉnh hoặc đặt lại bộ lọc." : "Sự kiện được ghi từ khi bật đăng nhập; thao tác trước đó không có trong nhật ký.")</p>
+        </div>
+    }
+    else
+    {
+        <partial name="_AuditEventTable" model="new AuditEventTable(events.Items, true)" />
+    }
+</section>
+
+@if (events.TotalPages > 1)
+{
+    <nav class="mt-4" aria-label="Phân trang nhật ký kiểm toán"><ul class="pagination justify-content-end flex-wrap">
+        <li class="page-item @(events.Page == 1 ? "disabled" : null)"><a class="page-link" asp-page="/Audit/Index" asp-all-route-data="Model.Route(1)">Đầu</a></li>
+        <li class="page-item @(events.Page == 1 ? "disabled" : null)"><a class="page-link" asp-page="/Audit/Index" asp-all-route-data="Model.Route(Math.Max(1, events.Page - 1))">Trước</a></li>
+        @for (var pageIndex = first; pageIndex <= last; pageIndex++)
+        {
+            <li class="page-item @(pageIndex == events.Page ? "active" : null)"><a class="page-link" asp-page="/Audit/Index" asp-all-route-data="Model.Route(pageIndex)">@pageIndex.ToString(culture)</a></li>
+        }
+        <li class="page-item @(events.Page == events.TotalPages ? "disabled" : null)"><a class="page-link" asp-page="/Audit/Index" asp-all-route-data="Model.Route(Math.Min(events.TotalPages, events.Page + 1))">Sau</a></li>
+        <li class="page-item @(events.Page == events.TotalPages ? "disabled" : null)"><a class="page-link" asp-page="/Audit/Index" asp-all-route-data="Model.Route(events.TotalPages)">Cuối</a></li>
+    </ul></nav>
+}

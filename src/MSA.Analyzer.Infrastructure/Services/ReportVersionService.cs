@@ -5,6 +5,8 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Core.Auditing;
+using MSA.Analyzer.Infrastructure.Auditing;
 using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Infrastructure.Entities;
 
@@ -28,13 +30,24 @@ public interface IReportDocumentRenderer
 public sealed record IssuedReport(Guid Id, string ReportCode, int ReportVersion, string FileName, string ContentType,
     byte[] Content, string Sha256);
 
-public sealed record StoredReportFile(Guid Id, string FileName, string ContentType, byte[] Content);
+public sealed record StoredReportFile(Guid Id, string FileName, string ContentType, byte[] Content)
+{
+    /// <summary>TASK-035: dùng cho sự kiện kiểm toán Report.Download.</summary>
+    public Guid StudyId { get; init; }
+    public Guid? RunId { get; init; }
+    public string? ReportCode { get; init; }
+    public int AnalysisResultVersion { get; init; }
+}
 
 public sealed record ReportVersionRow(Guid Id, Guid StudyId, string StudyCode, string StudyName, bool StudyArchived,
     StudyType StudyType, int ReportVersion, string? ReportCode, string? RunKind, Guid? RunId, bool? RunWasHistorical,
     int AnalysisResultVersion, DateTime GeneratedAtUtc, string? GeneratedByUserId, string? Format, long? SizeBytes,
     string? Sha256, bool HasContent)
 {
+    /// <summary>TASK-035: tên đăng nhập / tên hiển thị hiện tại của người phát hành (null: không xác định).</summary>
+    public string? GeneratedByUserName { get; init; }
+    public string? GeneratedByDisplayName { get; init; }
+
     /// <summary>Dòng ghi trước TASK-026 (không có mã báo cáo, không có tệp).</summary>
     public bool IsLegacy => ReportCode is null;
 }
@@ -84,9 +97,11 @@ public sealed record ReportStorageOptions(long MaxStoredFileBytes = ReportStorag
 /// R5: lần xuất đầu từ run hiện hành (Study chưa lưu trữ) đặt Study sang <see cref="StudyStatus.Reported"/>.
 /// </summary>
 public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksheetService grr, ArrAnalysisService arr,
-    IReportDocumentRenderer renderer, ReportStorageOptions options, TimeProvider clock, ILogger<ReportVersionService> logger)
+    IReportDocumentRenderer renderer, ReportStorageOptions options, TimeProvider clock, ILogger<ReportVersionService> logger,
+    AuditTrail? audit = null)
 {
     public const int MaxAttempts = 3;
+    private readonly AuditTrail audit = audit ?? AuditTrail.Unattended;
     public const int PageSize = 20;
     public const string PdfContentType = "application/pdf";
     public const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -219,10 +234,16 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
                 ReportVersion = stamp.ReportVersion, GeneratedAtUtc = stamp.GeneratedAtUtc, ReportCode = stamp.ReportCode,
                 RunKind = source.RunKind, RunId = source.RunId, RunAlgorithmVersion = source.AlgorithmVersion,
                 RunWasHistorical = source.IsHistorical, Format = format, FileName = fileName, SizeBytes = content.LongLength,
-                Sha256 = sha, LayoutVersion = renderer.LayoutVersion, GeneratedByUserId = null
+                Sha256 = sha, LayoutVersion = renderer.LayoutVersion, GeneratedByUserId = audit.UserId
             };
             db.ReportRecords.Add(record);
             db.ReportRecordContents.Add(new ReportRecordContent { ReportRecordId = record.Id, Content = content });
+            // TASK-035 (ADR-002 §4.6): sự kiện Report.Export trong cùng giao dịch với bản ghi phiên bản.
+            audit.Add(db, AuditActions.ReportExport, source.StudyId, source.RunId, source.DatasetVersion, new
+            {
+                reportId = record.Id, reportCode = stamp.ReportCode, reportVersion = stamp.ReportVersion, format, runKind = source.RunKind,
+                runWasHistorical = source.IsHistorical, sizeBytes = content.LongLength, sha256 = sha
+            });
             // R5: chỉ đổi Status; ConcurrencyToken/DatasetVersion/UpdatedAtUtc giữ nguyên nên run vẫn là hiện hành.
             if (!historical && !study.IsArchived && study.Status != StudyStatus.Reported) study.Status = StudyStatus.Reported;
             await db.SaveChangesAsync(ct);
@@ -298,7 +319,11 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
     private IQueryable<ReportVersionRow> Project(IQueryable<ReportRecord> rows) => rows.Select(x => new ReportVersionRow(
         x.Id, x.StudyId, x.Study.Code, x.Study.Name, x.Study.IsArchived, x.Study.Type, x.ReportVersion, x.ReportCode, x.RunKind,
         x.RunId, x.RunWasHistorical, x.AnalysisResultVersion, x.GeneratedAtUtc, x.GeneratedByUserId, x.Format, x.SizeBytes,
-        x.Sha256, db.ReportRecordContents.Any(c => c.ReportRecordId == x.Id)));
+        x.Sha256, db.ReportRecordContents.Any(c => c.ReportRecordId == x.Id))
+    {
+        GeneratedByUserName = db.Users.Where(u => u.Id == x.GeneratedByUserId).Select(u => u.UserName).FirstOrDefault(),
+        GeneratedByDisplayName = db.Users.Where(u => u.Id == x.GeneratedByUserId).Select(u => u.DisplayName).FirstOrDefault()
+    });
 
     /// <summary>
     /// Tệp đã phát hành, đúng byte đã lưu. Null khi Id không tồn tại hoặc dòng cũ không có tệp.
@@ -307,7 +332,7 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
     public async Task<StoredReportFile?> GetFileAsync(Guid id, CancellationToken ct)
     {
         var record = await db.ReportRecords.AsNoTracking().Where(x => x.Id == id)
-            .Select(x => new { x.FileName, x.Format, x.Sha256, x.ReportCode }).SingleOrDefaultAsync(ct);
+            .Select(x => new { x.FileName, x.Format, x.Sha256, x.ReportCode, x.StudyId, x.RunId, x.AnalysisResultVersion }).SingleOrDefaultAsync(ct);
         if (record?.Sha256 is null || record.FileName is null || !IsSupportedFormat(record.Format)) return null;
         var content = await db.ReportRecordContents.AsNoTracking().Where(x => x.ReportRecordId == id)
             .Select(x => x.Content).SingleOrDefaultAsync(ct);
@@ -319,7 +344,10 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
                 record.ReportCode, id, record.Sha256, actual);
             throw new ReportIntegrityException(id);
         }
-        return new(id, record.FileName, ContentTypeOf(record.Format!), content);
+        return new(id, record.FileName, ContentTypeOf(record.Format!), content)
+        {
+            StudyId = record.StudyId, RunId = record.RunId, ReportCode = record.ReportCode, AnalysisResultVersion = record.AnalysisResultVersion
+        };
     }
 
     [GeneratedRegex("[^A-Za-z0-9_-]")]

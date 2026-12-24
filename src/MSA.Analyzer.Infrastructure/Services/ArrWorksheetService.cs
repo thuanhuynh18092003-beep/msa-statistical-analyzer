@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Core.Auditing;
+using MSA.Analyzer.Infrastructure.Auditing;
 using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Infrastructure.Entities;
 
@@ -21,7 +23,8 @@ public sealed record ArrWorksheet(AnalysisStudy Study, int PageNumber, int PageC
         select new ArrAssessmentCell(partId, appraiser, trial);
 }
 
-public sealed partial class ArrWorksheetService(AnalyzerDbContext db)
+/// <param name="audit">TASK-035: người thực hiện và nhật ký kiểm toán (DI). <c>null</c>: <see cref="AuditTrail.Unattended"/>.</param>
+public sealed partial class ArrWorksheetService(AnalyzerDbContext db, AuditTrail? audit = null)
 {
     /// <summary>
     /// BUG-015: Study có tồn tại và thuộc loại AR&amp;R hay không (kể cả đã lưu trữ). Dùng để trả 404 cho handler POST,
@@ -89,15 +92,32 @@ public sealed partial class ArrWorksheetService(AnalyzerDbContext db)
                 db.ArrReferences.Add(new ArrReference { StudyId = studyId, PartId = part, IsAccepted = value.Value });
             }
         }
-        if (await CommitChangesAsync(study, ct)) await transaction.CommitAsync(ct);
+        await CommitChangesAsync(study, AuditActions.WorksheetSave, changed => new { kind = "ARR", page = pageNumber, changedCells = changed }, ct);
+        await transaction.CommitAsync(ct);
     }
 
-    private async Task<bool> CommitChangesAsync(AnalysisStudy study, CancellationToken ct)
+    private readonly AuditTrail audit = audit ?? AuditTrail.Unattended;
+
+    /// <summary>
+    /// Ghi các thay đổi đang theo dõi (trong giao dịch ghi của nơi gọi) và đúng một sự kiện kiểm toán <paramref name="auditAction"/>
+    /// (TASK-035). Không có ô nào đổi thì Study giữ nguyên (không tăng phiên bản/đổi token), chỉ ghi sự kiện với số ô đổi = 0.
+    /// Trả true nếu dữ liệu đã đổi.
+    /// </summary>
+    private async Task<bool> CommitChangesAsync(AnalysisStudy study, string auditAction, Func<int, object> details, CancellationToken ct)
     {
-        if (!db.ChangeTracker.HasChanges()) return false;
+        if (!db.ChangeTracker.HasChanges())
+        {
+            audit.Add(db, auditAction, study.Id, datasetVersion: study.DatasetVersion, details: details(0));
+            await db.SaveChangesAsync(ct);
+            return false;
+        }
+        var changed = db.ChangeTracker.Entries().Count(e => e.Entity is ArrAssessment or ArrReference &&
+            e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
         study.DatasetVersion++;
         study.ConcurrencyToken = Guid.NewGuid();
         study.UpdatedAtUtc = DateTime.UtcNow;
+        study.UpdatedByUserId = audit.UserId;
+        audit.Add(db, auditAction, study.Id, datasetVersion: study.DatasetVersion, details: details(changed));
         try
         {
             await db.SaveChangesAsync(ct);

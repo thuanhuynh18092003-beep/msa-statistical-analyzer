@@ -50,7 +50,7 @@
                 </div>
             </div>
         </dl>
-        <p>@snapshot.Method · Phiên bản @analysis.DatasetVersion · @DisplayFormat.UtcTimestampWithZone(analysis.ExecutedAtUtc) · @analysis.AlgorithmVersion · @snapshot.SpecificationVersion</p><p>Run @analysis.Id</p><p>Đơn vị @(snapshot.Unit ?? "N/A") · LSL @(snapshot.Lsl?.ToString(culture) ?? "N/A") · USL @(snapshot.Usl?.ToString(culture) ?? "N/A")</p>
+        <p>@snapshot.Method · Phiên bản @analysis.DatasetVersion · @DisplayFormat.UtcTimestampWithZone(analysis.ExecutedAtUtc) · @analysis.AlgorithmVersion · @snapshot.SpecificationVersion</p><p>Run @analysis.Id</p><p id="run-executed-by">Người thực hiện: @Model.ExecutedBy</p><p>Đơn vị @(snapshot.Unit ?? "N/A") · LSL @(snapshot.Lsl?.ToString(culture) ?? "N/A") · USL @(snapshot.Usl?.ToString(culture) ?? "N/A")</p>
         <p>@snapshot.Parts × @snapshot.Operators × @snapshot.Trials · @snapshot.ObservationCount số đo · α = @stats.Alpha</p>
         <p>Mô hình: @(stats.SelectedModel ?? "N/A") · @stats.SelectionReason</p>
         <ul>@foreach (var warning in stats.Warnings.Concat(snapshot.Classification.ValidationIssues)) { <li>@warning</li> }</ul>

@@ -249,6 +249,8 @@ public sealed partial class RoleMatrixHttpTests
                     ("Active", (await TestAuthAccounts.GetAsync(app, target)).IsActive ? "false" : "true")))),
             new("/Pages/Admin/Users/Edit.cshtml|OnPostUnlockAsync", HttpStatusCode.Redirect, true, async c => Post(c, $"/Admin/Users/{target}/Edit?handler=Unlock",
                 Form(("__RequestVerificationToken", c.Antiforgery), ("ConcurrencyStamp", await AdminStamp())))),
+            // TASK-035: nhật ký kiểm toán (audit.read).
+            new("/Pages/Audit/Index.cshtml|OnGetAsync", HttpStatusCode.OK, false, c => Task.FromResult(Get(c, "/Audit"))),
         };
 
         // Đủ mọi handler trong bảng quyền (trừ luồng đăng nhập/đăng xuất/đổi mật khẩu kiểm riêng).
@@ -266,10 +268,25 @@ public sealed partial class RoleMatrixHttpTests
                 var allowed = ctx.Allowed(c.Key);
                 var send = await c.Prepare(ctx);
                 var before = await SnapshotAsync(app.DatabasePath);
+                var auditMark = await AuditMarkAsync(app.DatabasePath);
                 using var response = await send();
                 var after = await SnapshotAsync(app.DatabasePath);
+                var events = await AuditSinceAsync(app.DatabasePath, auditMark);
                 cells++;
                 var what = $"{role} × {c.Key}";
+                var userName = TestUser.ForRole(role).UserName;
+                // TASK-035 (ADR-002 §9 mục 8, 10): ô ✓ ghi đúng các sự kiện mong đợi (thao tác chỉ đọc: không sự kiện);
+                // ô – ghi đúng một sự kiện Access.Denied (Denied) của người dùng đó. Bảng AuditEvents không nằm trong ảnh băm CSDL.
+                var expectedAudit = allowed ? ExpectedAudit(c.Key) : [Core.Auditing.AuditActions.AccessDenied];
+                var actualAudit = events.Select(e => e.Action).ToArray();
+                if (!expectedAudit.SequenceEqual(actualAudit))
+                    failures.Add($"{what}: sự kiện kiểm toán [{string.Join(", ", actualAudit)}], mong đợi [{string.Join(", ", expectedAudit)}]");
+                else if (events.Any(e => e.UserName != userName || e.UserId is null))
+                    failures.Add($"{what}: sự kiện kiểm toán không gắn người dùng {userName}");
+                else if (!allowed && events.Single().Outcome != Core.Auditing.AuditOutcomes.Denied)
+                    failures.Add($"{what}: Access.Denied có kết quả {events.Single().Outcome}");
+                else if (allowed && events.Any(e => e.Outcome != Core.Auditing.AuditOutcomes.Success))
+                    failures.Add($"{what}: sự kiện thành công có kết quả khác Success");
                 if (allowed)
                 {
                     if (response.StatusCode != c.Success) failures.Add($"{what}: mong đợi {(int)c.Success}, thực tế {(int)response.StatusCode}");
@@ -296,7 +313,58 @@ public sealed partial class RoleMatrixHttpTests
     [GeneratedRegex(@"name=""previewId""[^>]*value=""([0-9a-fA-F-]{36})""|value=""([0-9a-fA-F-]{36})""[^>]*name=""previewId""")]
     private static partial Regex PreviewId();
 
-    /// <summary>Băm nội dung mọi bảng của CSDL (kể cả bảng Identity), đọc bằng kết nối riêng chỉ đọc.</summary>
+    /// <summary>TASK-035: sự kiện kiểm toán mong đợi của ô ✓ (theo thứ tự ghi). Handler chỉ đọc không ghi sự kiện.</summary>
+    private static string[] ExpectedAudit(string key) => key switch
+    {
+        "/Pages/Reports/Preview.cshtml|OnPostExportAsync" => [Core.Auditing.AuditActions.ReportExport],
+        "/Pages/Reports/Download.cshtml|OnGetAsync" => [Core.Auditing.AuditActions.ReportDownload],
+        "/Pages/GRR/Worksheet.cshtml|OnGetExportAsync" or "/Pages/GRR/Worksheet.cshtml|OnGetTemplateAsync" or "/Pages/ARR/Worksheet.cshtml|OnGetDownloadAsync"
+            => [Core.Auditing.AuditActions.WorksheetExport],
+        "/Pages/Studies/Create.cshtml|OnPostAsync" => [Core.Auditing.AuditActions.StudyCreate],
+        "/Pages/Studies/Edit.cshtml|OnPostAsync" => [Core.Auditing.AuditActions.StudyEdit],
+        "/Pages/Studies/Index.cshtml|OnPostDuplicateAsync" => [Core.Auditing.AuditActions.StudyDuplicate],
+        "/Pages/Studies/Index.cshtml|OnPostArchiveAsync" => [Core.Auditing.AuditActions.StudyArchive],
+        "/Pages/GRR/Worksheet.cshtml|OnPostSaveAsync" or "/Pages/ARR/Worksheet.cshtml|OnPostAsync" => [Core.Auditing.AuditActions.WorksheetSave],
+        "/Pages/GRR/Worksheet.cshtml|OnPostConfirmAsync" or "/Pages/ARR/Import.cshtml|OnPostConfirmAsync" => [Core.Auditing.AuditActions.WorksheetImportConfirm],
+        "/Pages/GRR/Worksheet.cshtml|OnPostAnalyzeAsync" or "/Pages/ARR/Worksheet.cshtml|OnPostAnalyzeAsync" => [Core.Auditing.AuditActions.AnalysisRun],
+        "/Pages/Admin/Users/Create.cshtml|OnPostAsync" => [Core.Auditing.AuditActions.UserCreate],
+        "/Pages/Admin/Users/Edit.cshtml|OnPostSaveAsync" => [Core.Auditing.AuditActions.UserEdit],
+        "/Pages/Admin/Users/Edit.cshtml|OnPostResetPasswordAsync" => [Core.Auditing.AuditActions.UserResetPassword],
+        "/Pages/Admin/Users/Edit.cshtml|OnPostUnlockAsync" => [Core.Auditing.AuditActions.UserUnlock],
+        // SetActive đảo trạng thái; chỉ Quản trị có user.manage nên chạy một lần trên tài khoản đang hoạt động → khóa.
+        "/Pages/Admin/Users/Edit.cshtml|OnPostSetActiveAsync" => [Core.Auditing.AuditActions.UserLock],
+        _ => []
+    };
+
+    internal sealed record AuditRow(long RowId, string Action, string Outcome, string? UserId, string UserName, string? StudyId);
+
+    internal static async Task<long> AuditMarkAsync(string databasePath)
+    {
+        await using var connection = new SqliteConnection($"Data Source={databasePath};Mode=ReadOnly;Pooling=False");
+        await connection.OpenAsync();
+        return await Task026Data.ScalarAsync(connection, "SELECT COALESCE(MAX(rowid), 0) FROM AuditEvents");
+    }
+
+    /// <summary>TASK-035: các sự kiện kiểm toán ghi sau mốc <paramref name="mark"/> (rowid), theo thứ tự ghi.</summary>
+    internal static async Task<List<AuditRow>> AuditSinceAsync(string databasePath, long mark)
+    {
+        await using var connection = new SqliteConnection($"Data Source={databasePath};Mode=ReadOnly;Pooling=False");
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT rowid, Action, Outcome, UserId, UserName, StudyId FROM AuditEvents WHERE rowid > $mark ORDER BY rowid";
+        command.Parameters.AddWithValue("$mark", mark);
+        await using var reader = await command.ExecuteReaderAsync();
+        var rows = new List<AuditRow>();
+        while (await reader.ReadAsync())
+            rows.Add(new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+                reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5)));
+        return rows;
+    }
+
+    /// <summary>
+    /// Băm nội dung mọi bảng của CSDL (kể cả bảng Identity), đọc bằng kết nối riêng chỉ đọc. TASK-035: trừ bảng <c>AuditEvents</c>
+    /// (thao tác bị từ chối vẫn ghi đúng một sự kiện kiểm toán theo ADR-002 §4.6; sự kiện kiểm riêng bằng <see cref="AuditSinceAsync"/>).
+    /// </summary>
     internal static async Task<string> SnapshotAsync(string databasePath)
     {
         await using var connection = new SqliteConnection($"Data Source={databasePath};Mode=ReadOnly;Pooling=False");
@@ -304,7 +372,7 @@ public sealed partial class RoleMatrixHttpTests
         var tables = new List<string>();
         await using (var command = connection.CreateCommand())
         {
-            command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> '__EFMigrationsLock' ORDER BY name";
+            command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('__EFMigrationsLock', 'AuditEvents') ORDER BY name";
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync()) tables.Add(reader.GetString(0));
         }

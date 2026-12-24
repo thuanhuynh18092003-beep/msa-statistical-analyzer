@@ -3,20 +3,28 @@ using System.Text.Json;
 using MSA.Analyzer.Core.Models;
 using MSA.Analyzer.Core.GRR;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Core.Auditing;
+using MSA.Analyzer.Infrastructure.Auditing;
 using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Infrastructure.Entities;
 
 namespace MSA.Analyzer.Infrastructure.Services;
 
+/// <summary>Một run trong Lịch sử GR&amp;R. <see cref="ExecutedByUserId"/> (TASK-035): null với run trước khi có đăng nhập.</summary>
 public sealed record GrrHistoryEntry(Guid RunId, long DatasetVersion, DateTime ExecutedAtUtc,
-    string AlgorithmVersion, bool IsHistorical);
+    string AlgorithmVersion, bool IsHistorical)
+{
+    public string? ExecutedByUserId { get; init; }
+}
 
 public sealed record GrrHistoryPage(string StudyName, IReadOnlyList<GrrHistoryEntry> Entries, bool HasNextPage);
 
 /// <param name="limiter">Bộ giới hạn phân tích đồng thời (singleton qua DI). <c>null</c>: không giới hạn (dùng khi tạo trực tiếp).</param>
-public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrencyLimiter? limiter = null)
+/// <param name="audit">TASK-035: người thực hiện và nhật ký kiểm toán (DI). <c>null</c>: <see cref="AuditTrail.Unattended"/>.</param>
+public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrencyLimiter? limiter = null, AuditTrail? audit = null)
 {
     public const int HistoryPageSize = 20;
+    private readonly AuditTrail audit = audit ?? AuditTrail.Unattended;
 
     public async Task<GrrHistoryPage?> GetHistoryAsync(Guid studyId, int pageNumber, CancellationToken ct)
     {
@@ -31,7 +39,7 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
             .OrderByDescending(x => x.ExecutedAtUtc).ThenByDescending(x => x.Id)
             .Skip((pageNumber - 1) * HistoryPageSize).Take(HistoryPageSize + 1)
             .Select(x => new GrrHistoryEntry(x.Id, x.DatasetVersion, x.ExecutedAtUtc,
-                x.AlgorithmVersion, x.SnapshotToken != study.ConcurrencyToken))
+                x.AlgorithmVersion, x.SnapshotToken != study.ConcurrencyToken) { ExecutedByUserId = x.ExecutedByUserId })
             .ToListAsync(ct);
         var hasNextPage = entries.Count > HistoryPageSize;
         if (hasNextPage) entries.RemoveAt(HistoryPageSize);
@@ -65,13 +73,13 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
                 : await limiter.RunAsync(() => Compute(study.Configuration, rows), ct);
         ct.ThrowIfCancellationRequested();
 
-        return await AnalysisTransactions.WriteRunAsync(db, studyId, StudyType.Grr, "Không tìm thấy nghiên cứu.", token, version,
-            () => FindRunAsync(studyId, token, ct),
+        return await AnalysisTransactions.WriteRunAsync(db, audit, studyId, StudyType.Grr, "Không tìm thấy nghiên cứu.", token, version,
+            GrrResult.AlgorithmVersion, () => FindRunAsync(studyId, token, ct),
             payload is null ? null : () =>
             {
                 var run = new GrrAnalysisRun { Id = Guid.NewGuid(), StudyId = studyId, DatasetVersion = study.DatasetVersion,
                     SnapshotToken = token, AlgorithmVersion = GrrResult.AlgorithmVersion, ExecutedAtUtc = DateTime.UtcNow,
-                    Payload = payload };
+                    Payload = payload, ExecutedByUserId = audit.UserId };
                 db.GrrAnalysisRuns.Add(run);
                 return run.Id;
             }, ct);
@@ -120,7 +128,7 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
         if (run is null) return null;
         var token = await db.AnalysisStudies.Where(x => x.Id == studyId).Select(x => x.ConcurrencyToken).SingleAsync(ct);
         return new(run.Id, run.DatasetVersion, run.ExecutedAtUtc, run.AlgorithmVersion, run.SnapshotToken != token,
-            JsonSerializer.Deserialize<GrrAnalysisSnapshot>(run.Payload)!);
+            JsonSerializer.Deserialize<GrrAnalysisSnapshot>(run.Payload)!) { ExecutedByUserId = run.ExecutedByUserId };
     }
     public async Task<(AnalysisStudy Study, List<GrrWorksheetRow> Rows)> LoadAsync(Guid studyId, CancellationToken ct = default)
     {
@@ -145,7 +153,26 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
         return (study, rows);
     }
 
-    public async Task<Guid> SaveAsync(Guid studyId, Guid token, IReadOnlyList<GrrWorksheetRow> rows, CancellationToken ct = default)
+    /// <summary>Lưu bảng đo (sự kiện kiểm toán <c>Worksheet.Save</c> trong cùng giao dịch, kể cả khi không có ô nào đổi).</summary>
+    public Task<Guid> SaveAsync(Guid studyId, Guid token, IReadOnlyList<GrrWorksheetRow> rows, CancellationToken ct = default) =>
+        SaveAsync(studyId, token, rows, AuditActions.WorksheetSave, null, ct);
+
+    /// <summary>
+    /// TASK-035: xác nhận nhập tệp. Ghi như <see cref="SaveAsync"/> nhưng sự kiện là <c>Worksheet.ImportConfirm</c> kèm định dạng tệp và số
+    /// dòng hợp lệ (không ghi tên tệp, nội dung hay giá trị đo).
+    /// </summary>
+    public Task<Guid> ImportAsync(Guid studyId, Guid token, IReadOnlyList<GrrWorksheetRow> rows, string format, int importedRows,
+        bool overwrite, CancellationToken ct = default) =>
+        SaveAsync(studyId, token, rows, AuditActions.WorksheetImportConfirm, new ImportInfo(format, importedRows, overwrite), ct);
+
+    private sealed record ImportInfo(string Format, int ImportedRows, bool Overwrite);
+
+    private static object SaveDetails(ImportInfo? import, int changedCells, int filledCells) => import is null
+        ? new { kind = "GRR", changedCells, filledCells }
+        : new { kind = "GRR", changedCells, filledCells, format = import.Format, importedRows = import.ImportedRows, overwrite = import.Overwrite };
+
+    private async Task<Guid> SaveAsync(Guid studyId, Guid token, IReadOnlyList<GrrWorksheetRow> rows, string auditAction,
+        ImportInfo? import, CancellationToken ct)
     {
         var study = await db.AnalysisStudies.Include(x => x.Configuration).SingleOrDefaultAsync(x => x.Id == studyId, ct)
             ?? throw new StudyOperationException("Không tìm thấy nghiên cứu.");
@@ -172,14 +199,21 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
         var existing = await db.GrrObservations.Where(x => x.StudyId == studyId).ToDictionaryAsync(x => (x.PartId, x.OperatorId, x.Trial), ct);
         if (rows.All(row => existing.TryGetValue((row.PartId, row.OperatorId, row.Trial), out var old)
                 ? row.Measurement == old.Measurement : row.Measurement is null))
+        {
+            // TASK-035: thao tác thành công nhưng không đổi ô nào: vẫn ghi đúng một sự kiện (changedCells = 0), không đổi Study/dữ liệu.
+            audit.Add(db, auditAction, studyId, datasetVersion: study.DatasetVersion, details: SaveDetails(import, 0, existing.Count));
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
             return study.ConcurrencyToken;
+        }
         var now = DateTime.UtcNow;
+        var changed = 0;
         foreach (var row in rows)
         {
             var key = (row.PartId, row.OperatorId, row.Trial);
             if (!row.Measurement.HasValue)
             {
-                if (existing.TryGetValue(key, out var old)) db.GrrObservations.Remove(old);
+                if (existing.TryGetValue(key, out var old)) { db.GrrObservations.Remove(old); changed++; }
                 continue;
             }
             if (existing.TryGetValue(key, out var item))
@@ -187,12 +221,20 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
                 if (item.Measurement == row.Measurement.Value) continue;
                 item.Measurement = row.Measurement.Value;
                 item.UpdatedAtUtc = now;
+                changed++;
             }
-            else db.GrrObservations.Add(new GrrObservation { Id = Guid.NewGuid(), StudyId = studyId, PartId = row.PartId, OperatorId = row.OperatorId, Trial = row.Trial, Measurement = row.Measurement.Value, CreatedAtUtc = now, UpdatedAtUtc = now });
+            else
+            {
+                db.GrrObservations.Add(new GrrObservation { Id = Guid.NewGuid(), StudyId = studyId, PartId = row.PartId, OperatorId = row.OperatorId, Trial = row.Trial, Measurement = row.Measurement.Value, CreatedAtUtc = now, UpdatedAtUtc = now });
+                changed++;
+            }
         }
         study.DatasetVersion++;
         study.UpdatedAtUtc = now;
         study.ConcurrencyToken = Guid.NewGuid();
+        study.UpdatedByUserId = audit.UserId;
+        audit.Add(db, auditAction, studyId, datasetVersion: study.DatasetVersion,
+            details: SaveDetails(import, changed, rows.Count(x => x.Measurement.HasValue)));
         try
         {
             await db.SaveChangesAsync(ct);

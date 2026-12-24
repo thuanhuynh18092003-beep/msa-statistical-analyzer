@@ -12,7 +12,7 @@ namespace MSA.Analyzer.Web.Pages.ARR;
 
 [RequestFormLimits(ValueCountLimit = 2010)]
 public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService files, ArrAnalysisService analysis,
-    ILogger<WorksheetModel> logger) : PageModel
+    MSA.Analyzer.Infrastructure.Auditing.AuditLog audit, ILogger<WorksheetModel> logger) : PageModel
 {
     public ArrWorksheet Worksheet { get; private set; } = null!;
     public IReadOnlyDictionary<string, string[]>? Draft { get; private set; }
@@ -109,6 +109,9 @@ public sealed class WorksheetModel(ArrWorksheetService service, ArrFileService f
             var xlsx = format == "xlsx";
             await files.WriteAsync(stream, xlsx,
                 template ? ArrFileService.TemplateAsync() : service.ExportAsync(studyId, ct), ct);
+            // TASK-035: sự kiện Worksheet.Export (giao dịch riêng, sau khi đọc xong dữ liệu) trước khi trả tệp.
+            await audit.RecordAsync(MSA.Analyzer.Core.Auditing.AuditActions.WorksheetExport, studyId,
+                details: new { kind = "ARR", format, template }, ct: ct);
             stream.Position = 0;
             var mime = xlsx ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv; charset=utf-8";
             return File(stream, mime, $"ARR-{(template ? "mau" : studyId.ToString("N"))}.{format}");

@@ -212,11 +212,17 @@ public sealed class IdentityMigrationTests
         {
             await db.GetService<IMigrator>().MigrateAsync(Previous);
             Assert.DoesNotContain(await db.Database.GetAppliedMigrationsAsync(), m => m.EndsWith(Target, StringComparison.Ordinal));
-            await Task026Data.GrrWithRunAsync(db, "MIG34-GRR");
-            await Task026Data.ArrWithRunAsync(db, "MIG34-ARR");
+        }
+        // TASK-035: dữ liệu dựng bằng dịch vụ trên CSDL tạm đủ lược đồ, chép sang lược đồ cũ đúng các cột cũ (LegacySchema).
+        await using var seedDatabase = await Task026Database.CreateAsync();
+        await using (var seed = seedDatabase.Context())
+        {
+            await Task026Data.GrrWithRunAsync(seed, "MIG34-GRR");
+            await Task026Data.ArrWithRunAsync(seed, "MIG34-ARR");
         }
         await using var connection = new SqliteConnection(database.ConnectionString);
         await connection.OpenAsync();
+        await MSA.Analyzer.Tests.Task035.LegacySchema.CopyIntersectingAsync(seedDatabase.FilePath, connection);
         var tablesBefore = await TablesAsync(connection);
         Assert.DoesNotContain(tablesBefore, t => t.StartsWith("AspNet", StringComparison.Ordinal));
         var before = new Dictionary<string, List<string>>();
@@ -224,7 +230,8 @@ public sealed class IdentityMigrationTests
             before[table] = await Task026Data.DumpAsync(connection, table);
         Assert.True(before["GrrAnalysisRuns"].Count >= 1 && before["ArrAnalysisRuns"].Count >= 1 && before["AnalysisStudies"].Count == 2);
 
-        await using (var db = database.Context()) await db.Database.MigrateAsync();
+        // TASK-035: chỉ áp đúng migration TASK-034 (migration sau thêm bảng AuditEvents, kiểm ở Task035).
+        await using (var db = database.Context()) await db.GetService<IMigrator>().MigrateAsync("20261221122641_AddIdentityAuthentication");
 
         var tablesAfter = await TablesAsync(connection);
         Assert.Equal(

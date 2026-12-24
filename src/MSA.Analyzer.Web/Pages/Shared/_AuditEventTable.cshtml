@@ -1,0 +1,47 @@
+@using MSA.Analyzer.Core.Auditing
+@model AuditEventTable
+@* TASK-035: bảng sự kiện kiểm toán dùng chung cho trang Nhật ký kiểm toán và thẻ Lịch sử thao tác. Thời điểm UTC, vi-VN (BUG-012). *@
+<div class="table-responsive">
+    <table class="table table-sm align-middle audit-table">
+        <thead>
+            <tr>
+                <th scope="col">Thời điểm (UTC)</th>
+                <th scope="col">Người thực hiện</th>
+                <th scope="col">Hành động</th>
+                <th scope="col">Kết quả</th>
+                @if (Model.ShowStudy) { <th scope="col">Nghiên cứu</th> }
+                <th scope="col">Run / phiên bản dữ liệu</th>
+                <th scope="col">Chi tiết</th>
+                <th scope="col">IP / Mã yêu cầu</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Model.Rows)
+            {
+                <tr data-audit-id="@row.Id" data-audit-action="@row.Action">
+                    <td class="text-nowrap">@DisplayFormat.UtcTimestamp(row.OccurredAtUtc)</td>
+                    <td>@ActorDisplay.Of(row)</td>
+                    <td>@AuditActions.DisplayName(row.Action)<small class="d-block text-muted"><code>@row.Action</code></small></td>
+                    <td><span class="badge @(row.Outcome == AuditOutcomes.Success ? "text-bg-success" : row.Outcome == AuditOutcomes.Denied ? "text-bg-warning" : "text-bg-danger")">@AuditOutcomes.DisplayName(row.Outcome)</span></td>
+                    @if (Model.ShowStudy)
+                    {
+                        <td>
+                            @if (row.StudyId is Guid studyId)
+                            {
+                                <a asp-page="/Studies/Details" asp-route-id="@studyId">@(row.StudyCode ?? studyId.ToString())</a>
+                            }
+                            else { <span class="text-muted">—</span> }
+                        </td>
+                    }
+                    <td class="small">
+                        @if (row.RunId is Guid runId) { <code title="@runId">@runId.ToString()[..8]</code> }
+                        @if (row.DatasetVersion is long version) { <span class="d-block">v@(version)</span> }
+                        @if (row.RunId is null && row.DatasetVersion is null) { <span class="text-muted">—</span> }
+                    </td>
+                    <td class="small"><code class="audit-details">@row.Details</code></td>
+                    <td class="small text-nowrap">@(row.ClientIp ?? "—")<small class="d-block text-muted"><code>@row.CorrelationId</code></small></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>

@@ -88,6 +88,8 @@ public sealed partial class PermissionDeclarationTests
         ["/Pages/Admin/Users/Edit.cshtml|OnPostSetActiveAsync"] = Permissions.UserManage,
         ["/Pages/Admin/Users/Edit.cshtml|OnPostUnlockAsync"] = Permissions.UserManage,
         ["/Pages/Admin/Users/Index.cshtml|OnGetAsync"] = Permissions.UserManage,
+        // TASK-035
+        ["/Pages/Audit/Index.cshtml|OnGetAsync"] = Permissions.AuditRead,
         ["/Pages/ARR/Import.cshtml|OnGetAsync"] = Permissions.WorksheetImport,
         ["/Pages/ARR/Import.cshtml|OnPostConfirmAsync"] = Permissions.WorksheetImport,
         ["/Pages/ARR/Import.cshtml|OnPostPreviewAsync"] = Permissions.WorksheetImport,

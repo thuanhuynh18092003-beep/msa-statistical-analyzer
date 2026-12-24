@@ -85,6 +85,8 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             ["/Pages/Admin/Users/Index.cshtml"] = new("/Admin/Users", Expect.MethodNotAllowed, HttpStatusCode.OK, Admin: true),
             ["/Pages/Admin/Users/Create.cshtml"] = new("/Admin/Users/Create", Expect.UnnamedPostHandler, HttpStatusCode.OK, Admin: true),
             ["/Pages/Admin/Users/Edit.cshtml"] = new($"/Admin/Users/{adminId}/Edit", Expect.NotFound, HttpStatusCode.OK, Admin: true),
+            // TASK-035
+            ["/Pages/Audit/Index.cshtml"] = new("/Audit", Expect.MethodNotAllowed, HttpStatusCode.OK, Admin: true),
         };
         Assert.Equal(CompiledPages(), cases.Keys.Order(StringComparer.Ordinal).ToArray());
 
@@ -122,7 +124,7 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             Assert.Null(response.Content.Headers.ContentDisposition);
             checkedUrls++;
         }
-        Assert.Equal(18 * 4, checkedUrls);
+        Assert.Equal(19 * 4, checkedUrls); // TASK-035: +1 trang /Audit (chỉ GET)
         await using (var db = App.CreateDbContext())
             Assert.Equal((studies, records), (await db.AnalysisStudies.CountAsync(), (long)await db.ReportRecords.CountAsync()));
 

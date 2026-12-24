@@ -23,6 +23,7 @@ else
                     <th scope="col">Thời điểm chạy (UTC)</th>
                     <th scope="col">Phiên bản dữ liệu</th>
                     <th scope="col">Phiên bản thuật toán</th>
+                    <th scope="col">Người thực hiện</th>
                     <th scope="col">Trạng thái</th>
                     <th scope="col">Kết quả</th>
                 </tr>
@@ -34,6 +35,7 @@ else
                         <td>@DisplayFormat.UtcTimestamp(run.ExecutedAtUtc)</td>
                         <td>@run.DatasetVersion.ToString(culture)</td>
                         <td>@run.AlgorithmVersion</td>
+                        <td>@ActorDisplay.Of(run.ExecutedByUserId, Model.Users)</td>
                         <td>@(run.IsHistorical ? "Lịch sử" : "Hiện hành")</td>
                         <td><a asp-page="./Results" asp-route-studyId="@Model.StudyId" asp-route-resultId="@run.RunId">Xem kết quả</a></td>
                     </tr>

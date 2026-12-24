@@ -5,6 +5,7 @@ using MSA.Analyzer.Core.ARR;
 using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Core.Models;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Infrastructure.Auditing;
 using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Infrastructure.Entities;
 
@@ -13,10 +14,12 @@ namespace MSA.Analyzer.Infrastructure.Services;
 public sealed record ArrAnalysisView(ArrAnalysisRun Run, bool IsHistorical, AttributeResult Result);
 
 /// <param name="limiter">Bộ giới hạn phân tích đồng thời (singleton qua DI). <c>null</c>: không giới hạn (dùng khi tạo trực tiếp).</param>
+/// <param name="audit">TASK-035: người thực hiện và nhật ký kiểm toán (DI). <c>null</c>: <see cref="AuditTrail.Unattended"/>.</param>
 public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService worksheet,
-    IAttributeAgreementCalculator calculator, AnalysisConcurrencyLimiter? limiter = null)
+    IAttributeAgreementCalculator calculator, AnalysisConcurrencyLimiter? limiter = null, AuditTrail? audit = null)
 {
     private const string NotFoundMessage = "Không tìm thấy nghiên cứu AR&R.";
+    private readonly AuditTrail audit = audit ?? AuditTrail.Unattended;
 
     /// <summary>
     /// ADR-003 §4.1 (TASK-031): phân tích ba pha như <see cref="GrrWorksheetService.AnalyzeAsync"/>. Bootstrap AR&amp;R
@@ -48,14 +51,16 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
             payload = limiter is null ? Compute(input) : await limiter.RunAsync(() => Compute(input), ct);
         ct.ThrowIfCancellationRequested();
 
-        return await AnalysisTransactions.WriteRunAsync(db, id, StudyType.Arr, NotFoundMessage, token, version,
+        return await AnalysisTransactions.WriteRunAsync(db, audit, id, StudyType.Arr, NotFoundMessage, token, version,
+            AttributeResult.AlgorithmVersion,
             () => FindRunAsync(id, token, ct),
             payload is null ? null : () =>
             {
                 var run = new ArrAnalysisRun
                 {
                     Id = Guid.NewGuid(), StudyId = id, SnapshotToken = token, DatasetVersion = version,
-                    ExecutedAtUtc = DateTime.UtcNow, AlgorithmVersion = AttributeResult.AlgorithmVersion, Payload = payload
+                    ExecutedAtUtc = DateTime.UtcNow, AlgorithmVersion = AttributeResult.AlgorithmVersion, Payload = payload,
+                    ExecutedByUserId = audit.UserId
                 };
                 db.ArrAnalysisRuns.Add(run);
                 return run.Id;

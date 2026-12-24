@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Core.Auditing;
 using MSA.Analyzer.Infrastructure.Entities;
 
 namespace MSA.Analyzer.Infrastructure.Services;
@@ -109,7 +110,10 @@ public sealed partial class ArrWorksheetService
                 else db.ArrAssessments.Add(entity);
             }
         }
-        if (await CommitChangesAsync(study, ct)) await transaction.CommitAsync(ct);
+        var imported = file.Rows.Count(x => x.Decision.HasValue);
+        await CommitChangesAsync(study, AuditActions.WorksheetImportConfirm,
+            changed => new { kind = "ARR", importedRows = imported, overwrite, changedCells = changed }, ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async IAsyncEnumerable<ArrFileRow> ExportAsync(Guid studyId,

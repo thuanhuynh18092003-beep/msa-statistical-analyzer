@@ -44,8 +44,26 @@ else if (GrrConfigurationLimits.IsBelowRecommended(Model.Study.Type, Model.Study
     <div class="col-lg-4">
         <section class="panel detail-panel">
             <div class="panel-heading"><div><span class="eyebrow">Theo dõi</span><h2>Thông tin bản ghi</h2></div></div>
-            <dl class="detail-list"><div><dt>Phiên bản dữ liệu</dt><dd>v@(Model.Study.DatasetVersion)</dd></div><div><dt>Ngày tạo</dt><dd>@Model.Study.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd></div><div><dt>Cập nhật gần nhất</dt><dd>@Model.Study.UpdatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd></div></dl>
+            <dl class="detail-list"><div><dt>Phiên bản dữ liệu</dt><dd>v@(Model.Study.DatasetVersion)</dd></div><div><dt>Ngày tạo</dt><dd>@Model.Study.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd></div><div><dt>Cập nhật gần nhất</dt><dd>@Model.Study.UpdatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</dd></div><div><dt>Người tạo</dt><dd id="study-created-by">@Model.CreatedBy</dd></div><div><dt>Người cập nhật gần nhất</dt><dd id="study-updated-by">@Model.UpdatedBy</dd></div></dl>
         </section>
     </div>
 </div>
 <partial name="_IssuedReports" model="Model.IssuedReports" />
+@if (Model.AuditRows is { } auditRows)
+{
+    @* TASK-035 (ADR-002 §4.6 quy tắc 4): thẻ Lịch sử thao tác, chỉ cho người có audit.read. *@
+    <section class="panel detail-panel mt-4" id="study-audit">
+        <div class="panel-heading">
+            <div><span class="eyebrow">Nhật ký kiểm toán</span><h2>Lịch sử thao tác</h2></div>
+            <a class="btn btn-sm btn-light border" asp-page="/Audit/Index" asp-route-StudyId="@Model.Study.Id">Xem tất cả (@Model.AuditTotal.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")))</a>
+        </div>
+        @if (auditRows.Count == 0)
+        {
+            <p class="text-muted mb-0" id="study-audit-empty">Chưa có thao tác nào được ghi cho nghiên cứu này. Thao tác trước khi có đăng nhập không có trong nhật ký.</p>
+        }
+        else
+        {
+            <partial name="_AuditEventTable" model="new AuditEventTable(auditRows, false)" />
+        }
+    </section>
+}

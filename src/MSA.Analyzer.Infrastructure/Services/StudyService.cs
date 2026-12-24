@@ -2,13 +2,18 @@ using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Core.Interfaces;
 using MSA.Analyzer.Core.Studies;
+using MSA.Analyzer.Core.Auditing;
+using MSA.Analyzer.Infrastructure.Auditing;
 using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Infrastructure.Entities;
 
 namespace MSA.Analyzer.Infrastructure.Services;
 
-public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
+/// <param name="audit">TASK-035: người thực hiện và nhật ký kiểm toán (DI). <c>null</c> (tạo trực tiếp): <see cref="AuditTrail.Unattended"/>.</param>
+public sealed class StudyService(AnalyzerDbContext dbContext, AuditTrail? audit = null) : IStudyService
 {
+    private readonly AuditTrail audit = audit ?? AuditTrail.Unattended;
+
     public async Task<PagedResult<StudySummary>> SearchAsync(
         StudyQuery query,
         CancellationToken cancellationToken = default)
@@ -66,7 +71,11 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
                 study.ConcurrencyToken,
                 study.ModelCode,
                 study.ProcessCode,
-                study.ProcessName))
+                study.ProcessName)
+            {
+                CreatedByUserId = study.CreatedByUserId,
+                UpdatedByUserId = study.UpdatedByUserId
+            })
             .SingleOrDefaultAsync(cancellationToken);
 
     public async Task<Guid> CreateAsync(
@@ -97,11 +106,16 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
             ConcurrencyToken = Guid.NewGuid(),
+            CreatedByUserId = audit.UserId,
+            UpdatedByUserId = audit.UserId,
             Configuration = CreateConfiguration(request)
         };
 
         await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
         dbContext.AnalysisStudies.Add(study);
+        // TASK-035: sự kiện kiểm toán trong cùng giao dịch (rollback thì không có sự kiện).
+        audit.Add(dbContext, AuditActions.StudyCreate, study.Id, datasetVersion: study.DatasetVersion,
+            details: new { code = study.Code, type = study.Type.ToString(), configuration = ConfigurationSummary(study.Configuration) });
         await SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return study.Id;
@@ -155,6 +169,7 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
             study.Configuration.UpperSpecificationLimit != request.UpperSpecificationLimit ||
             !string.Equals(study.Configuration.AnalysisMethod, request.AnalysisMethod.Trim(), StringComparison.Ordinal);
 
+        var before = Describe(study);
         study.Code = code;
         study.Name = request.ProcessName.Trim();
         study.ModelCode = request.ModelCode.Trim();
@@ -164,9 +179,12 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
         study.Description = NormalizeOptional(request.Description);
         study.UpdatedAtUtc = DateTime.UtcNow;
         study.ConcurrencyToken = Guid.NewGuid();
+        study.UpdatedByUserId = audit.UserId;
         ApplyConfiguration(study.Configuration, request);
 
         await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
+        audit.Add(dbContext, AuditActions.StudyEdit, study.Id, datasetVersion: study.DatasetVersion,
+            details: new { code = study.Code, changes = Changes(before, Describe(study)), analysisInputsChanged });
         await SaveChangesAsync(cancellationToken);
         if (analysisInputsChanged)
         {
@@ -215,6 +233,8 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
             ConcurrencyToken = Guid.NewGuid(),
+            CreatedByUserId = audit.UserId,
+            UpdatedByUserId = audit.UserId,
             Configuration = new StudyConfiguration
             {
                 NumberOfParts = source.Configuration.NumberOfParts,
@@ -229,6 +249,8 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
 
         await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
         dbContext.AnalysisStudies.Add(copy);
+        audit.Add(dbContext, AuditActions.StudyDuplicate, copy.Id, datasetVersion: copy.DatasetVersion,
+            details: new { code = copy.Code, sourceStudyId = source.Id, sourceCode = source.Code });
         await SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return copy.Id;
@@ -247,8 +269,10 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
         study.IsArchived = true;
         study.UpdatedAtUtc = DateTime.UtcNow;
         study.ConcurrencyToken = Guid.NewGuid();
+        study.UpdatedByUserId = audit.UserId;
 
         await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
+        audit.Add(dbContext, AuditActions.StudyArchive, study.Id, datasetVersion: study.DatasetVersion, details: new { code = study.Code });
         await SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
@@ -386,4 +410,32 @@ public sealed class StudyService(AnalyzerDbContext dbContext) : IStudyService
         throw new StudyOperationException("Không thể tạo mã nội bộ cho nghiên cứu.");
     }
     private static string? NormalizeOptional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static object ConfigurationSummary(StudyConfiguration c) => new
+    {
+        parts = c.NumberOfParts, appraisers = c.NumberOfAppraisers, trials = c.NumberOfTrials, unit = c.MeasurementUnit,
+        method = c.AnalysisMethod, lsl = c.LowerSpecificationLimit, usl = c.UpperSpecificationLimit
+    };
+
+    /// <summary>
+    /// TASK-035 (ADR-002 §4.6): giá trị mô tả và cấu hình của Study để ghi "trường đã đổi (cũ/mới)". Mô tả (tới 2.000 ký tự) chỉ ghi
+    /// "đã đổi", không ghi nội dung, để chi tiết sự kiện nằm trong 4 KB.
+    /// </summary>
+    private static Dictionary<string, string?> Describe(AnalysisStudy s) => new(StringComparer.Ordinal)
+    {
+        ["Code"] = s.Code, ["Name"] = s.Name, ["ModelCode"] = s.ModelCode, ["ProcessCode"] = s.ProcessCode, ["ProcessName"] = s.ProcessName,
+        ["Type"] = s.Type.ToString(), ["Description"] = s.Description,
+        ["NumberOfParts"] = Invariant(s.Configuration.NumberOfParts), ["NumberOfAppraisers"] = Invariant(s.Configuration.NumberOfAppraisers),
+        ["NumberOfTrials"] = Invariant(s.Configuration.NumberOfTrials), ["MeasurementUnit"] = s.Configuration.MeasurementUnit,
+        ["AnalysisMethod"] = s.Configuration.AnalysisMethod, ["LowerSpecificationLimit"] = Invariant(s.Configuration.LowerSpecificationLimit),
+        ["UpperSpecificationLimit"] = Invariant(s.Configuration.UpperSpecificationLimit)
+    };
+
+    private static List<object> Changes(Dictionary<string, string?> before, Dictionary<string, string?> after) =>
+        before.Where(x => !string.Equals(x.Value, after[x.Key], StringComparison.Ordinal))
+            .Select(x => x.Key == "Description" ? (object)new { field = x.Key, changed = true }
+                : new { field = x.Key, oldValue = x.Value, newValue = after[x.Key] })
+            .ToList();
+
+    private static string? Invariant(IFormattable? value) => value?.ToString(null, System.Globalization.CultureInfo.InvariantCulture);
 }

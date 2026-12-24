@@ -7,11 +7,14 @@ using MSA.Analyzer.Web.Security;
 
 namespace MSA.Analyzer.Web.Pages.GRR;
 
-public sealed class HistoryModel(GrrWorksheetService service) : PageModel
+public sealed class HistoryModel(GrrWorksheetService service, MSA.Analyzer.Infrastructure.Auditing.AuditQueryService audit) : PageModel
 {
     public Guid StudyId { get; private set; }
     public int PageNumber { get; private set; }
     public GrrHistoryPage History { get; private set; } = null!;
+    /// <summary>TASK-035: tên người chạy của các run trên trang.</summary>
+    public IReadOnlyDictionary<string, MSA.Analyzer.Infrastructure.Auditing.UserLabel> Users { get; private set; } =
+        new Dictionary<string, MSA.Analyzer.Infrastructure.Auditing.UserLabel>();
 
     [RequirePermission(Permissions.StudyRead)]
     public async Task<IActionResult> OnGetAsync(Guid studyId, CancellationToken ct, int pageNumber = 1)
@@ -25,6 +28,7 @@ public sealed class HistoryModel(GrrWorksheetService service) : PageModel
         StudyId = studyId;
         PageNumber = pageNumber;
         History = history;
+        Users = await audit.UserLabelsAsync(history.Entries.Select(x => x.ExecutedByUserId), ct);
         return Page();
     }
 }

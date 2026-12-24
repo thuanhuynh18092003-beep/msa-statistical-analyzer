@@ -29,10 +29,18 @@
                     <a class="nav-link @(Context.Request.Path.StartsWithSegments("/ARR") ? "active" : null)" asp-page="/ARR/Index"><span class="nav-icon">A</span>Phân tích AR&amp;R</a>
                     <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Reports") ? "active" : null)" asp-page="/Reports/Index"><span class="nav-icon">B</span>Báo cáo</a>
                     }
-                    @if (User.HasPermission(Permissions.UserManage) && !User.MustChangePassword())
+                    @if ((User.HasPermission(Permissions.UserManage) || User.HasPermission(Permissions.AuditRead)) && !User.MustChangePassword())
                     {
                     <span class="nav-section mt-4">Quản trị</span>
+                    @if (User.HasPermission(Permissions.UserManage))
+                    {
                     <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Admin/Users") ? "active" : null)" asp-page="/Admin/Users/Index" id="nav-admin-users"><span class="nav-icon">U</span>Người dùng</a>
+                    }
+                    @if (User.HasPermission(Permissions.AuditRead))
+                    {
+                    @* TASK-035: Nhật ký kiểm toán (audit.read: Quản trị, Người phê duyệt). *@
+                    <a class="nav-link @(Context.Request.Path.StartsWithSegments("/Audit") ? "active" : null)" asp-page="/Audit/Index" id="nav-audit"><span class="nav-icon">K</span>Nhật ký kiểm toán</a>
+                    }
                     }
                 </nav>
                 <div class="sidebar-status mt-auto">

@@ -14,7 +14,10 @@ public static class ReportVersionDisplay
 
     public static string Code(ReportVersionRow row) => row.ReportCode ?? $"BC{row.ReportVersion:000} (dữ liệu cũ)";
 
-    public static string Creator(ReportVersionRow row) => row.GeneratedByUserId ?? (row.IsLegacy ? LegacyCreator : UnknownCreator);
+    /// <summary>TASK-035: người phát hành theo tên hiển thị (tên đăng nhập); null giữ nhãn TASK-026.</summary>
+    public static string Creator(ReportVersionRow row) => row.GeneratedByUserId is null
+        ? (row.IsLegacy ? LegacyCreator : UnknownCreator)
+        : ActorDisplay.Label(row.GeneratedByDisplayName, row.GeneratedByUserName ?? row.GeneratedByUserId);
 
     public static string Format(ReportVersionRow row) => row.Format switch
     {

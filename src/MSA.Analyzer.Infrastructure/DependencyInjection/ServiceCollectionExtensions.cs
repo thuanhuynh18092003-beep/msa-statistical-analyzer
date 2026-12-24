@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using MSA.Analyzer.Infrastructure.Auditing;
 using MSA.Analyzer.Infrastructure.Data;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Infrastructure.Identity;
@@ -51,6 +52,12 @@ public static class ServiceCollectionExtensions
         services.AddAnalyzerIdentityCore();
         services.TryAddScoped<MSA.Analyzer.Core.Security.ICurrentUser, NoCurrentUser>();
         services.AddScoped<UserAdministrationService>();
+        // TASK-035 (ADR-002 §4.6): nhật ký kiểm toán. Tầng Web đăng ký IAuditRequestContext đọc từ HttpContext (IP, mã yêu cầu).
+        services.TryAddScoped<MSA.Analyzer.Core.Auditing.IAuditRequestContext>(_ => NoAuditRequestContext.Instance);
+        services.AddScoped<AuditTrail>();
+        services.AddScoped<AuditLog>();
+        services.TryAddSingleton<AuditFailureThrottle>();
+        services.AddScoped<AuditQueryService>();
 
         return services;
     }

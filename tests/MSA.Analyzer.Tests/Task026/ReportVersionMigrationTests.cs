@@ -28,10 +28,15 @@ public sealed class ReportVersionMigrationTests
         Directory.CreateDirectory(database.Directory);
         Guid grr, grrOld, grrNew, arr, arrRun, archived;
         Guid legacyGrr = Guid.NewGuid(), legacyArr = Guid.NewGuid();
+        // TASK-035: dữ liệu dựng bằng dịch vụ trên CSDL tạm đủ lược đồ, chép sang lược đồ cũ đúng các cột cũ (LegacySchema).
         await using (var db = database.Context())
         {
             await db.GetService<IMigrator>().MigrateAsync(Previous);
             Assert.DoesNotContain(await db.Database.GetAppliedMigrationsAsync(), m => m.EndsWith(Target, StringComparison.Ordinal));
+        }
+        await using var seedDatabase = await Task026Database.CreateAsync();
+        await using (var db = seedDatabase.Context())
+        {
             (grr, grrOld) = await Task026Data.GrrWithRunAsync(db, "MIG-GRR");
             grrNew = await Task026Data.AnalyzeGrrAsync(db, grr, 6.5m);
             (arr, arrRun) = await Task026Data.ArrWithRunAsync(db, "MIG-ARR");
@@ -46,6 +51,7 @@ public sealed class ReportVersionMigrationTests
 
         await using var connection = new SqliteConnection(database.ConnectionString);
         await connection.OpenAsync();
+        await MSA.Analyzer.Tests.Task035.LegacySchema.CopyIntersectingAsync(seedDatabase.FilePath, connection);
         var tables = await TablesAsync(connection);
         Assert.DoesNotContain("ReportRecordContents", tables);
         var before = new Dictionary<string, List<string>>();
@@ -56,7 +62,8 @@ public sealed class ReportVersionMigrationTests
         Assert.True(before["GrrAnalysisRuns"].Count == 2 && before["ArrAnalysisRuns"].Count == 2);
         SaveEvidence(connection, "task026-before.db");
 
-        await using (var db = database.Context()) await db.Database.MigrateAsync();
+        // TASK-035: so dòng ngay sau đúng migration TASK-026 (migration TASK-035 thêm cột người thực hiện, kiểm ở Task035).
+        await using (var db = database.Context()) await db.GetService<IMigrator>().MigrateAsync("20261214142632_" + Target);
 
         // Không mất/đổi dòng nào; dòng ReportRecords cũ giữ nguyên 5 cột cũ, các cột mới đều NULL.
         foreach (var (table, rows) in before) Assert.Equal(rows, await Task026Data.DumpAsync(connection, table));
@@ -68,6 +75,7 @@ public sealed class ReportVersionMigrationTests
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('" + string.Join("','", ReportVersionTriggers.Names) + "')"));
         await AssertIntegrityAsync(connection);
         SaveEvidence(connection, "task026-after.db");
+        await using (var db = database.Context()) await db.Database.MigrateAsync();
 
         // Dòng cũ: nhãn "dữ liệu cũ", không có tệp, tải lại trả null (404 ở tầng Web). Phát hành mới tiếp số sau dòng cũ.
         await using (var db = database.Context())
@@ -105,7 +113,9 @@ public sealed class ReportVersionMigrationTests
             Assert.Equal(0, await Task026Data.ScalarAsync(down, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'"));
             Assert.Equal(0, await Task026Data.ScalarAsync(down, "SELECT COUNT(*) FROM pragma_table_info('ReportRecords') WHERE name = 'ReportCode'"));
             Assert.Equal(5, await Task026Data.ScalarAsync(down, "SELECT COUNT(*) FROM ReportRecords"));
-            foreach (var (table, rows) in before.Where(x => x.Key is not "AnalysisStudies")) Assert.Equal(rows, await Task026Data.DumpAsync(down, table));
+            // TASK-035: Down của migration TASK-035 dựng lại bảng run (SQLite) nên thứ tự cột có thể khác; so theo tập cột=giá trị của từng dòng.
+            static List<string> Columns(IEnumerable<string> dump) => dump.Select(r => string.Join("|", r.Split('|').Order(StringComparer.Ordinal))).Order(StringComparer.Ordinal).ToList();
+            foreach (var (table, rows) in before.Where(x => x.Key is not "AnalysisStudies")) Assert.Equal(Columns(rows), Columns(await Task026Data.DumpAsync(down, table)));
             await AssertIntegrityAsync(down);
         }
         SqliteConnection.ClearAllPools();
