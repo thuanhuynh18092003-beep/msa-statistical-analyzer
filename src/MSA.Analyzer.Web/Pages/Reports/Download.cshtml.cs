@@ -35,6 +35,9 @@ public sealed class DownloadModel(ReportVersionService reports) : PageModel
         {
             // Service đã ghi log Error kèm hai giá trị hash.
             Response.StatusCode = StatusCodes.Status500InternalServerError;
+            // DEV-FIX-034A (BUG-048): trang lỗi có bố cục (form Đăng xuất có antiforgery); dùng giá trị Antiforgery yêu cầu, không Warning.
+            // Phản hồi tệp ở trên giữ nguyên "no-store" (không có form).
+            Hosting.NoCacheHeaders.Apply(Response);
             IntegrityFailed = true;
             return Page();
         }

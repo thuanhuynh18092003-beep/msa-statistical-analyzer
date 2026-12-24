@@ -41,31 +41,42 @@
     <input type="hidden" asp-for="WorksheetMarker" value="complete" />
     <input type="hidden" asp-for="Token" />
     <div asp-validation-summary="ModelOnly" class="text-danger mb-2"></div>
-    <div class="d-flex gap-2 mb-3"><button type="button" class="btn btn-light border" id="generate">Tạo dòng theo cấu hình</button>@if (User.HasPermission(Permissions.WorksheetEdit)) { <button type="submit" class="btn btn-primary app-button">Lưu bản nháp</button> }<a class="btn btn-light border" asp-page="/GRR/Worksheet" asp-route-studyId="@Model.StudyId" id="reload">Tải lại</a><button type="submit" asp-page-handler="Validate" class="btn btn-light border" id="validate">Kiểm tra dữ liệu đã lưu</button><span id="save-state" class="align-self-center">@(Model.ModelState.IsValid ? "Đã lưu" : "Lưu thất bại hoặc dữ liệu không hợp lệ")</span></div>
+    <div class="d-flex gap-2 mb-3"><button type="button" class="btn btn-light border" id="generate">Tạo dòng theo cấu hình</button>@if (User.HasPermission(Permissions.WorksheetEdit)) { <button type="submit" class="btn btn-primary app-button">Lưu bản nháp</button> }<a class="btn btn-light border" asp-page="/GRR/Worksheet" asp-route-studyId="@Model.StudyId" id="reload">Tải lại</a>@if (User.HasPermission(Permissions.WorksheetEdit)) { <button type="submit" asp-page-handler="Validate" class="btn btn-light border" id="validate">Kiểm tra dữ liệu đã lưu</button> }<span id="save-state" class="align-self-center">@(Model.ModelState.IsValid ? "Đã lưu" : "Lưu thất bại hoặc dữ liệu không hợp lệ")</span></div>
     <p class="small text-muted mb-2">Nhập số thập phân bằng dấu chấm (ví dụ: 10.125); không dùng dấu phân nhóm hàng nghìn.</p>
     <div class="table-responsive panel worksheet-scroll"><table class="table table-sm table-hover mb-0 worksheet-table"><thead class="table-light sticky-top"><tr><th>Dòng</th><th>Chi tiết</th><th>Người vận hành</th><th>Lần thử</th><th>Số đo (@Model.Unit)</th></tr></thead><tbody>
     @for (var i = 0; i < Model.Rows.Count; i++) { <tr><td>@(i+1)</td><td>@Model.Rows[i].PartId</td><td>@Model.Rows[i].OperatorId</td><td>@Model.Rows[i].Trial</td><td><input class="form-control form-control-sm measurement" name="Measurements[@i]" value="@Model.Measurements.ElementAtOrDefault(i)" inputmode="decimal" autocomplete="off" aria-label="Số đo dòng @(i+1)" />@{ var measurementError = Model.MeasurementError(i); }<span class="text-danger small @(measurementError is null ? "field-validation-valid" : "field-validation-error")" data-valmsg-for="Measurements[@i]" data-valmsg-replace="true">@measurementError</span></td></tr> }
     </tbody></table></div>
 </form>
+    // DEV-FIX-034A (BUG-050): chỉ dựng form POST Xem trước khi có quyền worksheet.import; liên kết xuất khi có worksheet.export;
+    // không có quyền nào thì không dựng khối này.
+    var canImport = User.HasPermission(Permissions.WorksheetImport);
+    var canExport = User.HasPermission(Permissions.WorksheetExport);
+    async Task ExportLinks()
+    {
+        <a class="btn btn-light border" asp-page-handler="Export" asp-route-studyId="@Model.StudyId" asp-route-format="csv">Xuất CSV</a>
+        <a class="btn btn-light border" asp-page-handler="Export" asp-route-studyId="@Model.StudyId" asp-route-format="xlsx">Xuất XLSX</a>
+        <a class="btn btn-light border" asp-page-handler="Template" asp-route-studyId="@Model.StudyId">Tải file mẫu</a>
+    }
+@if (canImport || canExport || Model.ImportPreview is not null) {
 <section class="panel p-3 mt-3"><h2 class="h5">Nhập và xuất dữ liệu</h2>
+@if (canImport)
+{
 <form method="post" enctype="multipart/form-data" asp-page-handler="Preview" asp-route-studyId="@Model.StudyId" id="import-form" data-max-bytes="@MSA.Analyzer.Infrastructure.Services.GrrFileService.MaxBytes" class="d-flex flex-wrap gap-2 align-items-center">
-  @if (User.HasPermission(Permissions.WorksheetImport))
-  {
   <input type="hidden" name="Token" value="@Model.Token" /><input asp-for="ImportFile" type="file" accept=".csv,.xlsx" class="form-control import-file-input" />
   <button class="btn btn-primary" type="submit">Xem trước tệp</button>
-  }
-  @if (User.HasPermission(Permissions.WorksheetExport))
-  {
-  <a class="btn btn-light border" asp-page-handler="Export" asp-route-studyId="@Model.StudyId" asp-route-format="csv">Xuất CSV</a>
-  <a class="btn btn-light border" asp-page-handler="Export" asp-route-studyId="@Model.StudyId" asp-route-format="xlsx">Xuất XLSX</a>
-  <a class="btn btn-light border" asp-page-handler="Template" asp-route-studyId="@Model.StudyId">Tải file mẫu</a>
-  }
+  @if (canExport) { await ExportLinks(); }
 </form>
+}
+else if (canExport)
+{
+<div class="d-flex flex-wrap gap-2 align-items-center" id="export-actions">@{ await ExportLinks(); }</div>
+}
 @if (Model.ImportPreview is not null) {
  <div class="mt-3"><strong>@Model.ImportFileName</strong>: Tổng @Model.ImportPreview.TotalRows dòng, @Model.ImportPreview.ValidRows hợp lệ, @Model.ImportPreview.InvalidRows không hợp lệ (gồm @Model.ImportPreview.DuplicateRows dòng trùng trong tệp), @Model.ImportPreview.Conflicts xung đột với dữ liệu đã lưu.</div>
  @foreach (var error in Model.ImportPreview.Errors.Take(20)) { <div class="text-danger">@error</div> }
  @if (Model.ImportKey is not null) { <form method="post" asp-page-handler="Confirm" asp-route-studyId="@Model.StudyId" class="mt-2"><input type="hidden" name="importKey" value="@Model.ImportKey" /><input type="hidden" name="Token" value="@Model.Token" /><label><input type="checkbox" name="replaceExisting" value="true" /> Cho phép ghi đè các số đo đã lưu có xung đột</label><div class="mt-2"><button class="btn btn-primary" type="submit">Xác nhận nhập</button> <a class="btn btn-light border" asp-page="/GRR/Worksheet" asp-route-studyId="@Model.StudyId">Hủy</a></div></form> }
 }
 </section>
+}
 <script src="~/js/pages/grr-worksheet.js" asp-append-version="true"></script>
 }

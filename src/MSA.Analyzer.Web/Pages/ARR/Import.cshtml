@@ -13,10 +13,14 @@
         Nhập <code>OK</code> hoặc <code>NG</code>. Để trống Decision để bỏ qua khóa. Mỗi khóa chỉ xuất hiện một lần.</p>
     <p>Giới hạn nhập 5 MiB và 10.000 dòng dữ liệu. XLSX tối đa 32 MiB sau giải nén và 256 mục đóng gói.
         Tệp vượt giới hạn phải chia nhỏ. Công thức, macro và liên kết ngoài không được hỗ trợ.</p>
+    @* DEV-FIX-034A (BUG-050): tải mẫu là handler Download của Worksheet AR&R, cần worksheet.export. *@
+    @if (User.HasPermission(Permissions.WorksheetExport))
+    {
     <p class="d-flex gap-3">
         <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@Model.StudyId" asp-route-format="csv" asp-route-template="true">Mẫu CSV</a>
         <a asp-page="./Worksheet" asp-page-handler="Download" asp-route-studyId="@Model.StudyId" asp-route-format="xlsx" asp-route-template="true">Mẫu XLSX</a>
     </p>
+    }
     <form method="post" enctype="multipart/form-data" asp-page-handler="Preview" asp-route-studyId="@Model.StudyId" id="arr-preview-form" data-max-bytes="@MSA.Analyzer.Infrastructure.Services.ArrFileService.MaximumBytes">
         <input type="hidden" asp-for="Token" />
         <label asp-for="Upload" class="form-label">Tệp dữ liệu</label>

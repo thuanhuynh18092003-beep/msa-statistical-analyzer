@@ -19,7 +19,26 @@ public static class PagePermissions
     public static readonly IReadOnlySet<string> AllowedWhilePasswordChangePending =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "/Account/ChangePassword", "/Account/Logout" };
 
-    private static readonly ConcurrentDictionary<(CompiledPageActionDescriptor Page, string Method), Requirement> Cache = new();
+    /// <summary>
+    /// DEV-FIX-034A (BUG-047): bảng tra quyền tính sẵn cho từng trang. Khóa bộ đệm <b>chỉ</b> là trang (số trang của ứng dụng hữu hạn);
+    /// trong bảng chỉ có phương thức HTTP và tên handler <b>có thật</b> của trang. Tên handler hay phương thức HTTP lạ do máy khách gửi chỉ
+    /// được dùng để tra, không bao giờ được thêm vào bộ đệm, nên bộ nhớ không tăng theo yêu cầu (trước đây khóa gồm cả chuỗi do máy khách gửi).
+    /// </summary>
+    private static readonly ConcurrentDictionary<CompiledPageActionDescriptor, PageTable> Tables = new();
+
+    private static readonly Requirement DeferRequirement = new([], Deny: false, Defer: true);
+
+    private sealed class PageTable
+    {
+        /// <summary>Yêu cầu cấp trang theo phương thức (GET luôn có; phương thức khác chỉ khi trang có handler cho nó).</summary>
+        public required IReadOnlyDictionary<string, Requirement> ByMethod { get; init; }
+        /// <summary>Phương thức → tên handler thật (không phân biệt hoa thường) → yêu cầu.</summary>
+        public required IReadOnlyDictionary<string, IReadOnlyDictionary<string, Requirement>> ByHandler { get; init; }
+        /// <summary>Phương thức → yêu cầu của handler không tên (<c>OnPost</c>, <c>OnGetAsync</c>…).</summary>
+        public required IReadOnlyDictionary<string, Requirement> Unnamed { get; init; }
+
+        public int EntryCount => ByMethod.Count + Unnamed.Count + ByHandler.Values.Sum(h => h.Count);
+    }
 
     /// <summary>
     /// Yêu cầu quyền cấp trang cho một phương thức HTTP: hợp các quyền của mọi handler cùng phương thức (<see cref="Permissions"/>),
@@ -36,39 +55,78 @@ public static class PagePermissions
         page.HandlerTypeInfo.GetCustomAttribute<RequirePermissionAttribute>()?.Permissions ??
         page.PageTypeInfo.GetCustomAttribute<RequirePermissionAttribute>()?.Permissions;
 
-    public static Requirement ForMethod(CompiledPageActionDescriptor page, string method) =>
-        Cache.GetOrAdd((page, HttpMethods.IsHead(method) ? HttpMethods.Get : method.ToUpperInvariant()), static key =>
-        {
-            var handlers = key.Page.HandlerMethods.Where(h => string.Equals(h.HttpMethod, key.Method, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (handlers.Count == 0)
-            {
-                if (key.Method != HttpMethods.Get) return new([], Deny: false, Defer: true);
-                return OfPage(key.Page) is { } declared ? new(declared, false, false) : new([], Deny: true, Defer: false);
-            }
-            var union = handlers.Select(OfHandler).Where(p => p is not null).SelectMany(p => p!).Distinct(StringComparer.Ordinal).ToList();
-            return union.Count == 0 ? new([], Deny: true, Defer: false) : new(union, false, false);
-        });
+    private static string NormalizeMethod(string method) => HttpMethods.IsHead(method) ? HttpMethods.Get : method;
 
-    private static readonly ConcurrentDictionary<(CompiledPageActionDescriptor Page, string Method, string Handler), Requirement> HandlerCache = new();
+    private static PageTable TableOf(CompiledPageActionDescriptor page) => Tables.GetOrAdd(page, Build);
+
+    private static PageTable Build(CompiledPageActionDescriptor page)
+    {
+        var byMethod = new Dictionary<string, Requirement>(StringComparer.OrdinalIgnoreCase);
+        var byHandler = new Dictionary<string, IReadOnlyDictionary<string, Requirement>>(StringComparer.OrdinalIgnoreCase);
+        var unnamed = new Dictionary<string, Requirement>(StringComparer.OrdinalIgnoreCase);
+        var methods = page.HandlerMethods.Select(h => h.HttpMethod).Append(HttpMethods.Get).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var method in methods)
+        {
+            var handlers = page.HandlerMethods.Where(h => string.Equals(h.HttpMethod, method, StringComparison.OrdinalIgnoreCase)).ToList();
+            byMethod[method] = MethodRequirement(page, method, handlers);
+            var named = new Dictionary<string, Requirement>(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in handlers.Where(h => !string.IsNullOrEmpty(h.Name)).GroupBy(h => h.Name!, StringComparer.OrdinalIgnoreCase))
+                named[group.Key] = Exact(group);
+            if (named.Count > 0) byHandler[method] = named;
+            var plain = handlers.Where(h => string.IsNullOrEmpty(h.Name)).ToList();
+            if (plain.Count > 0) unnamed[method] = Exact(plain);
+        }
+        return new PageTable { ByMethod = byMethod, ByHandler = byHandler, Unnamed = unnamed };
+    }
 
     /// <summary>
-    /// Yêu cầu quyền cho handler mà Razor Pages sẽ chọn, đoán từ tên handler trong route/query (<c>handler</c>) trước khi đọc thân yêu cầu.
-    /// Có handler khớp tên (không có tên: handler không tên) thì dùng đúng khai báo của handler đó; không khớp thì dùng <see cref="ForMethod"/>.
+    /// Yêu cầu quyền cấp trang cho một phương thức: hợp quyền mọi handler cùng phương thức; không handler nào khai báo thì từ chối;
+    /// GET không có handler dùng khai báo cấp lớp; phương thức khác không có handler thì <see cref="Requirement.Defer"/>.
+    /// </summary>
+    private static Requirement MethodRequirement(CompiledPageActionDescriptor page, string method, List<HandlerMethodDescriptor> handlers)
+    {
+        if (handlers.Count == 0)
+        {
+            if (!HttpMethods.IsGet(method)) return DeferRequirement;
+            return OfPage(page) is { } declared ? new(declared, false, false) : new([], Deny: true, Defer: false);
+        }
+        var union = handlers.Select(OfHandler).Where(p => p is not null).SelectMany(p => p!).Distinct(StringComparer.Ordinal).ToList();
+        return union.Count == 0 ? new([], Deny: true, Defer: false) : new(union, false, false);
+    }
+
+    /// <summary>Đúng khai báo của (các) handler cùng tên; có handler không khai báo thì từ chối.</summary>
+    private static Requirement Exact(IEnumerable<HandlerMethodDescriptor> handlers)
+    {
+        var declared = handlers.Select(OfHandler).ToList();
+        if (declared.Any(p => p is null)) return new([], Deny: true, Defer: false);
+        return new(declared.SelectMany(p => p!).Distinct(StringComparer.Ordinal).ToList(), false, false);
+    }
+
+    /// <summary>Số mục đang lưu trong bảng tra của một trang (test BUG-047: không tăng theo tên handler/phương thức do máy khách gửi).</summary>
+    internal static int CachedEntryCount(CompiledPageActionDescriptor page) => Tables.TryGetValue(page, out var table) ? table.EntryCount : 0;
+
+    /// <summary>Số trang đang có bảng tra trong bộ đệm.</summary>
+    internal static int CachedPageCount => Tables.Count;
+
+    /// <summary>Yêu cầu cấp trang cho một phương thức HTTP (xem <see cref="MethodRequirement"/>). Phương thức lạ: <see cref="Requirement.Defer"/>, không lưu.</summary>
+    public static Requirement ForMethod(CompiledPageActionDescriptor page, string method) =>
+        TableOf(page).ByMethod.TryGetValue(NormalizeMethod(method), out var requirement) ? requirement : DeferRequirement;
+
+    /// <summary>
+    /// Yêu cầu quyền cho handler mà Razor Pages sẽ chọn (<paramref name="handlerName"/> lấy bằng <see cref="PageHandlerName.Selected"/>),
+    /// tính trước khi đọc thân yêu cầu. Thứ tự giống <c>DefaultPageHandlerMethodSelector</c>: handler cùng tên (không phân biệt hoa thường)
+    /// nếu có; không thì handler không tên của phương thức; không có nốt thì <see cref="ForMethod"/> (yêu cầu bị 404/405 ở bước sau).
     /// Nhờ vậy người có quyền một số handler POST của trang (ví dụ Nhập liệu) vẫn bị từ chối ngay ở handler mình không có quyền (ví dụ Analyze),
     /// trước khi thân lớn bị đọc bỏ.
     /// </summary>
     public static Requirement For(CompiledPageActionDescriptor page, string method, string? handlerName)
     {
-        var normalized = HttpMethods.IsHead(method) ? HttpMethods.Get : method.ToUpperInvariant();
-        return HandlerCache.GetOrAdd((page, normalized, handlerName?.ToUpperInvariant() ?? ""), static key =>
-        {
-            var named = key.Page.HandlerMethods.Where(h => string.Equals(h.HttpMethod, key.Method, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(h.Name ?? "", key.Handler, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (named.Count == 0) return ForMethod(key.Page, key.Method);
-            var declared = named.Select(OfHandler).ToList();
-            if (declared.Any(p => p is null)) return new([], Deny: true, Defer: false);
-            return new(declared.SelectMany(p => p!).Distinct(StringComparer.Ordinal).ToList(), false, false);
-        });
+        var table = TableOf(page);
+        var normalized = NormalizeMethod(method);
+        if (!string.IsNullOrEmpty(handlerName) && table.ByHandler.TryGetValue(normalized, out var named) &&
+            named.TryGetValue(handlerName, out var exact)) return exact;
+        if (table.Unnamed.TryGetValue(normalized, out var plain)) return plain;
+        return table.ByMethod.TryGetValue(normalized, out var requirement) ? requirement : DeferRequirement;
     }
 }
 
@@ -89,8 +147,7 @@ public sealed class PagePermissionAuthorizationFilter(ILogger<PagePermissionAuth
         var http = context.HttpContext;
         if (RejectUnmatchedHandlerAttribute.IsErrorReExecution(http)) return;
         if (context.ActionDescriptor is not CompiledPageActionDescriptor page) return;
-        var handlerName = http.GetRouteValue("handler")?.ToString() is { Length: > 0 } routed ? routed : http.Request.Query["handler"].ToString();
-        var requirement = PagePermissions.For(page, http.Request.Method, handlerName);
+        var requirement = PagePermissions.For(page, http.Request.Method, PageHandlerName.Selected(http));
         if (requirement.Permissions.Contains(Permissions.Anonymous)) return;
         var user = http.User;
         if (!user.IsSignedIn())
@@ -183,7 +240,7 @@ internal static class AccessDeniedLog
         logger.LogWarning(DeniedEvent,
             "Tu choi truy cap (403): User={User} Method={Method} Path={Path} Handler={Handler} Page={Page} Scope={Scope} Required={Required}",
             RequestLimitLogger.Safe(http.User.Identity?.Name, 50), RequestLimitLogger.Safe(http.Request.Method, 16),
-            RequestLimitLogger.Safe(http.Request.Path.Value, 200), RequestLimitLogger.Safe(http.Request.Query["handler"].ToString(), 32),
+            RequestLimitLogger.Safe(http.Request.Path.Value, 200), RequestLimitLogger.Safe(PageHandlerName.Selected(http), 32),
             RequestLimitLogger.Safe(page, 100), scope, string.Join("|", required));
 }
 

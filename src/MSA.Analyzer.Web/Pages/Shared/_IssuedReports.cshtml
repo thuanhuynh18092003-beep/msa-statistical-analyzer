@@ -25,8 +25,9 @@
                         <td>@ReportVersionDisplay.RunState(row)</td>
                         <td class="text-end text-nowrap">@ReportVersionDisplay.Size(row)</td>
                         <td class="text-end">
-                            @if (row.HasContent) { <a class="btn btn-sm btn-light border" asp-page="/Reports/Download" asp-route-id="@row.Id">Tải lại</a> }
-                            else { <small class="text-muted">@ReportVersionDisplay.NoStoredFile</small> }
+                            @* DEV-FIX-034A (BUG-050): Tải lại cần report.export. *@
+                            @if (row.HasContent && User.HasPermission(Permissions.ReportExport)) { <a class="btn btn-sm btn-light border" asp-page="/Reports/Download" asp-route-id="@row.Id">Tải lại</a> }
+                            else if (!row.HasContent) { <small class="text-muted">@ReportVersionDisplay.NoStoredFile</small> }
                         </td>
                     </tr>
                 }

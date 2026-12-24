@@ -39,8 +39,9 @@
         submitting = true;
         state.textContent = validating ? 'Đang kiểm tra...' : 'Đang lưu...';
     });
+    // DEV-FIX-034A (BUG-050): form Xem trước chỉ có khi người dùng có quyền worksheet.import.
     const importForm = document.getElementById('import-form');
-    importForm.addEventListener('submit', event => {
+    importForm?.addEventListener('submit', event => {
         // SP-13: báo ngay trên trình duyệt khi tệp vượt giới hạn, không gửi tệp lên máy chủ.
         const file = importForm.querySelector('input[type=file]').files[0];
         if (file && file.size > Number(importForm.dataset.maxBytes)) {

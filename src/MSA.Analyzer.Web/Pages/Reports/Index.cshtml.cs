@@ -32,7 +32,8 @@ public sealed partial class IndexModel(ReportVersionService reports) : PageModel
     [RequirePermission(Permissions.StudyRead)]
     public async Task OnGetAsync(CancellationToken ct)
     {
-        Response.Headers.CacheControl = "no-store";
+        // DEV-FIX-034A (BUG-048): trang có form Đăng xuất (antiforgery) trên thanh trên cùng; dùng giá trị Antiforgery yêu cầu.
+        Hosting.NoCacheHeaders.Apply(Response);
         var type = ViewModels.ReportVersionDisplay.ParseType(Type);
         var format = ReportVersionService.IsSupportedFormat(Format) ? Format : null;
         var from = ParseDate(FromDate, "Từ ngày");

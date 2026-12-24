@@ -8,6 +8,7 @@
     <form method="post" class="auth-form" id="login-form">
         <input type="hidden" asp-for="ReturnUrl" />
         @if (Model.LoggedOut) { <div class="alert alert-info" id="logged-out-message">Bạn đã đăng xuất.</div> }
+        @if (Model.LockedOut) { <div class="alert alert-warning" id="locked-out-message">@MSA.Analyzer.Infrastructure.Identity.UserAdministrationService.ChangePasswordLockedOutMessage</div> }
         <div asp-validation-summary="ModelOnly" class="alert alert-danger" id="login-errors"></div>
         <div class="mb-3">
             <label class="form-label" asp-for="UserName">Tên đăng nhập</label>

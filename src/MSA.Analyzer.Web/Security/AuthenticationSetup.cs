@@ -61,6 +61,48 @@ public sealed class AnalyzerSignInManager(
 {
     public override async Task<bool> CanSignInAsync(ApplicationUser user) => user.IsActive && await base.CanSignInAsync(user);
 
+    /// <summary>Hash mật khẩu ngẫu nhiên dùng cho lần băm giả (tạo một lần cho mỗi tiến trình, cùng thuật toán và số vòng lặp).</summary>
+    private static string? dummyPasswordHash;
+
+    /// <summary>
+    /// DEV-FIX-034A (BUG-049): tên đăng nhập không tồn tại vẫn băm mật khẩu một lần (với hash giả), để thời gian đáp bằng tài khoản có thật
+    /// nhập sai mật khẩu; kết quả và thông điệp không đổi (<see cref="SignInResult.Failed"/>, thông điệp chung). Bản gốc trả ngay khi
+    /// không tìm thấy người dùng (khoảng 2 ms so với khoảng 60 ms), nên dò được tài khoản có tồn tại hay không qua thời gian đáp.
+    /// </summary>
+    public override async Task<SignInResult> PasswordSignInAsync(string userName, string password, bool isPersistent, bool lockoutOnFailure)
+    {
+        var user = await UserManager.FindByNameAsync(userName);
+        if (user is null)
+        {
+            SpendPasswordHashTime(password);
+            return SignInResult.Failed;
+        }
+        return await PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
+    }
+
+    /// <summary>
+    /// DEV-FIX-034A (BUG-049): lớp gốc trả <c>NotAllowed</c> (tài khoản vô hiệu hóa) hoặc <c>LockedOut</c> <b>trước</b> khi băm mật khẩu;
+    /// băm giả ở các nhánh đó để thời gian đáp tương đương. Thuật toán kiểm mật khẩu và khóa tài khoản giữ nguyên lớp gốc.
+    /// </summary>
+    public override async Task<SignInResult> CheckPasswordSignInAsync(ApplicationUser user, string password, bool lockoutOnFailure)
+    {
+        if (!await CanSignInAsync(user) || await IsLockedOut(user)) SpendPasswordHashTime(password);
+        return await base.CheckPasswordSignInAsync(user, password, lockoutOnFailure);
+    }
+
+    /// <summary>Một lần kiểm mật khẩu với hash giả: tốn đúng thời gian của một lần kiểm thật, kết quả bị bỏ.</summary>
+    private void SpendPasswordHashTime(string? password)
+    {
+        var hasher = UserManager.PasswordHasher;
+        var hash = Volatile.Read(ref dummyPasswordHash);
+        if (hash is null)
+        {
+            hash = hasher.HashPassword(new ApplicationUser(), Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)));
+            hash = Interlocked.CompareExchange(ref dummyPasswordHash, hash, null) ?? hash;
+        }
+        _ = hasher.VerifyHashedPassword(new ApplicationUser(), hash, password ?? "");
+    }
+
     public override Task SignInWithClaimsAsync(ApplicationUser user, AuthenticationProperties? authenticationProperties, IEnumerable<Claim> additionalClaims)
     {
         var claims = additionalClaims.ToList();

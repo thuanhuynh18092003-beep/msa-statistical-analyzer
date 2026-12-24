@@ -24,6 +24,8 @@ public sealed class LoginModel(AnalyzerSignInManager signIn, AnalyzerUserManager
     [BindProperty] public string? Password { get; set; }
     [BindProperty(SupportsGet = true)] public string? ReturnUrl { get; set; }
     [BindProperty(SupportsGet = true)] public bool LoggedOut { get; set; }
+    /// <summary>DEV-FIX-034A: vừa bị đăng xuất vì đổi mật khẩu sai quá số lần (tài khoản tạm khóa).</summary>
+    [BindProperty(SupportsGet = true)] public bool LockedOut { get; set; }
 
     [RequirePermission(Permissions.Anonymous)]
     public IActionResult OnGet()
@@ -36,6 +38,7 @@ public sealed class LoginModel(AnalyzerSignInManager signIn, AnalyzerUserManager
     public async Task<IActionResult> OnPostAsync()
     {
         LoggedOut = false;
+        LockedOut = false;
         var userName = UserName?.Trim();
         if (string.IsNullOrEmpty(userName) || string.IsNullOrEmpty(Password))
         {

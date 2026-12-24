@@ -11,7 +11,9 @@ public enum UserAdministrationErrorKind
     Validation,
     NotFound,
     /// <summary>Tài khoản đã đổi sau khi trang được mở (ConcurrencyStamp khác) → 409.</summary>
-    Conflict
+    Conflict,
+    /// <summary>DEV-FIX-034A: tài khoản bị tạm khóa do nhập sai mật khẩu (đổi mật khẩu) → đăng xuất phiên.</summary>
+    LockedOut
 }
 
 public sealed class UserAdministrationException(string message, UserAdministrationErrorKind kind = UserAdministrationErrorKind.Validation,
@@ -161,7 +163,17 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         await transaction.CommitAsync(ct);
     }
 
-    /// <summary>Người dùng tự đổi mật khẩu (kể cả mật khẩu tạm). Trả về tài khoản sau khi đổi để tầng Web đăng nhập lại cookie.</summary>
+    /// <summary>Thông điệp khi đổi mật khẩu bị khóa (sai mật khẩu hiện tại đủ số lần khóa, hoặc tài khoản đang tạm khóa).</summary>
+    public const string ChangePasswordLockedOutMessage =
+        "Nhập sai mật khẩu hiện tại quá nhiều lần: tài khoản tạm khóa 15 phút và bạn đã được đăng xuất. Hãy thử lại sau 15 phút hoặc liên hệ người quản trị.";
+
+    /// <summary>
+    /// Người dùng tự đổi mật khẩu (kể cả mật khẩu tạm). Trả về tài khoản sau khi đổi để tầng Web đăng nhập lại cookie.
+    /// DEV-FIX-034A (QC-TASK-034 §7 mục 5): mật khẩu hiện tại sai được tính vào <b>cùng</b> bộ đếm khóa với đăng nhập (5 lần → khóa 15 phút,
+    /// ADR-002 §4.5). Khi tài khoản bị khóa (hoặc đang bị khóa) thì từ chối với <see cref="UserAdministrationErrorKind.LockedOut"/> và đổi
+    /// security stamp, để mọi phiên đang mở của tài khoản (kể cả bản sao cookie) hết hiệu lực trong ≤ 1 phút; tầng Web đăng xuất phiên hiện tại.
+    /// Đổi thành công thì đặt lại bộ đếm (đã chứng minh biết mật khẩu, như đăng nhập thành công).
+    /// </summary>
     public async Task<ApplicationUser> ChangeOwnPasswordAsync(string userId, string currentPassword, string newPassword, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(newPassword)) throw new UserAdministrationException("Nhập mật khẩu mới.");
@@ -170,9 +182,26 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         await using var transaction = await db.BeginWriteTransactionAsync(ct);
         var user = await users.FindByIdAsync(userId) ?? throw new UserAdministrationException("Không tìm thấy tài khoản.", UserAdministrationErrorKind.NotFound);
         if (!user.IsActive) throw new UserAdministrationException("Tài khoản đã bị vô hiệu hóa.");
+        if (users.IsLockedOutNow(user))
+        {
+            Check(await users.UpdateSecurityStampAsync(user));
+            await transaction.CommitAsync(ct);
+            throw new UserAdministrationException(ChangePasswordLockedOutMessage, UserAdministrationErrorKind.LockedOut);
+        }
+        if (!await users.CheckPasswordAsync(user, currentPassword ?? ""))
+        {
+            Check(await users.AccessFailedAsync(user));
+            var locked = users.IsLockedOutNow(user);
+            if (locked) Check(await users.UpdateSecurityStampAsync(user));
+            await transaction.CommitAsync(ct);
+            throw locked
+                ? new UserAdministrationException(ChangePasswordLockedOutMessage, UserAdministrationErrorKind.LockedOut)
+                : new UserAdministrationException(users.ErrorDescriber.PasswordMismatch().Description);
+        }
         Check(await users.ChangePasswordAsync(user, currentPassword ?? "", newPassword));
         user.MustChangePassword = false;
         Check(await users.UpdateAsync(user));
+        if (user.AccessFailedCount > 0) Check(await users.ResetAccessFailedCountAsync(user));
         await transaction.CommitAsync(ct);
         return user;
     }

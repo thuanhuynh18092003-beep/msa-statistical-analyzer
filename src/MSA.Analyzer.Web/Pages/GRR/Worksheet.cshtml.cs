@@ -286,7 +286,7 @@ public sealed class WorksheetModel(GrrWorksheetService service, GrrFileService f
         LimitsRejected = true;
         HasUnsavedDraft = false;
         logger.LogInformation("Từ chối thao tác {Handler} trên Worksheet GR&R ngoài giới hạn cấu hình {StudyId}",
-            LogText.Safe(Request.Query["handler"].ToString(), 32), StudyId);
+            LogText.Safe(PageHandlerName.Selected(HttpContext), 32), StudyId);
         return Page();
     }
 

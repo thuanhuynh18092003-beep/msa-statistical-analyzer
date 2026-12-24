@@ -79,8 +79,7 @@ public sealed class PreviewModel(ReportVersionService reports, IConfiguration co
     {
         // BUG-029: trang có form Xuất (POST, antiforgery). Antiforgery buộc "no-cache, no-store" + Pragma "no-cache" và ghi Warning
         // mỗi lần phải ghi đè một giá trị khác. Đặt sẵn đúng giá trị đó: header gửi đi không đổi (vẫn no-store), không còn Warning.
-        Response.Headers.CacheControl = "no-cache, no-store";
-        Response.Headers.Pragma = "no-cache";
+        Hosting.NoCacheHeaders.Apply(Response);
         Report = AnalysisReport.From(source, null);
         Kind = kind;
         PageNumber = Math.Max(1, pageNumber);

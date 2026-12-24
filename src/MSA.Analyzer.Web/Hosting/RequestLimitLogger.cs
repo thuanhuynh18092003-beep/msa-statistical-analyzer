@@ -63,7 +63,7 @@ public sealed class RequestLimitLogger(ILogger<RequestLimitLogger> logger, TimeP
             "Tu choi yeu cau vuot gioi han may chu: LimitKind={LimitKind} Limit={Limit} Method={Method} Path={Path} " +
             "Handler={Handler} ContentLength={ContentLength} StudyId={StudyId} StatusCode={StatusCode} SuppressedSinceLast={Suppressed}",
             kind, limit?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-",
-            Safe(request.Method, 16), Safe(request.Path.Value, 200), Safe(request.Query["handler"].ToString(), 32),
+            Safe(request.Method, 16), Safe(request.Path.Value, 200), Safe(PageHandlerName.Selected(http), 32),
             request.ContentLength?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "-",
             Safe(http.GetRouteValue("studyId")?.ToString(), 36), statusCode, suppressedBefore);
     }

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Core.Security;
 using MSA.Analyzer.Infrastructure.Data.WriteGate;
 using MSA.Analyzer.Infrastructure.Identity;
+using MSA.Analyzer.Web.Hosting;
 using MSA.Analyzer.Web.Security;
 
 namespace MSA.Analyzer.Web.Pages.Account;
@@ -13,7 +14,7 @@ namespace MSA.Analyzer.Web.Pages.Account;
 /// Sau khi đổi, cookie được cấp lại nhưng giữ thời điểm đăng nhập gốc (hạn tuyệt đối 12 giờ không kéo dài).
 /// </summary>
 [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
-public sealed class ChangePasswordModel(UserAdministrationService accounts, AnalyzerSignInManager signIn) : PageModel
+public sealed class ChangePasswordModel(UserAdministrationService accounts, AnalyzerSignInManager signIn, ILogger<ChangePasswordModel> logger) : PageModel
 {
     [BindProperty] public string? CurrentPassword { get; set; }
     [BindProperty] public string? NewPassword { get; set; }
@@ -39,6 +40,14 @@ public sealed class ChangePasswordModel(UserAdministrationService accounts, Anal
             await signIn.RefreshKeepingAuthTimeAsync(user, User);
             TempData["Success"] = "Đã đổi mật khẩu.";
             return LocalRedirect(!string.IsNullOrEmpty(ReturnUrl) && Url.IsLocalUrl(ReturnUrl) ? ReturnUrl : "/");
+        }
+        catch (UserAdministrationException e) when (e.Kind == UserAdministrationErrorKind.LockedOut)
+        {
+            // DEV-FIX-034A: sai mật khẩu hiện tại đủ số lần khóa (hoặc tài khoản đang tạm khóa) → đăng xuất phiên này; service đã đổi
+            // security stamp nên các phiên khác của tài khoản hết hiệu lực trong ≤ 1 phút.
+            logger.LogWarning("Doi mat khau bi khoa, dang xuat: User={User}", RequestLimitLogger.Safe(User.Identity?.Name, 50));
+            await signIn.SignOutAsync();
+            return RedirectToPage("/Account/Login", new { LockedOut = true });
         }
         catch (UserAdministrationException e)
         {

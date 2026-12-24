@@ -27,7 +27,12 @@
     <td class="text-end text-nowrap">@ReportVersionDisplay.Size(row)</td>
     <td><code title="@row.Sha256">@ReportVersionDisplay.ShortSha(row)</code></td>
     <td class="text-end">
-        @if (row.HasContent)
+        @* DEV-FIX-034A (BUG-050): Tải lại cần report.export; không có quyền thì không dựng nút (máy chủ vẫn trả 403). *@
+        @if (!User.HasPermission(Permissions.ReportExport))
+        {
+            if (!row.HasContent) { <small class="d-block text-muted">@ReportVersionDisplay.NoStoredFile</small> }
+        }
+        else if (row.HasContent)
         {
             <a class="btn btn-sm btn-light border text-nowrap" asp-page="/Reports/Download" asp-route-id="@row.Id">Tải lại</a>
         }

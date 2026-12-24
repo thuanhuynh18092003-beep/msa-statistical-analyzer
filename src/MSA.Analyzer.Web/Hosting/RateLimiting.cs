@@ -63,7 +63,8 @@ public static class AnalyzerRateLimiting
         if (!HttpMethods.IsPost(http.Request.Method)) return RateLimitedOperation.None;
         var page = http.GetEndpoint()?.Metadata.GetMetadata<PageActionDescriptor>()?.ViewEnginePath;
         if (page is null) return RateLimitedOperation.None;
-        var handler = http.GetRouteValue("handler")?.ToString() ?? http.Request.Query["handler"].ToString();
+        // DEV-FIX-034A (BUG-046): đúng handler Razor Pages sẽ chạy (route, rồi giá trị đầu tiên của query), không nối các giá trị lặp.
+        var handler = PageHandlerName.Selected(http);
         if (string.Equals(page, "/Account/Login", StringComparison.OrdinalIgnoreCase)) return RateLimitedOperation.Login;
         if (string.Equals(handler, "Preview", StringComparison.OrdinalIgnoreCase) &&
             page is "/GRR/Worksheet" or "/ARR/Import") return RateLimitedOperation.Upload;

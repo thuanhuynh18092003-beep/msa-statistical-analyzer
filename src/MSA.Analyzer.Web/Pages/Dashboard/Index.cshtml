@@ -45,7 +45,7 @@
     </div>
     @if (Model.Snapshot.RecentStudies.Count == 0)
     {
-        <div class="empty-state"><div class="empty-icon">+</div><h3>Không có nghiên cứu phù hợp</h3><p>Hãy tạo nghiên cứu hoặc xóa bộ lọc để bắt đầu quy trình MSA.</p><a class="btn btn-primary app-button mt-3" asp-page="/Studies/Create">Tạo nghiên cứu</a></div>
+        <div class="empty-state"><div class="empty-icon">+</div><h3>Không có nghiên cứu phù hợp</h3><p>Hãy tạo nghiên cứu hoặc xóa bộ lọc để bắt đầu quy trình MSA.</p>@if (User.HasPermission(Permissions.StudyCreate)) { <a class="btn btn-primary app-button mt-3" asp-page="/Studies/Create">Tạo nghiên cứu</a> }</div>
     }
     else
     {
