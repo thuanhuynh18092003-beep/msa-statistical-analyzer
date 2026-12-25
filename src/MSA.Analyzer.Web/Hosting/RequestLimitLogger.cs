@@ -19,12 +19,22 @@ public enum RequestLimitKind
     FormMalformed
 }
 
+/// <summary>TASK-039 mục 5 (R5-1): nhóm hạn mức log của <see cref="RequestLimitLogger"/>.</summary>
+public enum RequestLimitGroup
+{
+    /// <summary>Kích thước thân, số trường, độ dài trường, biểu mẫu không hợp lệ (413/400).</summary>
+    Size,
+    /// <summary>Giới hạn tần suất/đồng thời (429).</summary>
+    Rate
+}
+
 /// <summary>
 /// BUG-014: ghi một dòng log mức Warning mỗi khi máy chủ từ chối yêu cầu vì vượt giới hạn số trường form (400)
 /// hoặc dung lượng (413). Chỉ ghi phương thức, đường dẫn, handler, loại và giá trị giới hạn, Content-Length, Study ID
 /// (tham số tuyến) và mã trả về; không bao giờ ghi nội dung form hay dữ liệu đo.
 /// Có giới hạn tần suất (mặc định 30 dòng mỗi 60 giây) để việc gửi dồn dập không làm đầy log; số dòng bị bỏ qua
-/// được báo ở dòng log kế tiếp.
+/// được báo ở dòng log kế tiếp. TASK-039 mục 5: hạn mức và <c>SuppressedSinceLast</c> tính <b>riêng theo nhóm</b>
+/// (<see cref="RequestLimitGroup"/>); định dạng dòng log không đổi.
 /// </summary>
 public sealed class RequestLimitLogger(ILogger<RequestLimitLogger> logger, TimeProvider time)
 {
@@ -33,29 +43,43 @@ public sealed class RequestLimitLogger(ILogger<RequestLimitLogger> logger, TimeP
     public static readonly EventId RejectedEvent = new(2701, "RequestLimitRejected");
 
     private readonly Lock gate = new();
-    private DateTimeOffset windowStart = DateTimeOffset.MinValue;
-    private int windowCount;
-    private long suppressed;
+    /// <summary>TASK-039 mục 5 (R5-1): mỗi nhóm một hạn mức riêng (chỉ số theo <see cref="RequestLimitGroup"/>).</summary>
+    private readonly Quota[] quotas = [new(), new()];
+
+    private sealed class Quota
+    {
+        public DateTimeOffset WindowStart = DateTimeOffset.MinValue;
+        public int WindowCount;
+        public long Suppressed;
+    }
+
+    /// <summary>
+    /// TASK-039 mục 5 (R5-1): nhóm hạn mức log. 429 (tần suất/đồng thời) dồn dập không được làm mất dòng log của 413/400
+    /// (kích thước/số trường/biểu mẫu) và ngược lại.
+    /// </summary>
+    public static RequestLimitGroup GroupOf(RequestLimitKind kind) =>
+        kind == RequestLimitKind.RateLimit ? RequestLimitGroup.Rate : RequestLimitGroup.Size;
 
     public void Rejected(HttpContext http, RequestLimitKind kind, long? limit, int statusCode)
     {
         long suppressedBefore;
         lock (gate)
         {
+            var quota = quotas[(int)GroupOf(kind)];
             var now = time.GetUtcNow();
-            if (now - windowStart >= Window)
+            if (now - quota.WindowStart >= Window)
             {
-                windowStart = now;
-                windowCount = 0;
+                quota.WindowStart = now;
+                quota.WindowCount = 0;
             }
-            if (windowCount >= MaxEntriesPerWindow)
+            if (quota.WindowCount >= MaxEntriesPerWindow)
             {
-                suppressed++;
+                quota.Suppressed++;
                 return;
             }
-            windowCount++;
-            suppressedBefore = suppressed;
-            suppressed = 0;
+            quota.WindowCount++;
+            suppressedBefore = quota.Suppressed;
+            quota.Suppressed = 0;
         }
 
         var request = http.Request;
