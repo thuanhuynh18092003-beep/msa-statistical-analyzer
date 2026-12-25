@@ -25,10 +25,17 @@ public static class ActorDisplay
         : labels.TryGetValue(userId, out var label) ? Label(label.DisplayName, label.UserName)
         : $"Tài khoản {userId}";
 
-    /// <summary>Người thực hiện của một sự kiện kiểm toán: tên hiển thị hiện tại kèm tên đăng nhập đã chụp lúc ghi.</summary>
+    /// <summary>Nhãn của sự kiện do hệ thống ghi thật (<see cref="AuditTrail.IsSystemEvent"/>).</summary>
+    public const string SystemLabel = "Hệ thống";
+
+    /// <summary>
+    /// Người thực hiện của một sự kiện kiểm toán: tên hiển thị hiện tại kèm tên đăng nhập đã chụp lúc ghi. Không có tài khoản: "Hệ thống" chỉ cho
+    /// sự kiện hệ thống thật (DEV-FIX-035A); còn lại (vd đăng nhập sai với tên gõ là <c>system</c>) hiện "&lt;tên đã gõ&gt; (không có tài khoản)".
+    /// </summary>
     public static string Of(AuditEventRow row) =>
-        row.UserId is null ? (row.UserName == AuditTrail.SystemUserName ? "Hệ thống" : $"{row.UserName} (không có tài khoản)")
-        : Label(row.DisplayName, row.UserName);
+        row.UserId is not null ? Label(row.DisplayName, row.UserName)
+        : AuditTrail.IsSystemEvent(row.UserId, row.UserName, row.ClientIp, row.Action) ? SystemLabel
+        : $"{row.UserName} (không có tài khoản)";
 }
 
 /// <summary>Dữ liệu cho partial <c>_AuditEventTable</c>.</summary>

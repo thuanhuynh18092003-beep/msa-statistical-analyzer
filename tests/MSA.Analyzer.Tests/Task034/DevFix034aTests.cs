@@ -398,7 +398,7 @@ public sealed class DevFix034aHttpTests
         }
         await Task.Delay(300);
         Assert.DoesNotContain("[2701]", app.Log);
-        Assert.Contains("Handler=Analyze ", app.Log); // nhật ký [2702] ghi đúng handler được chọn, không nối "Analyze,Save"
+        Assert.Contains("Handler=Analyze ", await app.WaitForLogAsync("Handler=Analyze ")); // nhật ký [2702] ghi đúng handler được chọn, không nối "Analyze,Save"
         Assert.DoesNotContain("Handler=Analyze?Save", app.Log);
     }
 
@@ -623,6 +623,6 @@ public sealed class DevFix034aHttpTests
         await using var db = app.CreateDbContext();
         var account = await db.Users.AsNoTracking().SingleAsync(u => u.Id == id);
         Assert.True(account.LockoutEnd > DateTimeOffset.UtcNow.AddMinutes(14));
-        Assert.Contains("Doi mat khau bi khoa, dang xuat: User=doi.mk.khoa", app.Log);
+        Assert.Contains("Doi mat khau bi khoa, dang xuat: User=doi.mk.khoa", await app.WaitForLogAsync("Doi mat khau bi khoa, dang xuat: User=doi.mk.khoa"));
     }
 }

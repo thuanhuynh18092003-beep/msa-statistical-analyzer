@@ -153,7 +153,10 @@ public sealed class WriteGateIntegrationTests
     [InlineData("disposed", true)]
     public async Task ConnectionEndHook_WhileTransactionOpen_ReleasesGate_OnlyOnce(string hook, bool async)
     {
-        await using var database = await GateDb.CreateAsync();
+        // DEV-FIX-035A (BUG-052): BEGIN IMMEDIATE của người kế tiếp chờ khóa SQLite tới khi giao dịch cũ được dispose; Default Timeout 30 s
+        // (thay 1 s) để dưới tải máy, khoảng giữa lúc họ lấy cổng và lúc dispose không làm BEGIN của họ lỗi SQLITE_BUSY. Điều được kiểm (cổng
+        // nhả đúng một lần) không phụ thuộc giá trị này.
+        await using var database = await GateDb.CreateAsync(defaultTimeoutSeconds: 30);
         await using var context = database.Context();
         var transaction = await context.BeginWriteTransactionAsync();
         Assert.True(database.Gate.Snapshot().IsHeld);
@@ -180,10 +183,12 @@ public sealed class WriteGateIntegrationTests
             await finish.Task;
             await nextTx.CommitAsync();
         });
-        for (var i = 0; i < 500 && database.Gate.Snapshot().Acquired == acquired; i++) await Task.Delay(10);
+        for (var i = 0; i < 6000 && database.Gate.Snapshot().Acquired == acquired; i++) await Task.Delay(10); // chờ có hạn mức 60 s
         Assert.Equal(acquired + 1, database.Gate.Snapshot().Acquired);
         await transaction.DisposeAsync();
-        await began.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        // Chờ tín hiệu "đã BEGIN" có hạn mức; nếu thao tác của người kế tiếp lỗi thì báo đúng lỗi đó (không chỉ TimeoutException).
+        if (await Task.WhenAny(began.Task, other).WaitAsync(TimeSpan.FromSeconds(60)) == other) await other;
+        await began.Task;
         Assert.True(database.Gate.Snapshot().IsHeld);
         finish.SetResult();
         await other;

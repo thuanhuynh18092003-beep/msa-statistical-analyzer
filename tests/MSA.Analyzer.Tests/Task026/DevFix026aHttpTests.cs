@@ -353,7 +353,7 @@ public sealed class DevFix026aHttpTests(WebAppFixture fixture)
             Assert.Equal(0, await db.ReportRecords.CountAsync());
             Assert.Equal(0, await db.ReportRecordContents.CountAsync());
         }
-        Assert.Contains("CSDL bận khi phát hành báo cáo", app.Log);
+        Assert.Contains("CSDL bận khi phát hành báo cáo", await app.WaitForLogAsync("CSDL bận khi phát hành báo cáo"));
         Assert.DoesNotContain("fail:", app.Log);
 
         using (var response = await Task026Http.ExportAsync(client, "grr", study, run, "xlsx", token))

@@ -270,8 +270,8 @@ public sealed partial class WriteGateHttpTests
         // Khóa ngoài được nhả: yêu cầu giữ cổng hoàn tất (thử lại dự phòng của SQLite), các thao tác thử lại thành công.
         using (var holder = await holderTask!.WaitAsync(TimeSpan.FromSeconds(40)))
             Assert.Equal(HttpStatusCode.Redirect, holder.StatusCode);
-        Assert.Contains("Hết thời gian chờ cổng ghi", app.Log);
-        Assert.Contains("tác nhân ngoài cổng ghi", app.Log);
+        Assert.Contains("Hết thời gian chờ cổng ghi", await app.WaitForLogAsync("Hết thời gian chờ cổng ghi"));
+        Assert.Contains("tác nhân ngoài cổng ghi", await app.WaitForLogAsync("tác nhân ngoài cổng ghi"));
         Assert.DoesNotContain("HTTP/1.1 500", app.Log);
         using (var again = await client.PostAsync($"/ARR/{arrImport}/Import?handler=Confirm", Form(("__RequestVerificationToken", WebAppProcess.Antiforgery(arrPreviewHtml)),
                    ("previewId", previewId))))

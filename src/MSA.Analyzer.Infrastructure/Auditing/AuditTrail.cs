@@ -20,6 +20,16 @@ public sealed class AuditTrail(ICurrentUser user, IAuditRequestContext request, 
     /// <summary>Tên ghi cho sự kiện không có người đăng nhập (lệnh dòng lệnh, migration, công cụ).</summary>
     public const string SystemUserName = "system";
 
+    /// <summary>
+    /// DEV-FIX-035A: sự kiện do <b>hệ thống</b> ghi thật (migration, lệnh dòng lệnh, công cụ) — không có tài khoản, tên <see cref="SystemUserName"/>
+    /// (đúng nguyên văn), không có yêu cầu HTTP (<paramref name="clientIp"/> null) và không phải hành động ghi tên người dùng gõ vào
+    /// (<see cref="AuditActions.RecordsTypedUserName"/>). Đăng nhập sai với tên gõ là <c>system</c> (mọi biến thể hoa/thường, khoảng trắng)
+    /// không thỏa điều kiện này.
+    /// </summary>
+    public static bool IsSystemEvent(string? userId, string? userName, string? clientIp, string? action) =>
+        userId is null && string.Equals(userName, SystemUserName, StringComparison.Ordinal) && clientIp is null &&
+        !AuditActions.RecordsTypedUserName(action);
+
     /// <summary>Dùng khi dịch vụ được tạo trực tiếp (không qua DI): không có người dùng, không có yêu cầu HTTP.</summary>
     public static AuditTrail Unattended { get; } = new(new NoCurrentUser(), NoAuditRequestContext.Instance, TimeProvider.System);
 

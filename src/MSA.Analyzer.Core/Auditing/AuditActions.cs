@@ -47,6 +47,14 @@ public static class AuditActions
 
     public static bool IsKnown(string? action) => action is not null && All.Contains(action, StringComparer.Ordinal);
 
+    /// <summary>
+    /// DEV-FIX-035A: hành động mà cột <c>UserName</c> là <b>chuỗi người dùng gõ vào</b> ở trang đăng nhập (có thể không ứng với tài khoản nào,
+    /// kể cả chuỗi trùng tên ghi cho hệ thống). Sự kiện của các hành động này không bao giờ là sự kiện do hệ thống ghi.
+    /// </summary>
+    public static readonly IReadOnlyList<string> TypedUserNameActions = [AuthLogin, AuthLoginFailed, AuthLockout];
+
+    public static bool RecordsTypedUserName(string? action) => action is not null && TypedUserNameActions.Contains(action, StringComparer.Ordinal);
+
     public static string DisplayName(string action) => action switch
     {
         StudyCreate => "Tạo nghiên cứu",

@@ -20,7 +20,9 @@ public sealed class SqliteWriteGateTests
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        for (var i = 0; i < 500 && !condition(); i++) await Task.Delay(10);
+        // DEV-FIX-035A (BUG-052): chờ điều kiện có hạn mức theo thời gian thật (60 s) thay vì 500 vòng × Delay(10).
+        var deadline = Environment.TickCount64 + 60_000;
+        while (!condition() && Environment.TickCount64 < deadline) await Task.Delay(10);
         Assert.True(condition());
     }
 

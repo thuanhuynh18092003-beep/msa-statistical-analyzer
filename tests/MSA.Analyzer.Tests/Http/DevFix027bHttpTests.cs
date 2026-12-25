@@ -317,8 +317,7 @@ public sealed class RequestLimitLogHttpTests : IAsyncLifetime
 
     private async Task<string> WaitForLogAsync(params string[] fragments)
     {
-        for (var i = 0; i < 50 && !fragments.All(app.Log.Contains); i++) await Task.Delay(100);
-        return app.Log;
+        return await app.WaitForLogAsync(fragments); // DEV-FIX-035A (BUG-052): hạn mức chung WebAppProcess.LogTimeout
     }
 
     [Fact]

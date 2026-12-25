@@ -109,7 +109,7 @@ public sealed partial class AuthFlowHttpTests
         }
         await Task.Delay(300);
         Assert.DoesNotContain("[2701]", app.Log);
-        Assert.Contains("[2702]", app.Log); // nhật ký từ chối quyền
+        Assert.Contains("[2702]", await app.WaitForLogAsync("[2702]")); // nhật ký từ chối quyền
     }
 
     /// <summary>§9 mục 4: sai mật khẩu 5 lần thì khóa (thông điệp riêng ngay cả khi lần sau nhập đúng); thông điệp sai không cho biết tài khoản có tồn tại không.</summary>

@@ -333,7 +333,7 @@ public sealed partial class Task026HttpTests(WebAppFixture fixture)
             Assert.Contains("vượt giới hạn lưu trữ", html);
         }
         Assert.Equal((0, 0), await CountAsync(app, study));
-        Assert.Contains("vượt giới hạn 2000 byte", app.Log);
+        Assert.Contains("vượt giới hạn 2000 byte", await app.WaitForLogAsync("vượt giới hạn 2000 byte"));
 
         // Excel nhỏ hơn 2000 byte? Không: dùng ứng dụng mặc định cho phần hash bên dưới.
         await using var normal = await WebAppProcess.StartAsync();

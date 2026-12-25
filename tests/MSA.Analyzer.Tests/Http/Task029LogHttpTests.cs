@@ -15,8 +15,7 @@ public sealed class Task029LogHttpTests(WebAppFixture fixture) : IClassFixture<W
 
     private async Task<string> WaitForLogAsync(params string[] fragments)
     {
-        for (var i = 0; i < 50 && !fragments.All(App.Log.Contains); i++) await Task.Delay(100);
-        return App.Log;
+        return await App.WaitForLogAsync(fragments); // DEV-FIX-035A (BUG-052): hạn mức chung WebAppProcess.LogTimeout
     }
 
     /// <summary>

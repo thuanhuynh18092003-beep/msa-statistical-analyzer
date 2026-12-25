@@ -37,6 +37,21 @@ public sealed partial class WebAppProcess : IAsyncDisposable
     public string DatabasePath { get; }
     public Uri BaseAddress { get; private set; } = null!;
     public string Log { get { lock (log) return log.ToString(); } }
+
+    /// <summary>DEV-FIX-035A (BUG-052): hạn mức chờ một dòng log của tiến trình con (console được đọc bất đồng bộ trên luồng riêng).</summary>
+    public static readonly TimeSpan LogTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// DEV-FIX-035A (BUG-052): chờ có hạn mức (<see cref="LogTimeout"/>) tới khi log chứa đủ mọi <paramref name="fragments"/>, rồi trả log.
+    /// Dùng thay cho đọc <see cref="Log"/> một lần ngay sau yêu cầu: dưới tải máy, dòng log có thể tới sau phản hồi HTTP.
+    /// Hết hạn thì trả log hiện có (phép kiểm của test báo lỗi kèm nội dung).
+    /// </summary>
+    public async Task<string> WaitForLogAsync(params string[] fragments)
+    {
+        var deadline = Environment.TickCount64 + (long)LogTimeout.TotalMilliseconds;
+        while (!fragments.All(f => Log.Contains(f, StringComparison.Ordinal)) && Environment.TickCount64 < deadline) await Task.Delay(50);
+        return Log;
+    }
     /// <summary>
     /// BUG-025: dòng kết quả của đầu dò console (chỉ có khi dùng <c>consoleCodePage</c>), dạng
     /// <c>MSA-CONSOLE-PROBE outCP=N inCP=M</c>. Đầu dò chạy trong đúng console của tiến trình ứng dụng, ngay trước <c>dotnet</c>.

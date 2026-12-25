@@ -173,9 +173,9 @@ public sealed partial class DeploymentHttpTests
     {
         await using (var app = await WebAppProcess.StartAsync())
         {
-            Assert.Contains($"warn: {Program.DeploymentLogCategory}", app.Log);
-            Assert.Contains("Chưa cấu hình DataProtection:KeysPath: khóa Data Protection nằm trong hồ sơ người dùng", app.Log);
-            Assert.Contains("Chưa cấu hình Logging:File:Path: nhật ký chỉ ghi ra console và Windows Event Log", app.Log);
+            Assert.Contains($"warn: {Program.DeploymentLogCategory}", await app.WaitForLogAsync($"warn: {Program.DeploymentLogCategory}"));
+            Assert.Contains("Chưa cấu hình DataProtection:KeysPath: khóa Data Protection nằm trong hồ sơ người dùng", await app.WaitForLogAsync("Chưa cấu hình DataProtection:KeysPath: khóa Data Protection nằm trong hồ sơ người dùng"));
+            Assert.Contains("Chưa cấu hình Logging:File:Path: nhật ký chỉ ghi ra console và Windows Event Log", await app.WaitForLogAsync("Chưa cấu hình Logging:File:Path: nhật ký chỉ ghi ra console và Windows Event Log"));
         }
         foreach (var (key, value, rule) in new[]
                  {
@@ -267,7 +267,7 @@ public sealed partial class DeploymentHttpTests
         Assert.DoesNotContain("[DBG]", all);
         Assert.DoesNotContain("__RequestVerificationToken", all);
         // Console vẫn ghi như trước (BUG-019).
-        Assert.Contains("RequestLimitLogger[2701]", app.Log);
+        Assert.Contains("RequestLimitLogger[2701]", await app.WaitForLogAsync("RequestLimitLogger[2701]"));
     }
 
     private static string ReadShared(string path) => Encoding.UTF8.GetString(ReadBytesShared(path).GetAwaiter().GetResult());
@@ -364,7 +364,7 @@ public sealed partial class DeploymentHttpTests
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
             Assert.False(response.Headers.TryGetValues("Set-Cookie", out var setCookies) &&
                 setCookies.Any(c => c.StartsWith(".AspNetCore.Antiforgery.", StringComparison.Ordinal) && !c.Contains("; secure", StringComparison.OrdinalIgnoreCase)));
-            Assert.Contains("Cookie.SecurePolicy = Always, but the current request is not an SSL request", app.Log);
+            Assert.Contains("Cookie.SecurePolicy = Always, but the current request is not an SSL request", await app.WaitForLogAsync("Cookie.SecurePolicy = Always, but the current request is not an SSL request"));
         }
     }
 }

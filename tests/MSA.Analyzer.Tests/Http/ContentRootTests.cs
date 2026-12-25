@@ -34,6 +34,6 @@ public sealed class ContentRootTests
         var deadline = DateTime.UtcNow.AddSeconds(15);
         while (!app.Log.Contains("Content root path:") && DateTime.UtcNow < deadline)
             await Task.Delay(100);
-        Assert.Contains($"Content root path: {Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)}", app.Log);
+        Assert.Contains($"Content root path: {Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)}", await app.WaitForLogAsync($"Content root path: {Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)}"));
     }
 }

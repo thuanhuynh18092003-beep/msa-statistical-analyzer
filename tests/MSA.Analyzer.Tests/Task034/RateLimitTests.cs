@@ -52,8 +52,8 @@ public sealed class RateLimitHttpTests
         // Trang đăng nhập (GET) vẫn mở được.
         using (var page = await client.GetAsync("/Account/Login")) Assert.Equal(HttpStatusCode.OK, page.StatusCode);
         await Task.Delay(300);
-        Assert.Contains("[2701]", app.Log);
-        Assert.Contains("RateLimit", app.Log);
+        Assert.Contains("[2701]", await app.WaitForLogAsync("[2701]"));
+        Assert.Contains("RateLimit", await app.WaitForLogAsync("RateLimit"));
     }
 
     /// <summary>Giới hạn chung theo người dùng: vượt thì 429; người khác, <c>/healthz</c> và tệp tĩnh không bị ảnh hưởng.</summary>
