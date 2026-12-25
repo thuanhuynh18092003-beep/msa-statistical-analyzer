@@ -159,6 +159,25 @@ migration chỉ bổ sung; không đổi công thức thống kê; báo cáo the
 | Phụ thuộc | Project Owner chọn làm/không làm từng mục. Mục (1) cần solution-architect bổ sung thiết kế trước khi giao developer |
 | Vai trò | developer; qc-tester |
 | Hoàn thành khi | Theo từng mục được duyệt |
+| Cập nhật 25/12/2026 (solution-architect) | Điều phối viên duyệt làm cả ba mục (quyết định 25/12/2026, Q28 = Có). Gộp thêm (4) NUL bị log `FormValueLength` (IM-D5, quyết định 21/12/2026) và (5) hạn mức log 413/429 dùng chung (quyết định 25/12/2026 về QC-TASK-034). Thiết kế và yêu cầu: [TASK-039-quan-sat-con-mo.md](TASK-039-quan-sat-con-mo.md); bổ sung ADR-003 §4.1.1. Mục (1): thêm token dữ liệu phân tích `AnalysisDataToken` + cột gắn `AnalysisDataTokenBase` (nullable), `ConcurrencyToken` giữ nguyên vai trò chống ghi đè; run mới lưu token phân tích hiệu lực; điểm quyết định D1–D4. Mục (2): lệnh `recompute-study-status` (xem trước mặc định, `--apply` sau sao lưu, kiểm toán `Study.StatusRecompute`). Mục (3): trang 400 Host không hợp lệ tiếng Việt, không nới Host Filtering. Hoàn thành khi: tiêu chí AC1-1..AC1-11, R2, R3, R4, R5 của tài liệu thiết kế đạt và QC kết luận |
+
+### TASK-041 (đề xuất 25/12/2026): Bảo vệ chỉ thêm ở CSDL cho run và chống `REPLACE` Study
+
+Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner. Nguồn: QS-1, QS-2 của `QC-DEV-FIX-053_Report.md` §8; quyết định 25/12/2026 (nghiệm thu DEV-FIX-053).
+
+**Đánh giá QS-1.** QC xác nhận: `GrrAnalysisRuns`/`ArrAnalysisRuns` không có trigger; công cụ ngoài `UPDATE`/`DELETE`/`REPLACE` run được; `REPLACE INTO AnalysisStudies` cùng Id với `foreign_keys` bật xóa dây chuyền
+(`ON DELETE CASCADE`) run **và cả dữ liệu đo** (`GrrObservations`, `ArrAssessments`, `ArrReferences`, `StudyConfigurations` cũng cascade) của Study chưa có báo cáo. Mã ứng dụng không có đường nào làm vậy.
+Yêu cầu đã duyệt chỉ đòi bất biến ở tầng ứng dụng, nên QC không ghi BUG. Tôi đồng ý: **không phải lỗi, mức S4 (cải tiến phòng thủ)**.
+Tuy vậy nên làm, vì: (1) "run là snapshot bất biến" là nguyên tắc kiến trúc số 2 của `README.md`; (2) `AuditEvents` và bảng báo cáo đã có lớp bảo vệ này, run là mắt xích còn thiếu; (3) đường `REPLACE` Study làm **mất dữ liệu đo**, nặng hơn mất run; (4) chi phí nhỏ (một migration bổ sung, mẫu trigger đã có từ DEV-FIX-035A/053).
+**Khuyến nghị: mở TASK riêng, làm sau TASK-039 và trước TASK-033 (go-live).** Không gộp vào TASK-039 vì khác chủ đề và TASK-039 đã có migration riêng.
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | (1) `GrrAnalysisRuns`, `ArrAnalysisRuns`: trigger `BEFORE UPDATE`, `BEFORE DELETE` → `RAISE(ABORT)`; trigger `BEFORE INSERT` chặn chèn trùng Id/khóa duy nhất theo mẫu DEV-FIX-053 (điều kiện rowid `<> -1`), vì `REPLACE` xóa dòng xung đột **không** kích hoạt trigger DELETE khi `recursive_triggers` tắt. (2) `AnalysisStudies`: trigger `BEFORE INSERT` chặn chèn trùng `Id` (chặn `REPLACE`/`INSERT OR REPLACE` cùng Id). Trùng `Code` để chỉ mục duy nhất xử lý như hiện nay, **không** đổi thông điệp "Mã nghiên cứu này đang được sử dụng." (`StudyService` nhận dạng theo chữ `UNIQUE`); developer kiểm `REPLACE` khác Id nhưng trùng `Code` và đề xuất cách chặn không làm đổi thông điệp đó. (3) QS-2: đồng bộ `TR_AuditEvents_NoReplace` sang `<> -1` |
+| Không làm | Không đổi `ON DELETE CASCADE` (SQLite phải dựng lại bảng để đổi khóa ngoại; dựng lại bảng làm mất trigger và đụng dữ liệu). Không chặn `DELETE` Study bằng trigger trong TASK này trừ khi developer chứng minh không ảnh hưởng migration/test (ứng dụng không xóa Study, chỉ lưu trữ mềm) |
+| Tiêu chí | Ma trận DML như QC-DEV-FIX-053 (UPDATE, DELETE, REPLACE, INSERT OR REPLACE, UPSERT, trùng rowid) trên hai bảng run và `AnalysisStudies` bị chặn; `REPLACE INTO AnalysisStudies` cùng Id không còn xóa run/dữ liệu đo; mọi đường ghi của ứng dụng (tạo, nhân bản, phân tích, dùng lại run, vi phạm chỉ mục duy nhất khi hai phân tích cùng snapshot) vẫn đúng; migration chỉ thêm trigger, nâng cấp CSDL cũ có dữ liệu giữ nguyên byte; test khẳng định đủ tên trigger sau migrate (để migration sau này dựng lại bảng làm mất trigger thì test đỏ); hồi quy ×2, 0 SKIP |
+| Giới hạn đã biết | Trigger không chặn người có quyền ghi tệp (`DROP TRIGGER`, sửa tệp). Như QS-4 của QC-DEV-FIX-053: cần quyền NTFS (ADR-004 §7.3) |
+| Vai trò | developer; qc-tester |
 
 ## 4. Thứ tự ưu tiên khuyến nghị
 
@@ -238,7 +257,7 @@ Mỗi câu có lựa chọn khuyến nghị (**in đậm**). Nhóm "Cần ngay" 
 | Q25 (PO-P2) | Cập nhật bản vá hằng tháng thành việc định kỳ? | **Có** |
 | Q26 (PO-Q1) | In QR là mô-đun trong solution này (outbox)? | **Có** |
 | Q27 (PO-Q2) | Repo `calibration-management-system`? | **Dừng/đóng băng, không gộp mã**; mở ADR riêng nếu cần quản lý hiệu chuẩn |
-| Q28 | TASK-039: tách token "dữ liệu phân tích" khỏi token sửa mô tả? | **Có**, sau TASK-035 |
+| Q28 | TASK-039: tách token "dữ liệu phân tích" khỏi token sửa mô tả? | **Có**, sau TASK-035. *25/12/2026: điều phối viên duyệt "Có" (lệnh PO 16–17/12, 25/12/2026); thiết kế ở [TASK-039-quan-sat-con-mo.md](TASK-039-quan-sat-con-mo.md) §1, điểm D1–D4 chờ điều phối viên duyệt* |
 | Q29 | TASK-026 làm sau TASK-035 (để có người tạo báo cáo)? | **Có** |
 
 ## 6. Ghi chú cho các vai trò

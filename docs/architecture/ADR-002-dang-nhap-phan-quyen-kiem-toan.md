@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Ghi chú 25/12/2026 (§4.5, §4.7, §12): không đổi quyết định; đánh giá đăng xuất ở trạng thái **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner** |
 | Ngày đề xuất | 06/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-02 (High) trong `TASK-027_Security_Performance_Report.md`; QC-RETEST-027B §4.3 ("bộ đọc bỏ chạy trước kiểm antiforgery") và §7.1, §7.4; DEV-FIX-027B §3.3, §7.6 |
@@ -146,6 +146,25 @@ Ghi chú:
 
 Cookie đăng nhập được mã hóa bằng Data Protection. Khóa phải bền vững (ADR-004 §4.4), nếu không mọi người bị đăng xuất mỗi lần khởi động lại.
 
+> **Ghi chú 25/12/2026 (solution-architect, TASK-039): đăng xuất không thu hồi cookie phía máy chủ.** Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner.
+>
+> - **Hiện trạng (TASK-034):** POST đăng xuất gọi `SignInManager.SignOutAsync()`: trình duyệt nhận lệnh xóa cookie. Máy chủ không lưu phiên, nên một **bản sao** cookie lấy được trước lúc đăng xuất
+>   vẫn hợp lệ tới khi hết hạn trượt 30 phút không thao tác (tối đa tới hạn tuyệt đối 12 giờ, nếu bản sao liên tục được dùng). Đổi vai trò, vô hiệu hóa, đặt lại mật khẩu, đổi mật khẩu, khóa do sai mật khẩu
+>   thì đổi security stamp và vô hiệu **mọi** cookie trong ≤ 61 giây (đã kiểm ở TASK-034/DEV-FIX-034A). Bảng §4.5 không yêu cầu thu hồi khi đăng xuất.
+> - **Đánh giá:** để lợi dụng, kẻ tấn công phải có bản sao cookie: cookie là `HttpOnly` (script không đọc được), `Secure` qua HTTPS, `SameSite=Lax`. CSP ADR-005 không cho script nội tuyến.
+>   Còn lại là truy cập vật lý vào hồ sơ trình duyệt hoặc phần mềm độc hại trên máy trạm. Kịch bản máy dùng chung ở xưởng (§6) **được** xử lý: sau đăng xuất, trình duyệt không còn cookie,
+>   người kế tiếp không dùng lại được phiên. Mức rủi ro: **thấp (S4)**, như QC-TASK-034 mục 4.
+> - **Phương án:**
+>
+>   | | Cách làm | Ưu | Nhược |
+>   |---|---|---|---|
+>   | **L0. Giữ như hiện tại** | Không đổi | Không tốn công; đúng §4.5 | Bản sao cookie còn hiệu lực ≤ 30 phút không thao tác |
+>   | L1. Đổi security stamp khi đăng xuất | `UpdateSecurityStampAsync` trong POST đăng xuất | ~10 dòng mã, không lược đồ mới | Đăng xuất ở một máy đăng xuất **mọi** máy của người đó trong ≤ 61 s; mỗi lần đăng xuất là một lần ghi CSDL |
+>   | L2. Kho phiên phía máy chủ (`ITicketStore`, bảng phiên) | Thu hồi đúng phiên | Thu hồi chính xác, có danh sách phiên | Bảng mới, ghi CSDL mỗi lần làm mới cookie, thêm việc dọn phiên; lớn so với rủi ro |
+>
+> - **Khuyến nghị: L0**, ghi vào danh sách hạn chế đã biết trong hướng dẫn quản trị (technical-writer). Quản trị cần chấm dứt mọi phiên của một tài khoản ngay thì dùng "Vô hiệu hóa" hoặc "Đặt lại mật khẩu" (≤ 61 s).
+>   Xem lại ở đánh giá bảo mật TASK-033. Chuyển sang **L1** (một DEV-FIX nhỏ) nếu: có yêu cầu kiểm định/khách hàng về thu hồi phiên khi đăng xuất, hoặc nhà máy cho phép truy cập ứng dụng từ ngoài VLAN sản xuất.
+
 ### 4.6 Nhật ký kiểm toán
 
 **Bảng mới `AuditEvents`** (migration bổ sung):
@@ -201,6 +220,14 @@ Khóa phân vùng: **UserId** nếu đã đăng nhập, ngược lại **IP**.
 Ở tầng máy chủ web (ADR-004): Kestrel `MaxConcurrentConnections` (đề xuất 500), `MinRequestBodyDataRate` giữ mặc định 240 B/s, thời gian chờ 5 s.
 Nếu chạy IIS in-process thì giới hạn Kestrel không áp dụng; dùng giới hạn của IIS (`maxConnections` của site, Dynamic IP Restrictions nếu IT cho phép).
 Mọi con số trong bảng là **đề xuất ban đầu**; security-devops đo lại trên máy chủ thật (TASK-033) rồi chỉnh.
+
+> **Ghi chú 25/12/2026 (solution-architect, TASK-039; không đổi quyết định).** Dòng `global` ghi "Mọi request", nhưng hiện thực TASK-034 (được điều phối viên chấp nhận ngày 21/12/2026, quyết định (6))
+> chỉ áp giới hạn chung cho **trang Razor và yêu cầu không khớp endpoint**. Miễn giới hạn: tệp tĩnh (`MapStaticAssets`), `/healthz`, và lần chạy lại để dựng trang lỗi
+> (`IStatusCodeReExecuteFeature`/`IExceptionHandlerFeature`) (`src/MSA.Analyzer.Web/Hosting/RateLimiting.cs`, `IsGloballyLimited`). Văn bản hiệu lực của dòng `global` là:
+> "Trang Razor và yêu cầu không khớp endpoint; không áp cho tệp tĩnh, `/healthz` và trang lỗi dựng lại".
+> Lý do chấp nhận: một trang có 5–10 tệp tĩnh. Nếu đếm cả tệp tĩnh, 300/phút tương đương 30–60 lần mở trang/phút, dễ chặn nhầm người dùng thật khi có bộ đệm nguội.
+> Nếu đếm trang lỗi thì trang 429 cũng bị 429. `/healthz` do giám sát gọi mỗi phút. Rủi ro còn lại: tệp tĩnh không bị giới hạn tần suất. Chấp nhận được: tệp tĩnh không chạm CSDL,
+> có nén sẵn, và vẫn chịu giới hạn kết nối của Kestrel/IIS (`MaxConcurrentConnections`). Số đo trên máy chủ thật để ở TASK-033.
 
 Bộ đệm xem trước GR&R: sau khi có đăng nhập, khóa bản xem trước gắn thêm UserId (người A không xác nhận được bản xem trước của người B).
 Thêm hạn mức mỗi người ≤ 4 bản xem trước, để một người không đẩy bản của người khác ra khỏi bộ đệm.
@@ -285,3 +312,10 @@ Giả định: ≤ 50 tài khoản, ≤ 20 người dùng đồng thời; một 
 - Giới hạn tần suất chưa đo trên LAN thật; con số là ban đầu.
 - Hành vi Windows Authentication (nếu chọn A) chưa thử trong miền của nhà máy.
 - Chạy bản cũ trên CSDL đã có migration Identity/kiểm toán chưa diễn tập.
+
+## 12. Nhật ký sửa đổi
+
+| Ngày | Người sửa | Mục | Nội dung | Loại | Căn cứ |
+|---|---|---|---|---|---|
+| 25/12/2026 | solution-architect | §4.7 (ghi chú sau bảng) | Văn bản hiệu lực của dòng `global`: chỉ trang Razor và yêu cầu không khớp endpoint; miễn tệp tĩnh, `/healthz`, trang lỗi dựng lại (khớp hiện thực TASK-034) | Ghi chú, không đổi quyết định | Quyết định 21/12/2026 (TASK-034 Pending QC, điểm 6) |
+| 25/12/2026 | solution-architect | §4.5 (ghi chú sau bảng) | Đánh giá "đăng xuất không thu hồi cookie phía máy chủ": S4, khuyến nghị L0 (giữ), điều kiện chuyển L1 | Đánh giá, Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner | QC-TASK-034 phát hiện ngoài phạm vi mục 4; quyết định 25/12/2026 |

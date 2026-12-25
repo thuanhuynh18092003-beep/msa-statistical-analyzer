@@ -12,6 +12,10 @@
 >
 > Cập nhật 21/12/2026 (solution-architect, TASK-040): §8 và §10 khớp TASK-036 (ADR-005, nghiệm thu 21/12/2026). Đã bỏ mẫu `customHeaders` IIS cũ
 > có `'unsafe-inline'`. Tài liệu nay ghi CSP đích và `Permissions-Policy` mà ứng dụng phát, kèm yêu cầu không để IIS/proxy thêm, ghi đè hay nhân đôi header.
+>
+> Cập nhật 25/12/2026 (solution-architect, TASK-039; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner): §2 build/publish từ clone sạch của tag (QS-1 QC-TASK-037);
+> §6.5 mới: đăng nhập (TASK-034/035) — khóa `Authentication:*`, `Cookies:SecurePolicy` cho cookie đăng nhập, `RateLimiting:*`, migration tự áp ở lần chạy đầu, lệnh `create-admin`;
+> §9 ghi nhận đã có đăng nhập; §10 thêm mục kiểm. Nội dung mô tả theo mã tại `main` = `96ca0b3` (`accept/TASK-037`).
 
 ## 1. Nguyên tắc
 
@@ -23,7 +27,23 @@
 
 ## 2. Build và publish Release
 
-Chạy trên máy build (PowerShell), tại thư mục gốc repo:
+**Luôn build từ clone sạch của tag đã nghiệm thu** (hoặc phát hành `release/…`), không build từ thư mục làm việc đã dùng để phát triển.
+Lý do (QS-1 QC-TASK-037): khi `obj\` còn `project.assets.json` của lần restore trước, NuGet chạy restore "no-op" và **không** kiểm lại `packages.lock.json`;
+lock file bị sửa (ví dụ `contentHash`, `resolved` của gói bắc cầu) không bị phát hiện. Từ clone sạch thì restore khóa dừng với NU1403/NU1107/NU1004.
+
+```powershell
+# Thư mục build tạm, chưa tồn tại. <tag> ví dụ accept/TASK-037; <remote> là repo Git nội bộ (ADR-001).
+git clone --branch <tag> --depth 1 <remote> D:\Build\MSA-<tag-không-dấu-gạch-chéo>
+Set-Location D:\Build\MSA-<tag-không-dấu-gạch-chéo>
+git status --porcelain                 # phải rỗng
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\make-manifest.ps1 -Out D:\Build\source-manifest.txt
+(Get-FileHash D:\Build\source-manifest.txt -Algorithm SHA256).Hash   # phải bằng snapshot SHA-256 ghi trong hồ sơ nghiệm thu (nguyên tắc 2, mục 1)
+```
+
+Nếu buộc phải dùng lại một bản checkout: chạy `git clean -xfd` (xóa `bin\`, `obj\` và mọi tệp không theo dõi) và `git status --porcelain` rỗng trước khi build.
+Không dùng `git clean` trong thư mục có dữ liệu thật (ví dụ `src\MSA.Analyzer.Web\App_Data` trên máy phát triển).
+
+Sau đó chạy trên máy build (PowerShell), tại thư mục gốc của clone:
 
 ```powershell
 dotnet --version                       # yêu cầu SDK 10.0.x; runtime máy chủ: ASP.NET Core 10.0.x
@@ -278,6 +298,87 @@ sao lưu trực tuyến bằng `tools\MSA.Backup` (chỉ đọc) và `--checkpoi
 - `AllowedHosts` và chuyển hướng HTTPS vẫn áp dụng: công cụ giám sát gọi `https://<tên DNS>/healthz` (Host đúng), mỗi phút.
 - Đã kiểm trên máy phát triển: 200 khi bình thường; 503 khi khóa quyền ghi thư mục log hoặc quyền đọc tệp CSDL, về 200 khi gỡ. **NOT VERIFIED:** trên staging (TASK-033).
 
+### 6.5 Đăng nhập, nhật ký kiểm toán và lần chạy đầu bản có đăng nhập (TASK-034, TASK-035; ADR-002)
+
+Từ `accept/TASK-034` mọi trang (trừ trang đăng nhập, `/healthz`, tệp tĩnh và trang lỗi) cần đăng nhập. Tài khoản là Identity cục bộ, lưu trong cùng tệp CSDL.
+**CSDL mới hoặc CSDL nâng cấp từ bản cũ chưa có tài khoản nào: không ai đăng nhập được cho tới khi chạy `create-admin`.**
+
+#### 6.5.1 Migration tự áp ở lần chạy đầu
+
+Ứng dụng gọi `Database.MigrateAsync()` khi khởi động, **trước** khi nhận yêu cầu. Lệnh `create-admin` cũng làm bước này trước khi tạo tài khoản. Từ CSDL của bản trước TASK-034, lần chạy đầu áp theo thứ tự:
+
+| Migration | Từ | Nội dung (chỉ bổ sung) |
+|---|---|---|
+| `20261221122641_AddIdentityAuthentication` | TASK-034 | Bảng Identity (người dùng, vai trò, claim…) |
+| `20261224233123_AddAuditTrail` | TASK-035 | Bảng `AuditEvents` + trigger chặn UPDATE/DELETE; cột nullable `CreatedByUserId`/`UpdatedByUserId` (Study), `ExecutedByUserId` (run); ghi một sự kiện mốc `System.AuthEnabled` |
+| `20261225103000_AuditEventsInsertGuard` | DEV-FIX-035A | Trigger chặn `REPLACE`/`INSERT OR REPLACE` ghi đè `AuditEvents` |
+| `20261225150000_ReportVersionInsertGuard` | DEV-FIX-053 | Trigger chặn `REPLACE` ghi đè/xóa bản ghi và nội dung báo cáo đã phát hành |
+
+- **Bắt buộc** sao lưu `predeploy` ngay trước lần chạy đầu ([backup-restore.md](backup-restore.md); ADR-004 §4.8 bước 2). Migration không xóa hay sửa dữ liệu cũ, nhưng không có đường lùi bằng `Down` trên Production.
+- Dữ liệu cũ có người thực hiện null, hiển thị "Không xác định (trước khi có đăng nhập)" (ADR-002 §4.6). Không backfill.
+- Rollback (ADR-004 §4.8): bản cũ chạy được trên CSDL đã migrate vì các bảng/cột mới không bắt buộc. Nhưng **bản trước TASK-034 không có đăng nhập**: rollback về đó là mở ứng dụng cho mọi người trong mạng. Chỉ làm khi đã giới hạn mạng (mục 9), và ghi biên bản.
+- Lỗi migration thì ứng dụng dừng khi khởi động (log khởi động/Event Log). Khi đó khôi phục bản `predeploy`, không sửa tay CSDL.
+
+#### 6.5.2 Tạo tài khoản Quản trị đầu tiên: `create-admin`
+
+Lệnh một lần, chạy trên máy chủ bằng chính gói đã publish. Nguồn: `src\MSA.Analyzer.Web\Hosting\AdminCommand.cs`.
+
+```text
+dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tên hiển thị>"]
+```
+
+- Không có `--display-name` thì tên hiển thị là "Quản trị hệ thống". Tham số lạ → mã 2.
+- **Cấu hình:** biến môi trường của App Pool **không** có trong cửa sổ PowerShell của quản trị. Phải truyền lại môi trường và chuỗi kết nối, nếu không lệnh sẽ tạo/ghi CSDL mặc định `App_Data\msa-analyzer.db` cạnh gói.
+  Lệnh chấp nhận tham số cấu hình host dạng `--Khóa:Con "giá trị"` và `--environment`:
+
+  ```powershell
+  Set-Location D:\Apps\MSA\current
+  dotnet .\MSA.Analyzer.Web.dll create-admin --username quantri --display-name "Quản trị hệ thống" `
+    --environment Production `
+    --ConnectionStrings:AnalyzerDatabase "Data Source=D:\MSAData\msa-analyzer.db;Default Timeout=30"
+  ```
+
+  Không cần truyền `DataProtection:KeysPath`, `Logging:File:Path` cho lệnh này.
+- **Mật khẩu**, theo thứ tự ưu tiên:
+  1. biến môi trường **dùng một lần** `MSA_ADMIN_PASSWORD` (đặt trong phiên PowerShell, xóa ngay sau lệnh: `Remove-Item Env:MSA_ADMIN_PASSWORD`); không đặt ở cấp App Pool hay hệ thống;
+  2. không có biến: stdin được chuyển hướng thì đọc **một dòng**;
+  3. còn lại: lệnh hỏi "Mật khẩu:" và "Nhập lại mật khẩu:" trên console, không hiện ký tự. Hai lần khác nhau → mã 2.
+
+  Mật khẩu theo chính sách ADR-002 §4.5: tối thiểu 10 ký tự, không trùng tên đăng nhập. Không ghi mật khẩu vào script, lịch sử lệnh hay biên bản.
+- **Mã thoát:** `0` đã tạo; `2` tham số hoặc mật khẩu không hợp lệ, mật khẩu nhập lại không khớp, tên đăng nhập đã tồn tại; `1` lỗi khác (ví dụ không mở được CSDL; thông điệp "Không tạo được tài khoản Quản trị: …" kèm chi tiết .NET, ADR-004 §4.7).
+- Thành công: lệnh in số Quản trị đang hoạt động. Còn một Quản trị thì in khuyến nghị tạo thêm ít nhất một tài khoản Quản trị (ADR-002 §6). Lệnh thoát ngay, không mở cổng HTTP.
+- **Tài khoản phải đổi mật khẩu ở lần đăng nhập đầu.** Trước khi đổi, mọi thao tác POST ngoài trang đổi mật khẩu bị từ chối (403).
+- Dùng lại khi quên mật khẩu Quản trị: tạo **thêm** một Quản trị với tên mới (lệnh không đặt lại mật khẩu của tài khoản có sẵn), đăng nhập, rồi xử lý tài khoản cũ trên trang Quản trị người dùng.
+- Nên chạy khi App Pool đã dừng hoặc trước lần khởi động đầu (một tiến trình ghi CSDL, ADR-003 §4.5.7). Nếu ứng dụng đang chạy, dữ liệu vẫn đúng (khóa SQLite) nhưng đó là tiến trình thứ hai ghi cùng tệp.
+
+Trình tự lần đầu đưa bản có đăng nhập lên máy chủ:
+
+1. Sao lưu `predeploy` ([backup-restore.md](backup-restore.md)). 2. Chép gói, đổi `current` (ADR-004 §4.8), **App Pool vẫn dừng**.
+3. Chạy `create-admin` như trên → mã 0 (lệnh áp migration của 6.5.1). 4. Khởi động App Pool, mở `https://<tên DNS>/` → trang đăng nhập.
+5. Đăng nhập bằng tài khoản vừa tạo, đổi mật khẩu, tạo Quản trị thứ hai và tài khoản người dùng theo vai trò (hướng dẫn quản trị của technical-writer).
+6. Mở `/Audit`: có sự kiện `System.AuthEnabled` và các sự kiện đăng nhập vừa rồi.
+
+#### 6.5.3 Khóa cấu hình đăng nhập và giới hạn tần suất
+
+Đều có mặc định; chỉ đặt khi cần đổi. Giá trị sai làm ứng dụng **dừng khi khởi động**, thông điệp nêu tên khóa.
+
+| Khóa (biến môi trường) | Mặc định | Ý nghĩa |
+|---|---|---|
+| `Authentication__IdleTimeoutMinutes` | `30` | Hết hạn khi không thao tác (cookie trượt hạn). Số nguyên 1–1440. Không được lớn hơn hạn tuyệt đối |
+| `Authentication__AbsoluteTimeoutHours` | `12` | Hết hạn tuyệt đối tính từ lúc đăng nhập bằng mật khẩu, dù có thao tác. Số nguyên 1–168 |
+| `Cookies__SecurePolicy` | `SameAsRequest` | (mục 6) Từ TASK-034 áp cho **cả cookie đăng nhập**, cùng cookie antiforgery/TempData. Đặt `Always` khi chỉ dùng HTTPS |
+| `RateLimiting__LoginPermitLimit` / `RateLimiting__LoginWindowSeconds` | `10` / `300` | POST đăng nhập: 10 lần / 5 phút / IP (ADR-002 §4.7) |
+| `RateLimiting__UploadConcurrencyPerUser` / `RateLimiting__UploadPermitsPerMinute` | `1` / `20` | Xem trước tệp GR&R/AR&R |
+| `RateLimiting__AnalysisConcurrencyPerUser` | `1` | Phân tích đồng thời mỗi người |
+| `RateLimiting__GlobalPermitsPerMinute` | `300` | Trang Razor / phân vùng (người dùng hoặc IP); không tính tệp tĩnh, `/healthz`, trang lỗi (ADR-002 §4.7, ghi chú 25/12/2026) |
+| `RateLimiting__DrainConcurrency` | `4` | Số yêu cầu được đọc bỏ thân cùng lúc toàn máy chủ |
+| `Kestrel__Limits__MaxConcurrentConnections` | `500` | Chỉ khi chạy Kestrel (phương án C). IIS in-process dùng giới hạn của IIS |
+
+- Không có khóa tắt đăng nhập hay tắt giới hạn tần suất.
+- Khóa tài khoản (sai 5 lần → 15 phút), chính sách mật khẩu, chu kỳ kiểm security stamp 1 phút là **hằng số trong mã**, không cấu hình được.
+- Cookie đăng nhập mã hóa bằng Data Protection: thiếu `DataProtection__KeysPath` (mục 6.2) thì mỗi lần recycle/khởi động lại mọi người bị đăng xuất.
+- Hạn chế đã biết (ADR-002 §4.5, ghi chú 25/12/2026): đăng xuất xóa cookie trên trình duyệt nhưng không thu hồi phía máy chủ. Cần chấm dứt mọi phiên của một tài khoản ngay: Quản trị dùng "Vô hiệu hóa" hoặc "Đặt lại mật khẩu" (có hiệu lực ≤ 61 giây).
+
 ## 7. Phương án lưu trữ ứng dụng **[Cần ADR]**
 
 | Tiêu chí | IIS (Windows Server) | Docker (Linux container) |
@@ -438,6 +539,9 @@ default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; f
 
 ## 9. Chưa có đăng nhập và phân quyền **[Cần ADR]**
 
+> Cập nhật 25/12/2026: mục này chỉ còn đúng với các bản **trước** `accept/TASK-034`. ADR-002 đã APPROVED; đăng nhập, phân quyền (TASK-034) và nhật ký kiểm toán (TASK-035) đã nghiệm thu, xem mục 6.5.
+> Giới hạn mạng bên dưới vẫn áp dụng cho tới go-live (ADR-002 PO-A7) và khi phải rollback về bản trước TASK-034.
+
 Mọi người truy cập được địa chỉ ứng dụng đều có thể tạo, sửa, lưu trữ Study, nhập dữ liệu, chạy phân tích và tải báo cáo;
 không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 
@@ -448,6 +552,9 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 ## 10. Danh mục kiểm tra trước khi đưa lên máy chủ
 
 - [ ] Snapshot nguồn khớp manifest đã nghiệm thu; build 0 lỗi/0 cảnh báo; test toàn bộ PASS, 0 SKIP.
+- [ ] (TASK-037, QS-1) Build/publish từ **clone sạch** của tag (hoặc sau `git clean -xfd`), `git status --porcelain` rỗng (mục 2).
+- [ ] (TASK-034/035) Bản có đăng nhập lần đầu: đã sao lưu `predeploy`; `create-admin` mã 0 với đúng chuỗi kết nối Production; đăng nhập được, đã đổi mật khẩu lần đầu; có ít nhất 2 Quản trị; `/Audit` có `System.AuthEnabled` (mục 6.5).
+- [ ] (TASK-034) `MSA_ADMIN_PASSWORD` không còn trong biến môi trường máy, người dùng hay App Pool; `Authentication__*`, `RateLimiting__*` (nếu đặt) hợp lệ, log khởi động không có lỗi cấu hình.
 - [ ] `dotnet list package --vulnerable --include-transitive` không có gói lỗ hổng.
 - [ ] Gói là bản `dotnet publish`; có `wwwroot\**\*.gz`/`*.br`; đã ghi SHA-256 của gói.
 - [ ] `ASPNETCORE_ENVIRONMENT=Production`; gói không có `appsettings.Development.json` và `.pdb` (xóa bản cũ còn sót trên máy chủ).

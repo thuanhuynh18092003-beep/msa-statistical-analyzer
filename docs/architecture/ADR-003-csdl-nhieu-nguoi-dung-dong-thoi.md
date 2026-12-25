@@ -2,8 +2,8 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) cho §1–§11 bản gốc. **Bổ sung §4.5 (17/12/2026): PROPOSED → Duyệt theo khuyến nghị (lệnh PO 17/12/2026)**, điều phối viên ghi thay Project Owner; Project Owner nên xem lại khi có thể. **Bổ sung §4.5.10 (21/12/2026): PROPOSED → APPROVED 21/12/2026** — dấu vết tiến trình độc lập với cổng ghi (IM-D1..IM-D5, §10.2); điều phối viên ghi thay Project Owner theo lệnh 17/12/2026. |
-| Ngày đề xuất | 06/12/2026; bổ sung §4.5 ngày 17/12/2026 |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) cho §1–§11 bản gốc. **Bổ sung §4.5 (17/12/2026): PROPOSED → Duyệt theo khuyến nghị (lệnh PO 17/12/2026)**, điều phối viên ghi thay Project Owner; Project Owner nên xem lại khi có thể. **Bổ sung §4.5.10 (21/12/2026): PROPOSED → APPROVED 21/12/2026** — dấu vết tiến trình độc lập với cổng ghi (IM-D1..IM-D5, §10.2); điều phối viên ghi thay Project Owner theo lệnh 17/12/2026. **Bổ sung §4.1.1 (25/12/2026, TASK-039): Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner** (token dữ liệu phân tích; không đổi lập luận §4.1). Sửa lỗi chữ §4.5.10 mục 2 (25/12/2026, §12): không đổi quyết định. |
+| Ngày đề xuất | 06/12/2026; bổ sung §4.5 ngày 17/12/2026; bổ sung §4.1.1 ngày 25/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-06 trong `TASK-027_Security_Performance_Report.md` §3 và §5.3; `PERF-05-concurrency.txt`, `PERF-06-write-during-analysis.txt`; QC-RETEST-027B §4.4 (3,8 s CPU mỗi lần xem trước 10.000 dòng). Bổ sung §4.5: `Report_progress\TASK-031\TASK-031_Development_Report.md` §5.2–5.3, §8; `TASK-031\Test_Evidence\perf\`, `Test_Evidence\experiments\write-gate\`, `Test_Evidence\experiments\busy-timeout\` |
 | Liên quan | ADR-002 (kiểm toán ghi cùng giao dịch, giới hạn phân tích đồng thời), ADR-004 (một tiến trình, sao lưu), ADR-007 (outbox lệnh in), TASK-026 (phát hành báo cáo), TASK-031, DEV-FIX-031A (§7.4) |
@@ -110,6 +110,17 @@ Do đó run vẫn đúng snapshot. **Điều kiện tiên quyết:** developer b
 (Bổ sung 17/12/2026: đoạn văn bản đề xuất cho `overview.md` ở `Report_progress\TASK-031\drafts\docs\architecture\overview-token-invariant.md`.)
 
 Kết quả kỳ vọng: khóa ghi khi phân tích còn vài ms (một INSERT payload JSON) thay vì 0,3–5,3 s.
+
+#### 4.1.1 Token dữ liệu phân tích (bổ sung 25/12/2026, TASK-039; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner)
+
+Thiết kế đầy đủ, tiêu chí và danh sách test: [TASK-039-quan-sat-con-mo.md](TASK-039-quan-sat-con-mo.md) §1. Tóm tắt phần ràng buộc kiến trúc:
+
+1. `ConcurrencyToken` **giữ nguyên** vai trò và bất biến: đổi ở mọi lần ghi Study hoặc dữ liệu đầu vào (§1.1, `overview.md` phần A). Pha 1 và pha 3 vẫn so token máy khách với `ConcurrencyToken`. Lập luận ở §4.1 ("token không đổi nghĩa là dữ liệu không đổi") không đổi.
+2. Thêm hai cột nullable trên `AnalysisStudies`: `AnalysisDataToken` và `AnalysisDataTokenBase`. Token phân tích hiệu lực = `AnalysisDataToken` khi `AnalysisDataTokenBase == ConcurrencyToken`, ngược lại = `ConcurrencyToken`. Dòng cũ (null) và dòng bị bên không biết cột mới ghi (bản cũ khi rollback, công cụ ngoài) tự quay về `ConcurrencyToken`. Đây là hướng bảo thủ.
+3. Token phân tích chỉ đổi khi số đo, đánh giá/chuẩn, thuộc tính `StudyConfiguration` (gồm `MeasurementUnit`) hoặc `Type` đổi. Sửa mô tả, lưu trữ, phân tích, phát hành báo cáo không đổi token phân tích.
+4. Run mới lưu `SnapshotToken` = token phân tích hiệu lực đọc ở pha 1. Pha 3 đọc lại và kiểm thêm token phân tích hiệu lực không đổi (phòng thủ). Tìm run cùng snapshot và xác định hiện hành/lịch sử đều theo token phân tích hiệu lực, qua **một** hàm duy nhất (`StudyTokens.Effective`, Infrastructure).
+5. Run cũ, `ReportRecords` cũ không bị sửa. Run đã bị coi là lịch sử trước TASK-039 vẫn là lịch sử.
+6. Migration chỉ `ADD COLUMN`, không UPDATE dữ liệu, không dựng lại bảng. Không đổi Core, Web, payload, `AlgorithmVersion`.
 
 ### 4.2 Cấu hình SQLite
 
@@ -291,6 +302,9 @@ Tệp `<tên CSDL>.instance` có hai vai trò: (1) cảnh báo nhiều tiến tr
 
 1. **Luôn ghi** dấu vết cho mọi chuỗi kết nối SQLite dạng tệp, không phụ thuộc `Database:WriteGate:Enabled`, không có công tắc riêng. CSDL bộ nhớ: không ghi. Định dạng, tên, vị trí, nhịp 30 s, `stopped=` khi dừng êm, category log và thông điệp cảnh báo giữ nguyên.
 2. **Quy tắc còn sống (cùng máy)**, giống `MSA.Backup`: PID không tồn tại hoặc đã thoát → chết; đọc được `StartTime` và tiến trình khởi động sau `started` + 5 s → chết (PID bị dùng lại); **không đọc được** thông tin tiến trình (khác tài khoản) → **còn sống**. Ưu tiên cảnh báo thừa hơn bỏ sót.
+   Làm rõ 25/12/2026 (theo mã `MSA.Backup` `IsSameProcessAlive` đã nghiệm thu và quyết định 21/12/2026): `ArgumentException` khi mở PID → chết; `HasExited = true` → chết;
+   `Win32Exception`, **`InvalidOperationException`**, `NotSupportedException` khi đọc `HasExited`/`StartTime` → **còn sống**. Bảng §2.2 của bản nháp
+   (`Report_progress\TASK-032\drafts\…\ADR-003-bo-sung-4.5.10-dau-vet-tien-trinh.md`) xếp `InvalidOperationException` vào "chết" là lỗi chữ; văn bản này là bản có hiệu lực (§12).
 3. Khác biệt có chủ đích giữa ứng dụng (cảnh báo) và công cụ (từ chối): cùng máy ứng dụng còn đòi `updated` ≤ 60 s, công cụ thì không; khác máy 60 s / 120 s; tệp hỏng: ứng dụng bỏ qua và ghi đè, công cụ từ chối. Một bảng ca test dùng chung khẳng định phần giao và các khác biệt này.
 4. **Tệp phụ không được làm dừng ứng dụng:** đọc/phân tích tệp không bao giờ ném ra ngoài (khóa trùng: dòng cuối thắng). Không ghi được tệp → log `Warning` nêu hệ quả với `restore` (tối đa 1 lần/10 phút), không chặn khởi động.
 5. Thực hiện: TASK-040. Không migration, không thư viện mới, không đổi Core, không đổi logic `restore` đã nghiệm thu.
@@ -441,3 +455,11 @@ Project Owner nên xem lại WG-D3 (câu chữ thông điệp bận mới) khi c
 - Ước lượng công sức chuyển CSDL.
 - (Bổ sung 17/12/2026) Đã đo: 4.1 đạt 9.1, không đạt 9.2 (§1.3). Cổng ghi §4.5: mới thử nghiệm **một lượt**, ngoài repo, máy dev, loopback, mã thử nghiệm khác bản hiện thực sẽ làm
   (thử nghiệm bỏ qua cổng khi hết 30 s thay vì báo bận; không có bộ canh, không phát hiện lấy lồng). Hiệu quả trên IIS in-process, máy chủ nhà máy, ổ đĩa/antivirus thật; overlapped recycle thực tế; Docker — chưa kiểm.
+- (Bổ sung 25/12/2026) §4.1.1: chạy bản cũ trên CSDL có hai cột token mới rồi nâng cấp lại mới phân tích, chưa diễn tập.
+
+## 12. Nhật ký sửa đổi
+
+| Ngày | Người sửa | Mục | Nội dung | Loại | Căn cứ |
+|---|---|---|---|---|---|
+| 25/12/2026 | solution-architect | §4.5.10 mục 2 | Ghi rõ ánh xạ ngoại lệ của quy tắc còn sống: `InvalidOperationException` khi đọc thông tin tiến trình → **còn sống**, như mã `MSA.Backup` đã nghiệm thu. Bảng §2.2 của bản nháp TASK-032 ghi "chết" là lỗi chữ. Văn bản §4.5.10 đã chép trước đây không sai, chỉ chưa nêu ngoại lệ này | Sửa lỗi chữ, không đổi quyết định IM-D2 | `TASK-040_Development_Report.md` §6.2, §8 mục 3; quyết định 21/12/2026 (TASK-040 Pending QC, điểm 3) |
+| 25/12/2026 | solution-architect | §4.1.1 (mới), bảng trạng thái, §11 | Token dữ liệu phân tích (TASK-039 mục 1) | Bổ sung, Đề xuất | Q28; quyết định 25/12/2026 mở TASK-039 |

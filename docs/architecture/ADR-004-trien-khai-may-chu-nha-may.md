@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. |
 | Ngày đề xuất | 06/12/2026; sửa lỗi văn bản 21/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-08, SP-09, SP-10, SP-15 (`TASK-027_Security_Performance_Report.md`); BUG-019; QC-RETEST-027B §9 (IIS/limits NOT VERIFIED); DEV-FIX-027B §3.3 (bảng giới hạn theo tầng); bản nháp `docs/operations/deployment.md`, `docs/operations/backup-restore.md`. Sửa lỗi 21/12/2026: SR-032-06, SR-032-10 (`Security_Review_TASK-032.md`); QC-RETEST-032 §3.6, §6 mục 3 |
@@ -181,6 +181,17 @@ IIS `stdoutLogEnabled` **chỉ** bật tạm khi chẩn đoán khởi động (k
 
 Không đưa thư mục khóa Data Protection vào sao lưu (4.4). Thư mục `Report_progress*` (bằng chứng dự án) sao lưu riêng theo lịch của máy phát triển.
 
+**Làm rõ "mọi lỗi báo tiếng Việt" (25/12/2026, TASK-039; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner).** Áp dụng cho `MSA.Backup` và mọi lệnh dòng lệnh của ứng dụng (`create-admin`, `recompute-study-status`):
+
+1. Mỗi thông điệp lỗi có **câu chính tiếng Việt** nêu: thao tác nào hỏng, nguyên nhân đã nhận biết (nếu có), và việc người vận hành phải làm (ví dụ "kiểm quyền Modify của tài khoản sao lưu trên thư mục …"). Người không đọc tiếng Anh phải xử lý được chỉ bằng câu chính và mã thoát.
+2. Được phép thêm **chi tiết chẩn đoán** sau câu chính, trong ngoặc hoặc sau dấu hai chấm: tên kiểu ngoại lệ, `e.Message` của .NET, mã lỗi SQLite. Phần này có thể là tiếng Anh hoặc theo ngôn ngữ của Windows. Nó dùng để báo `developer`/IT, không thay câu chính.
+3. **Không** được chỉ in `e.Message` (hoặc stack trace) mà không có câu chính. **Không** in stack trace ra console trừ khi có cờ chẩn đoán tường minh.
+4. Chi tiết không chứa bí mật: mật khẩu (kể cả `MSA_ADMIN_PASSWORD`), nội dung tệp, giá trị đo. Đường dẫn tệp được phép.
+5. Thông điệp là một dòng trên stderr (ký tự xuống dòng trong `e.Message` thay bằng dấu cách), để log của Task Scheduler/dịch vụ đọc được.
+6. Test khẳng định câu chính (tiền tố tiếng Việt và mã thoát), **không** khẳng định nội dung `e.Message`, vì nội dung đó đổi theo phiên bản .NET và ngôn ngữ hệ điều hành.
+
+Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo mục 1–2, nên làm rõ này **không** cần sửa mã. Mục 5 (thay xuống dòng) chưa kiểm: ghi vào lần sửa `MSA.Backup` kế tiếp (cùng BUG-045).
+
 ### 4.8 Quy trình phát hành và rollback
 
 1. **Chuẩn bị:** commit đã nghiệm thu có tag `accept/TASK-xxx` (ADR-001). Máy build: checkout sạch → `dotnet build -c Release` (0/0) → `dotnet test -c Release` (PASS, 0 SKIP)
@@ -283,6 +294,7 @@ Giả định: có một máy chủ Windows Server 2019+ trong LAN nhà máy, �
 | 21/12/2026 | solution-architect | §4.1 gạch đầu dòng cuối | Bỏ phương án "biến môi trường trong `web.config`". Chỉ còn: biến môi trường cấp App Pool (`applicationHost.config`), hoặc biến môi trường của dịch vụ với phương án C. Lý do: `web.config` thuộc gói publish và bị thay mỗi lần chép gói; `deployment.md` §6, §7.1 và chú thích trong `web.config` mẫu đã theo cách này từ DEV-FIX-032A. Ý định gốc của §4.1 ("để gói mới không ghi đè") giữ nguyên | Sửa lỗi văn bản (bỏ một lựa chọn tự mâu thuẫn với chính mục tiêu của câu), không đổi quyết định | SR-032-06; QC-RETEST-032 §3.6, §6 mục 3 |
 | 21/12/2026 | solution-architect | Bảng trạng thái, Nguồn, Ngày đề xuất | Ghi bản sửa lỗi văn bản và căn cứ | Ghi chú | |
 | 21/12/2026 | solution-architect | §4.7, §9 mục 11 | Khôi phục an toàn dựa vào dấu vết tiến trình luôn được ghi (ADR-003 §4.5.10) | Bổ sung, PROPOSED | TASK-032 nghiệm thu "Việc mở chuyển tiếp" mục 3 |
+| 25/12/2026 | solution-architect | §4.7 (đoạn "Làm rõ 'mọi lỗi báo tiếng Việt'") | Câu chính tiếng Việt bắt buộc; chi tiết `e.Message` .NET (có thể tiếng Anh) được phép trong ngoặc sau câu chính; không lộ bí mật; một dòng; test khẳng định câu chính | Làm rõ, không đổi quyết định; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner | Quyết định 21/12/2026 (DEV-FIX-040A Pending QC); `TASK-040_Nghiem_thu.md` mục 2 |
 | 21/12/2026 | developer (TASK-040) | Bảng trạng thái | Chép vào repo; ghi nhận bản sửa lỗi văn bản và APPROVED bổ sung §4.7/§9 mục 11 theo quyết định điều phối viên 21/12/2026 (lệnh Project Owner 17/12/2026) | Ghi chú | `TASK-027_Quyet_dinh_Project_Owner.md`, dòng 21/12/2026 mở TASK-040 |
 
 Các sửa đổi ngày 21/12/2026 không đổi quyết định nào đã APPROVED, không đổi mã hay cấu hình mặc định, và không cần TASK phát triển. Developer chép tệp này vào `docs/architecture/` trong task kế tiếp. Manifest đổi vì tệp `.md` dưới `docs/` thuộc phạm vi manifest.
