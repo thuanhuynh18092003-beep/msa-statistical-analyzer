@@ -29,10 +29,12 @@
     <PackageVersion Include="MathNet.Numerics" Version="5.0.0" />
   </ItemGroup>
 
-  <!-- Báo cáo, tệp XLSX, nhật ký. -->
+  <!-- Báo cáo, tệp XLSX, nhật ký.
+       PDFsharp-MigraDoc: ở dòng 6.2.x (MIT). Từ 6.5.0 gói đổi giấy phép sang AGPL-3.0-only và kiểm giấy phép lúc chạy
+       (PdfSharpLicenseException khi tạo PdfDocument), nên chưa nâng 6.5.x khi chưa có quyết định về giấy phép (TASK-037). -->
   <ItemGroup>
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
-    <PackageVersion Include="PDFsharp-MigraDoc" Version="6.2.3" />
+    <PackageVersion Include="PDFsharp-MigraDoc" Version="6.2.4" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
   </ItemGroup>

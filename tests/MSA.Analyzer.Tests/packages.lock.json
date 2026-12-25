@@ -136,8 +136,8 @@
       },
       "PDFsharp": {
         "type": "Transitive",
-        "resolved": "6.2.3",
-        "contentHash": "ksDMxCoiEMuQLOCVI1tJwMl0xfx51NOhftxfmAuyH7ugHf4GbsrWYD/9LCfO3ofptsewjyUFIJcs4+1eB7BzJg==",
+        "resolved": "6.2.4",
+        "contentHash": "GhTr9F1uOYXHCIEOB5PXIgqn5a8WLsJL2m0eewTA0IvY1j6N4HGXHKKmEyB90/N6vrjmYamf41V9zbmdW2HY3g==",
         "dependencies": {
           "System.Security.Cryptography.Pkcs": "8.0.1"
         }
@@ -318,7 +318,7 @@
         "dependencies": {
           "MSA.Analyzer.Core": "[1.0.0, )",
           "MSA.Analyzer.Infrastructure": "[1.0.0, )",
-          "PDFsharp-MigraDoc": "[6.2.3, )",
+          "PDFsharp-MigraDoc": "[6.2.4, )",
           "Serilog.AspNetCore": "[10.0.0, )",
           "Serilog.Sinks.File": "[7.0.0, )",
           "System.Security.Cryptography.Pkcs": "[10.0.16, )"
@@ -383,11 +383,11 @@
       },
       "PDFsharp-MigraDoc": {
         "type": "CentralTransitive",
-        "requested": "[6.2.3, )",
-        "resolved": "6.2.3",
-        "contentHash": "G/YcNMDgglX7fSkpfCDyYrl9zO9Mt3xFFq3D9qILf2vPN+scbZtXyjrag9TO4EOBwieKv0s4gupFYFyN1qxCoQ==",
+        "requested": "[6.2.4, )",
+        "resolved": "6.2.4",
+        "contentHash": "ZlRUJaAAo4K2oMt1v02GTeGOHIOoOvcH1e1WYMpunCG1MK8jd4EBrbzSHoYSN7yOfKWFtOIUfzvmKhRGPsyWQQ==",
         "dependencies": {
-          "PDFsharp": "6.2.3",
+          "PDFsharp": "6.2.4",
           "System.Security.Cryptography.Pkcs": "8.0.1"
         }
       },

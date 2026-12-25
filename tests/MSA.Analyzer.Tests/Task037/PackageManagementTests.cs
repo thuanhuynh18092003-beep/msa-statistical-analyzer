@@ -120,6 +120,20 @@ public sealed class PackageManagementTests
         }
     }
 
+    /// <summary>
+    /// TASK-037 (nhóm #4): PDFsharp/MigraDoc 6.5.x đổi giấy phép MIT sang AGPL-3.0-only và kiểm giấy phép lúc chạy
+    /// (<c>PdfSharpLicenseException</c> khi tạo PdfDocument). Giữ dòng 6.2.x (MIT) cho tới khi có quyết định về giấy phép.
+    /// </summary>
+    [Fact]
+    public void PdfSharp_StaysOnMitLicensedLine6_2()
+    {
+        Assert.StartsWith("6.2.", CentralVersions()["PDFsharp-MigraDoc"], StringComparison.Ordinal);
+        foreach (var project in new[] { Projects[2], Projects[3] })
+            foreach (var (name, (_, resolved)) in LockFile(project))
+                if (name.StartsWith("PDFsharp", StringComparison.OrdinalIgnoreCase))
+                    Assert.StartsWith("6.2.", resolved, StringComparison.Ordinal);
+    }
+
     /// <summary>ADR-006 §4.3, §9.7: gói publish Release không chứa DLL công cụ thiết kế (Roslyn, Mono.TextTemplating, Humanizer...).</summary>
     [Fact]
     public async Task ReleasePublish_ContainsNoDesignTimeAssemblies()
