@@ -37,6 +37,11 @@ Get-ChildItem .\artifacts\publish\MSA.Analyzer.Web -Recurse -File |
   Set-Content .\artifacts\publish-manifest.txt
 ```
 
+Ghi chú về quản lý gói (TASK-037, ADR-006 §4.3): phiên bản gói khai báo một nơi trong `Directory.Packages.props`; mỗi project có
+`packages.lock.json` đã commit. Lệnh Release (`build`, `test`, `publish` với `-c Release`) khôi phục ở chế độ khóa: lock file lệch với khai báo
+thì restore dừng với lỗi NU1004, không tự lấy phiên bản khác. Mỗi lần nâng bản vá nhóm #1 (ADR-006 §4.2; TASK-037: gói EF Core/Sqlite/Pkcs
+10.0.16) cập nhật ASP.NET Core Hosting Bundle 10.0.x mới nhất trên máy chủ cùng lúc (security-devops).
+
 Ghi chú về nội dung gói publish (từ DEV-FIX-027A, SP-14):
 
 - **Không còn** `appsettings.Development.json` trong gói publish (csproj đặt `CopyToPublishDirectory=Never`).

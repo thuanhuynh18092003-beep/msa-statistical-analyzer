@@ -12,7 +12,7 @@
 
   <ItemGroup>
     <!-- Cùng phiên bản với Microsoft.EntityFrameworkCore.Sqlite của ứng dụng (thư viện SQLite đã có trong solution, không thêm thư viện mới). -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 
 </Project>
