@@ -347,6 +347,22 @@ public sealed class DevFix039aCommandLineTests
                 ("create-admin tên lệnh không đứng đầu", (x, _) => ["--environment", "Production", "create-admin", "--username", "qt", Cs, $"Data Source={x}"],
                     "phải là đối số đầu tiên"),
                 ("create-admin thiếu --username", (x, _) => ["create-admin", Cs, $"Data Source={x}"], "Thiếu --username."),
+                // DEV-FIX-055 (BUG-055, ca X24, X25, X55, A21 của QC-RETEST-039A): khóa chuỗi kết nối gõ sai/có khoảng trắng → mã 2, không ghi Y.
+                ("X24 khóa gõ sai ConnectionString:…", (x, _) => [Recompute, "--ConnectionString:AnalyzerDatabase", $"Data Source={x}", "--apply", "--yes"],
+                    "Khóa cấu hình không được chấp nhận cho lệnh recompute-study-status: --ConnectionString:AnalyzerDatabase. Khóa chuỗi kết nối đúng: --ConnectionStrings:AnalyzerDatabase"),
+                ("X25 khóa gõ sai …:AnalyzerDB", (x, _) => [Recompute, "--ConnectionStrings:AnalyzerDB", $"Data Source={x}", "--apply", "--yes"],
+                    "--ConnectionStrings:AnalyzerDB. Khóa chuỗi kết nối đúng: --ConnectionStrings:AnalyzerDatabase"),
+                ("X55 khóa có khoảng trắng cuối", (x, _) => [Recompute, Cs + " ", $"Data Source={x}", "--apply", "--yes"],
+                    "Tên khóa có khoảng trắng ở đầu hoặc cuối; khóa đúng: --ConnectionStrings:AnalyzerDatabase."),
+                ("A21 create-admin khóa gõ sai", (x, _) => ["create-admin", "--username", "qc.cmd", "--ConnectionString:AnalyzerDatabase", $"Data Source={x}"],
+                    "Khóa cấu hình không được chấp nhận cho lệnh create-admin: --ConnectionString:AnalyzerDatabase."),
+                // DEV-FIX-055 (BUG-056, ca A12, A13): --username trống/khoảng trắng bị từ chối trước khi dựng host (không migrate X).
+                ("A12 create-admin --username \"\"", (x, _) => ["create-admin", "--username", "", Cs, $"Data Source={x}"], "Giá trị của --username trống."),
+                ("A13 create-admin --username khoảng trắng", (x, _) => ["create-admin", "--username", "   ", Cs, $"Data Source={x}"], "Giá trị của --username trống."),
+                ("create-admin --username ký tự cấm", (x, _) => ["create-admin", "--username", "quản trị", Cs, $"Data Source={x}"],
+                    "Tên đăng nhập 'quản trị' không hợp lệ"),
+                ("create-admin --display-name quá dài", (x, _) => ["create-admin", "--username", "qt", "--display-name", new string('a', 101), Cs, $"Data Source={x}"],
+                    "Tên hiển thị tối đa 100 ký tự."),
             };
             for (var i = 0; i < cases.Length; i++)
             {

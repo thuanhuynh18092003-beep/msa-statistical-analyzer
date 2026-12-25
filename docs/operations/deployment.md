@@ -343,7 +343,28 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   Câu kết quả cũng nêu tệp: "Đã tạo tài khoản Quản trị 'quantri' trong CSDL D:\MSAData\msa-analyzer.db (…)". **Đối chiếu đường dẫn này với CSDL định dùng**
   trước khi làm tiếp; sai thì nhờ Quản trị khác vô hiệu hóa tài khoản vừa tạo trên CSDL đó.
 - **Cấu hình:** biến môi trường của App Pool **không** có trong cửa sổ PowerShell của quản trị. Phải truyền lại môi trường và chuỗi kết nối, nếu không lệnh sẽ tạo/ghi CSDL mặc định `App_Data\msa-analyzer.db` cạnh gói.
-  Lệnh chấp nhận tham số cấu hình host dạng `--Khóa:Con "giá trị"` và `--environment`:
+  Lệnh chấp nhận tham số cấu hình host dạng `--Khóa "giá trị"` hoặc `--Khóa="giá trị"`, **chỉ với các khóa trong danh sách trắng** dưới đây (DEV-FIX-055, BUG-055):
+
+  | Nhóm | Khóa được chấp nhận (không phân biệt hoa thường) |
+  |---|---|
+  | Chuỗi kết nối | `--ConnectionStrings:AnalyzerDatabase` (khóa chuỗi kết nối **duy nhất** ứng dụng dùng) |
+  | Host .NET | `--environment`, `--contentRoot`, `--urls`, `--webroot`, `--applicationName`, `--ASPNETCORE_ENVIRONMENT`, `--DOTNET_ENVIRONMENT` |
+  | Cổng ghi (mục 6.1) | `--Database:WriteGate:Enabled`, `--Database:WriteGate:TimeoutSeconds`, `--Database:WriteGate:HoldWarningMilliseconds`, `--Database:WriteGate:Guard` |
+  | Data Protection (mục 6.2) | `--DataProtection:KeysPath`, `--DataProtection:ProtectKeysWithDpapi` |
+  | Log (mục 6.3) | `--Logging:File:Path`, `--Logging:File:FileSizeLimitBytes`, `--Logging:File:RetainedDays`, `--Logging:LogLevel:<hạng mục>` (ví dụ `--Logging:LogLevel:Default`) |
+
+  - Khóa **ngoài danh sách** → mã 2, **không mở, tạo hay ghi tệp nào**; thông điệp nêu khóa sai, khóa đúng (khi đoán được) và toàn bộ danh sách. Ví dụ:
+    `--ConnectionString:AnalyzerDatabase` (thiếu `s`), `--ConnectionStrings:AnalyzerDB`, `"--ConnectionStrings:AnalyzerDatabase "` (khoảng trắng cuối khi chép lệnh),
+    `--ConnectionStrings__AnalyzerDatabase` (dạng biến môi trường), khóa có đoạn rỗng (`--Database::Enabled`). Trước DEV-FIX-055 các khóa gõ sai này bị bỏ qua im lặng
+    và lệnh ghi vào CSDL theo cấu hình môi trường.
+  - Khóa ứng dụng khác (`Authentication:*`, `RateLimiting:*`, `Kestrel:*`, `Reports:*`, `Hsts:*`, `Cookies:*`, `AllowedHosts`…) không ảnh hưởng tới lệnh nên không được nhận trên dòng lệnh của lệnh;
+    nếu cần thì đặt qua biến môi trường.
+  - **Ranh giới:** danh sách trắng chỉ áp cho lệnh một lần (`create-admin`, `recompute-study-status`). Khởi động ứng dụng web bình thường (không có tên lệnh) vẫn nhận mọi khóa cấu hình như trước.
+  - **Giá trị tham số của lệnh được kiểm trước khi mở CSDL** (DEV-FIX-055, BUG-056): `--username` trống hoặc toàn khoảng trắng (`--username ""`, `--username=`),
+    dài quá 50 ký tự, có ký tự ngoài chữ cái không dấu, chữ số và `- . _ @`; `--display-name` dài quá 100 ký tự → mã 2, không tạo hay áp migration tệp CSDL nào.
+    `--display-name` trống thì dùng tên mặc định. Tên đăng nhập đã tồn tại và mật khẩu không đạt chính sách chỉ kiểm được sau khi mở CSDL (mã 2, không tạo tài khoản).
+
+  Ví dụ:
 
   ```powershell
   Set-Location D:\Apps\MSA\current
@@ -403,6 +424,8 @@ dotnet MSA.Analyzer.Web.dll recompute-study-status --environment Production --Co
 ```
 
 - Tham số cấu hình host như `create-admin` (mục 6.5.2): luôn truyền `--environment Production` và `--ConnectionStrings:AnalyzerDatabase "…"`.
+  Lệnh dùng **cùng danh sách trắng khóa** của mục 6.5.2 (DEV-FIX-055, BUG-055); ngoài khóa host chỉ nhận hai cờ `--apply`, `--yes`.
+  Khóa ngoài danh sách (ví dụ `--ConnectionString:AnalyzerDatabase`, `--ConnectionStrings:AnalyzerDB`, khóa có khoảng trắng đầu/cuối) → mã 2, không mở hay ghi tệp nào, kể cả khi có `--yes`.
 - **Thứ tự tham số** (DEV-FIX-039A, BUG-054): tên lệnh `recompute-study-status` phải là **đối số đầu tiên**. Sau đó `--apply`, `--yes` và tham số cấu hình host
   đặt theo thứ tự tùy ý; cờ `--apply`/`--yes` không bao giờ được hiểu là giá trị của tham số khác và không làm mất chuỗi kết nối. Để dễ đối chiếu với biên bản,
   **nên viết như mẫu**: tham số host trước, `--apply` (và `--yes` nếu dùng) ở cuối. Lệnh **từ chối, mã 2, không mở hay tạo tệp nào** khi:

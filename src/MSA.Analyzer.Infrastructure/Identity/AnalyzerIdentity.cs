@@ -28,6 +28,9 @@ public static class AnalyzerIdentity
     public const int MaxFailedAccessAttempts = 5;
     public static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
 
+    /// <summary>Ký tự được dùng trong tên đăng nhập (giá trị không đổi từ TASK-034; DEV-FIX-055 tách thành hằng để <c>create-admin</c> kiểm trước khi mở CSDL).</summary>
+    public const string AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._@";
+
     /// <summary>Áp dụng chính sách ADR-002 §4.5 lên <see cref="IdentityOptions"/>.</summary>
     public static void Configure(IdentityOptions options)
     {
@@ -43,7 +46,7 @@ public static class AnalyzerIdentity
         options.Lockout.MaxFailedAccessAttempts = MaxFailedAccessAttempts;
         options.Lockout.DefaultLockoutTimeSpan = LockoutDuration;
         options.User.RequireUniqueEmail = false;
-        options.User.AllowedUserNameCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._@";
+        options.User.AllowedUserNameCharacters = AllowedUserNameCharacters;
         options.SignIn.RequireConfirmedAccount = false;
         options.SignIn.RequireConfirmedEmail = false;
         options.SignIn.RequireConfirmedPhoneNumber = false;

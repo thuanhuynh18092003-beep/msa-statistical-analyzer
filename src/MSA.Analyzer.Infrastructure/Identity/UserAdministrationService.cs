@@ -62,6 +62,24 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         return Summary(user, roles.TryGetValue(user.Id, out var r) ? r : []);
     }
 
+    /// <summary>
+    /// DEV-FIX-055 (BUG-056): kiểm tên đăng nhập và tên hiển thị của tài khoản mới mà không cần CSDL (cùng quy tắc và thông điệp với
+    /// <see cref="CreateAsync"/> và bộ kiểm tên của Identity): trống, quá dài, ký tự ngoài <see cref="AnalyzerIdentity.AllowedUserNameCharacters"/>.
+    /// <c>create-admin</c> gọi trước khi dựng host, để tham số sai không mở/tạo/migrate tệp CSDL. Tên trùng vẫn chỉ kiểm được khi đã mở CSDL.
+    /// </summary>
+    public static IReadOnlyList<string> ValidateNewAccountNames(string? userName, string? displayName)
+    {
+        userName = (userName ?? "").Trim();
+        displayName = (displayName ?? "").Trim();
+        var errors = new List<string>();
+        if (userName.Length == 0) errors.Add("Nhập tên đăng nhập.");
+        else if (userName.Length > ApplicationUser.UserNameMaxLength) errors.Add($"Tên đăng nhập tối đa {ApplicationUser.UserNameMaxLength} ký tự.");
+        else if (userName.Any(c => !AnalyzerIdentity.AllowedUserNameCharacters.Contains(c, StringComparison.Ordinal)))
+            errors.Add(new VietnameseIdentityErrorDescriber().InvalidUserName(userName).Description);
+        ValidateDisplayName(displayName, errors);
+        return errors;
+    }
+
     /// <summary>Tạo tài khoản với mật khẩu tạm (phải đổi ở lần đăng nhập đầu khi <paramref name="mustChangePassword"/>).</summary>
     public async Task<string> CreateAsync(string userName, string displayName, IReadOnlyCollection<string> roles, string password,
         bool mustChangePassword = true, CancellationToken ct = default)

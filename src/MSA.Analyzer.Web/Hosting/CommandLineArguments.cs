@@ -6,7 +6,9 @@ namespace MSA.Analyzer.Web.Hosting;
 /// <param name="Flags">Cờ không nhận giá trị (ví dụ <c>apply</c>, <c>yes</c>), không có tiền tố <c>--</c>.</param>
 /// <param name="ValueOptions">Tham số có giá trị (ví dụ <c>username</c>), không có tiền tố <c>--</c>.</param>
 /// <param name="RequiredOptions">Tham số có giá trị bắt buộc phải có.</param>
-public sealed record CommandSpec(string Name, string Syntax, string[] Flags, string[] ValueOptions, string[] RequiredOptions);
+/// <param name="Validate">DEV-FIX-055 (BUG-056): kiểm giá trị tham số của lệnh trước khi dựng host; trả thông điệp lỗi (mã 2) hoặc <c>null</c>.</param>
+public sealed record CommandSpec(string Name, string Syntax, string[] Flags, string[] ValueOptions, string[] RequiredOptions,
+    Func<ParsedCommandLine, string?>? Validate = null);
 
 /// <summary>Kết quả tách dòng lệnh: phần của lệnh và phần cấu hình host đã chuẩn hóa về dạng <c>--Khóa=giá trị</c>.</summary>
 public sealed class ParsedCommandLine
@@ -43,6 +45,12 @@ public sealed class ParsedCommandLine
 /// tham số lạ hoặc đối số không có tiền tố <c>--</c>; tham số có giá trị mà thiếu giá trị hoặc giá trị kế tiếp bắt đầu bằng <c>--</c>;
 /// cờ có giá trị (<c>--apply=…</c>); tham số lặp lại; tên lệnh không đứng đầu.
 /// Không có lệnh (chạy ứng dụng web): đối số giữ nguyên như trước.
+/// DEV-FIX-055 (BUG-055): khi chạy lệnh, tham số cấu hình host chỉ được dùng các khóa trong danh sách trắng <see cref="IsAcceptedCommandHostKey"/>
+/// (so khớp đúng tên, không phân biệt hoa thường, không cắt khoảng trắng). Khóa gõ sai hoặc lạ (ví dụ <c>--ConnectionString:AnalyzerDatabase</c>,
+/// <c>--ConnectionStrings:AnalyzerDB</c>, <c>"--ConnectionStrings:AnalyzerDatabase "</c>) trước đây được đưa vào host rồi bị bỏ qua im lặng,
+/// lệnh dùng CSDL theo cấu hình môi trường; nay bị từ chối mã 2, thông điệp nêu khóa sai và khóa đúng. Danh sách trắng <b>không</b> áp cho
+/// khởi động ứng dụng web (không có lệnh): web vẫn nhận mọi khóa cấu hình như trước.
+/// DEV-FIX-055 (BUG-056): giá trị tham số của lệnh được kiểm (<see cref="CommandSpec.Validate"/>) cũng trước khi dựng host.
 /// </summary>
 public static class CommandLineArguments
 {
@@ -52,6 +60,48 @@ public static class CommandLineArguments
     {
         "environment", "urls", "contentRoot", "webroot", "applicationName", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"
     };
+
+    /// <summary>
+    /// DEV-FIX-055 (BUG-055): khóa cấu hình host mà lệnh một lần chấp nhận trên dòng lệnh (cả <c>recompute-study-status</c> và <c>create-admin</c>).
+    /// Gồm khóa host của .NET đã nhận từ DEV-FIX-039A (<see cref="HostKeys"/>) và khóa ứng dụng mà đường chạy của lệnh thật sự đọc
+    /// (chuỗi kết nối, cổng ghi, Data Protection, log tệp). Khóa ứng dụng khác (Authentication, RateLimiting, Kestrel, Reports, Hsts, Cookies,
+    /// AllowedHosts…) không ảnh hưởng tới lệnh; cần thì đặt qua biến môi trường. Ngoài ra nhận <c>Logging:LogLevel:&lt;hạng mục&gt;</c>.
+    /// </summary>
+    public static IReadOnlyList<string> CommandHostKeys { get; } =
+    [
+        DatabaseKey, "environment", "contentRoot", "urls", "webroot", "applicationName", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT",
+        "Database:WriteGate:Enabled", "Database:WriteGate:TimeoutSeconds", "Database:WriteGate:HoldWarningMilliseconds", "Database:WriteGate:Guard",
+        "DataProtection:KeysPath", "DataProtection:ProtectKeysWithDpapi",
+        "Logging:File:Path", "Logging:File:FileSizeLimitBytes", "Logging:File:RetainedDays"
+    ];
+
+    private const string LogLevelPrefix = "Logging:LogLevel:";
+
+    /// <summary>DEV-FIX-055: khóa (không có <c>--</c>) thuộc danh sách trắng của lệnh một lần. Không cắt khoảng trắng: khóa có khoảng trắng đầu/cuối bị từ chối.</summary>
+    public static bool IsAcceptedCommandHostKey(string name)
+    {
+        if (CommandHostKeys.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+        if (!name.StartsWith(LogLevelPrefix, StringComparison.OrdinalIgnoreCase)) return false;
+        var category = name[LogLevelPrefix.Length..];
+        return category.Length > 0 && !category.Contains(':', StringComparison.Ordinal) && !category.Any(char.IsWhiteSpace);
+    }
+
+    /// <summary>DEV-FIX-055: gợi ý khóa đúng cho khóa gõ sai; chuỗi rỗng khi không có gợi ý cụ thể.</summary>
+    public static string SuggestKey(string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length != name.Length && IsAcceptedCommandHostKey(trimmed))
+        {
+            var exact = CommandHostKeys.FirstOrDefault(k => string.Equals(k, trimmed, StringComparison.OrdinalIgnoreCase)) ?? trimmed;
+            return $" Tên khóa có khoảng trắng ở đầu hoặc cuối; khóa đúng: --{exact}.";
+        }
+        var compact = new string([.. name.Where(char.IsLetterOrDigit)]);
+        if (compact.Contains("connection", StringComparison.OrdinalIgnoreCase) || compact.Contains("analyzerdb", StringComparison.OrdinalIgnoreCase))
+            return $" Khóa chuỗi kết nối đúng: --{DatabaseKey} (ứng dụng chỉ dùng chuỗi kết nối này).";
+        if (name.Contains(':', StringComparison.Ordinal) && name.Split(':').Any(part => part.Trim().Length == 0))
+            return " Tên khóa có đoạn rỗng giữa hai dấu ':'.";
+        return "";
+    }
 
     /// <summary>Các lệnh một lần của ứng dụng.</summary>
     public static IReadOnlyList<CommandSpec> Commands { get; } = [RecomputeStatusCommand.Spec, AdminCommand.Spec];
@@ -94,7 +144,15 @@ public static class CommandLineArguments
             var isOption = command.ValueOptions.Contains(name, StringComparer.OrdinalIgnoreCase);
             var isHost = !isFlag && !isOption && IsHostSetting(argument);
             if (!isFlag && !isOption && !isHost)
-                return new() { Command = command, Error = Fail($"Tham số không hợp lệ: {argument}.") };
+                return new() { Command = command, Error = Fail($"Tham số không hợp lệ: {argument}.{SuggestKey(name)}") };
+            // DEV-FIX-055 (BUG-055): khóa cấu hình host ngoài danh sách trắng (gõ sai, lạ, có khoảng trắng) → mã 2 thay vì bị host bỏ qua im lặng.
+            if (isHost && !IsAcceptedCommandHostKey(name))
+                return new()
+                {
+                    Command = command,
+                    Error = Fail($"Khóa cấu hình không được chấp nhận cho lệnh {command.Name}: --{name}.{SuggestKey(name)} " +
+                        $"Khóa được chấp nhận: {string.Join(", ", CommandHostKeys.Select(k => "--" + k))}, --{LogLevelPrefix}<hạng mục>. Không mở hay ghi tệp nào.")
+                };
 
             if (isFlag)
             {
@@ -133,7 +191,13 @@ public static class CommandLineArguments
         foreach (var required in command.RequiredOptions)
             if (!options.ContainsKey(required))
                 return new() { Command = command, Error = Fail($"Thiếu --{required}.") };
+            // DEV-FIX-055 (BUG-056): có mặt mà giá trị rỗng/toàn khoảng trắng cũng bị từ chối trước khi dựng host.
+            else if (string.IsNullOrWhiteSpace(options[required]))
+                return new() { Command = command, Error = Fail($"Giá trị của --{required} trống.") };
 
-        return new() { Command = command, HostArgs = [.. hostArgs], HostSettings = hostSettings, Options = options, Flags = flags };
+        var parsed = new ParsedCommandLine { Command = command, HostArgs = [.. hostArgs], HostSettings = hostSettings, Options = options, Flags = flags };
+        if (command.Validate?.Invoke(parsed) is { } invalid)
+            return new() { Command = command, Error = Fail(invalid) };
+        return parsed;
     }
 }

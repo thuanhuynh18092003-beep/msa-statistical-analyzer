@@ -23,8 +23,18 @@ public static class AdminCommand
     public const string Syntax = Name + " --username <tên> [--display-name \"<tên hiển thị>\"] [--environment Production] " +
         "[--ConnectionStrings:AnalyzerDatabase \"…\"]";
 
-    /// <summary>DEV-FIX-039A: tham số của lệnh; tham số cấu hình host được tách riêng (<see cref="CommandLineArguments"/>).</summary>
-    public static CommandSpec Spec { get; } = new(Name, Syntax, [], ["username", "display-name"], ["username"]);
+    /// <summary>DEV-FIX-039A: tham số của lệnh; tham số cấu hình host được tách riêng (<see cref="CommandLineArguments"/>).
+    /// DEV-FIX-055 (BUG-056): tên đăng nhập/tên hiển thị sai (trống, quá dài, ký tự cấm) bị từ chối ngay khi tách đối số, trước khi dựng host.</summary>
+    public static CommandSpec Spec { get; } = new(Name, Syntax, [], ["username", "display-name"], ["username"], ValidateNames);
+
+    /// <summary>DEV-FIX-055 (BUG-056): cùng quy tắc với <see cref="UserAdministrationService.CreateAsync"/>; <c>--display-name</c> trống thì dùng tên mặc định.</summary>
+    private static string? ValidateNames(ParsedCommandLine parsed)
+    {
+        var displayName = parsed.Option("display-name");
+        var errors = UserAdministrationService.ValidateNewAccountNames(parsed.Option("username"),
+            string.IsNullOrWhiteSpace(displayName) ? DefaultDisplayName : displayName);
+        return errors.Count == 0 ? null : string.Join(" ", errors);
+    }
 
     /// <param name="connectionString">Chuỗi kết nối host đã dùng (QS-6: in tệp CSDL ở dòng đầu); <c>null</c> thì không in.</param>
     public static async Task<int> RunAsync(IServiceProvider services, string[] args, Func<string, string?> environment,
