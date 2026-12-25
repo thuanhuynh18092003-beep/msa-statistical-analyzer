@@ -187,7 +187,8 @@ public sealed class AuditInsertGuardTests
 
         await using (var db = database.Context())
         {
-            Assert.Equal([AuditTriggers.InsertGuardMigrationId], (await db.Database.GetPendingMigrationsAsync()).ToArray());
+            // DEV-FIX-053: các migration bổ sung sau (ReportVersionInsertGuard…) cũng đang chờ; migration chờ đầu tiên phải là AuditEventsInsertGuard.
+            Assert.Equal(AuditTriggers.InsertGuardMigrationId, (await db.Database.GetPendingMigrationsAsync()).First());
             await db.Database.MigrateAsync();
             Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         }
