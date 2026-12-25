@@ -41,6 +41,8 @@ if (!string.IsNullOrWhiteSpace(configuredDatabase))
 // TASK-032 (ADR-004 §4.3–4.6): cấu hình triển khai; giá trị sai thì dừng khi khởi động, thông điệp nêu tên khóa.
 var deployment = DeploymentSettings.Read(builder.Configuration, builder.Environment.ContentRootPath);
 builder.Services.AddSingleton(deployment);
+// TASK-039 mục 3 (R3): Host không thuộc AllowedHosts → 400 với trang tĩnh tiếng Việt và header bảo mật (Host Filtering chuẩn vẫn quyết định).
+builder.Services.AddInvalidHostPage();
 // SP-15: khóa Data Protection bền vững (DataProtection:KeysPath), tên ứng dụng cố định.
 deployment.ConfigureDataProtection(builder.Services);
 // ADR-004 §4.3: HSTS không includeSubDomains, không preload; max-age theo Hsts:MaxAgeDays (mặc định 1 ngày).

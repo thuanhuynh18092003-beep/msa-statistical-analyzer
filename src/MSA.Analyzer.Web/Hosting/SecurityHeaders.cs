@@ -37,17 +37,25 @@ public static class SecurityHeaders
         // Thêm khi bắt đầu gửi phản hồi, vì trang lỗi (UseExceptionHandler) xóa header đã đặt trước đó.
         context.Response.OnStarting(static state =>
         {
-            var headers = ((HttpContext)state).Response.Headers;
-            headers.ContentSecurityPolicy = ContentSecurityPolicy;
-            headers.XContentTypeOptions = "nosniff";
-            headers.XFrameOptions = "DENY";
-            headers["Referrer-Policy"] = "same-origin";
-            headers["Permissions-Policy"] = PermissionsPolicy;
-            headers.Remove("Server");
+            Apply(((HttpContext)state).Response.Headers);
             return Task.CompletedTask;
         }, context);
         await next(context);
     });
+
+    /// <summary>
+    /// Đặt header bảo mật (SP-03, ADR-005) lên <paramref name="headers"/>, mỗi header đúng một lần (gán, không thêm), bỏ <c>Server</c>.
+    /// TASK-039 mục 3 (R3-4): trang Host sai (<see cref="InvalidHostPage"/>, ngoài pipeline của <see cref="UseSecurityHeaders"/>) dùng chung hàm này.
+    /// </summary>
+    public static void Apply(IHeaderDictionary headers)
+    {
+        headers.ContentSecurityPolicy = ContentSecurityPolicy;
+        headers.XContentTypeOptions = "nosniff";
+        headers.XFrameOptions = "DENY";
+        headers["Referrer-Policy"] = "same-origin";
+        headers["Permissions-Policy"] = PermissionsPolicy;
+        headers.Remove("Server");
+    }
 
     /// <summary>
     /// SP-11: mọi phương thức ngoài GET/HEAD/POST trả 405 kèm nội dung tiếng Việt.

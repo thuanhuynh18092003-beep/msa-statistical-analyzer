@@ -194,6 +194,9 @@ Khóa cấu hình mới của TASK-032 (đều có mặc định; giá trị sai
 - `AllowedHosts` (SP-10): danh sách tên máy chủ cách nhau bằng `;` (không ghi cổng). Mặc định chỉ chấp nhận `localhost`, `127.0.0.1`, `[::1]`:
   **người dùng truy cập bằng tên máy chủ hoặc IP LAN sẽ nhận HTTP 400 cho tới khi đặt biến `AllowedHosts`.** Ghi đủ mọi tên DNS/IP
   mà trình duyệt dùng để mở ứng dụng; không dùng `*` ở Production. Kiểm tra: `curl -H "Host: evil.example" http://<máy chủ>/Studies` phải trả 400.
+  Từ TASK-039 (mục 3): Host lạ trả 400 với trang tĩnh tiếng Việt "Địa chỉ truy cập không hợp lệ" ("Máy chủ không phục vụ tên miền hoặc địa chỉ này.
+  Hãy mở ứng dụng bằng địa chỉ do bộ phận IT cung cấp."), `Cache-Control: no-store` và đủ header của mục 8.1; trang không hiện lại Host đã gửi,
+  không tải CSS/JS. Người dùng thấy trang này nghĩa là địa chỉ họ mở chưa có trong `AllowedHosts`. Quy tắc so khớp không đổi.
 - Nhật ký (SP-09): mức `Microsoft.EntityFrameworkCore.Database.Command` là `Warning` trong gói, nên không còn ghi mọi câu SQL
   (đo trước khi sửa: 203 MB nhật ký console trong khoảng 20 phút, 535.696 câu lệnh). Môi trường Development vẫn ghi SQL để chẩn đoán.
   Từ TASK-032 có log tệp Serilog xoay vòng (mục 6.3). `stdoutLogEnabled` của IIS chỉ bật tạm khi chẩn đoán lỗi khởi động (nhớ tắt và dọn tệp).
@@ -591,7 +594,7 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] (DEV-FIX-032A) App Pool đúng bảng mục 7.2, gồm **Load User Profile = True**, Idle Time-out = 0, Start Mode = AlwaysRunning.
 - [ ] (DEV-FIX-032A) Quyền NTFS đặt theo mục 7.3 (`icacls` cho `D:\MSAData`, `D:\MSAData\keys`, `D:\MSALogs`, `E:\MSABackup`); biến môi trường ở cấp App Pool, không trong `web.config` (mục 6).
 - [ ] (DEV-FIX-032A) Chỉ dùng 443 và HTTP → HTTPS đã chạy: đặt `Cookies__SecurePolicy=Always`, recycle, kiểm cookie antiforgery có `Secure` (mục 6).
-- [ ] Biến `AllowedHosts` liệt kê đủ tên máy chủ/IP người dùng dùng (mặc định chỉ localhost); Host lạ trả 400; nhật ký EF Core ở mức Warning.
+- [ ] Biến `AllowedHosts` liệt kê đủ tên máy chủ/IP người dùng dùng (mặc định chỉ localhost); Host lạ trả 400 (trang tiếng Việt "Địa chỉ truy cập không hợp lệ"); nhật ký EF Core ở mức Warning.
 - [ ] Phông PDF tồn tại (xuất thử một báo cáo PDF sau khi triển khai).
 - [ ] (TASK-036) Header bảo mật kiểm bằng `curl.exe` theo mục 8.2 (trang, tệp tĩnh, `/healthz`):
   - `Content-Security-Policy` bằng đúng chuỗi ở mục 8.1, không có `'unsafe-inline'`;
