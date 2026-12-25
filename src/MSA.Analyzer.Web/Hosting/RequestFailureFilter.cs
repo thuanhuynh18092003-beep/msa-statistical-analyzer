@@ -16,7 +16,12 @@ public enum RequestFailureReason
     TooLarge,
     Antiforgery,
     /// <summary>BUG-018: tên/giá trị của một trường (hoặc phần đầu multipart) dài vượt giới hạn; không liên quan số trường.</summary>
-    FormValueLength
+    FormValueLength,
+    /// <summary>
+    /// TASK-039 mục 4 (IM-D5): biểu mẫu chứa ký tự không hợp lệ (NUL <c>%00</c> trong tên/giá trị), máy chủ không đọc được;
+    /// không liên quan độ dài hay số trường.
+    /// </summary>
+    FormMalformed
 }
 
 /// <summary>Kết quả chẩn đoán: nguyên nhân, và (nếu là vượt giới hạn) loại giới hạn cùng giá trị giới hạn.</summary>
@@ -62,6 +67,13 @@ public sealed partial class RequestFailureFilter(RequestLimitLogger limitLogger)
     [GeneratedRegex(@"key length limit (\d+)", RegexOptions.IgnoreCase)]
     private static partial Regex KeyLengthLimit();
 
+    /// <summary>
+    /// TASK-039 mục 4 (R4-1): <c>Microsoft.AspNetCore.WebUtilities.FormPipeReader</c> (FormFeature đọc biểu mẫu
+    /// <c>application/x-www-form-urlencoded</c>) ném <see cref="InvalidDataException"/> "The form value contains invalid characters."
+    /// khi tên hoặc giá trị sau giải mã phần trăm chứa NUL (<c>%00</c>).
+    /// </summary>
+    public const string InvalidCharactersMessage = "The form value contains invalid characters.";
+
     private static long? GroupValue(Match match) =>
         long.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
 
@@ -73,6 +85,9 @@ public sealed partial class RequestFailureFilter(RequestLimitLogger limitLogger)
     /// <item>"Form value length limit {v} exceeded." và "Form key length limit {k} or value length limit {v} exceeded."
     /// (một đoạn dài hơn bộ đệm đọc, FormReader không phân biệt khóa hay giá trị) → <see cref="RequestLimitKind.FormValueLength"/>, Limit = v.</item>
     /// <item>"Form key length limit {k} exceeded." → <see cref="RequestLimitKind.FormKeyLength"/>, Limit = k.</item>
+    /// <item>TASK-039 mục 4: "The form value contains invalid characters." (<see cref="InvalidCharactersMessage"/>, NUL trong tên/giá trị)
+    /// → <see cref="RequestFailureReason.FormMalformed"/>, <see cref="RequestLimitKind.FormMalformed"/>, không có Limit. So khớp đúng thông điệp
+    /// đã xác định (R4-4), không đoán theo "mọi lỗi khác".</item>
     /// <item>Lỗi khác (giới hạn phần đầu multipart…) → <see cref="RequestLimitKind.FormValueLength"/>, Limit = số đầu tiên trong thông điệp.</item>
     /// </list>
     /// Ba trường hợp sau dùng <see cref="RequestFailureReason.FormValueLength"/>: trang 400 nói về độ dài trường, không nói về số ô dữ liệu.
@@ -85,6 +100,8 @@ public sealed partial class RequestFailureFilter(RequestLimitLogger limitLogger)
             return new(RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, GroupValue(value));
         if (KeyLengthLimit().Match(message) is { Success: true } key)
             return new(RequestFailureReason.FormValueLength, RequestLimitKind.FormKeyLength, GroupValue(key));
+        if (message.Contains(InvalidCharactersMessage, StringComparison.OrdinalIgnoreCase))
+            return new(RequestFailureReason.FormMalformed, RequestLimitKind.FormMalformed);
         return new(RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, LimitFrom(message));
     }
 

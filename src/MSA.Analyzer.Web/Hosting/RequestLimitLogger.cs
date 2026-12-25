@@ -14,7 +14,9 @@ public enum RequestLimitKind
     /// <summary>BUG-018: độ dài tên (khóa) của một trường biểu mẫu (<c>FormOptions.KeyLengthLimit</c>).</summary>
     FormKeyLength,
     /// <summary>TASK-034 (ADR-002 §4.7): vượt giới hạn tần suất/đồng thời (429).</summary>
-    RateLimit
+    RateLimit,
+    /// <summary>TASK-039 mục 4: biểu mẫu chứa ký tự không hợp lệ (NUL), 400; không có giá trị giới hạn.</summary>
+    FormMalformed
 }
 
 /// <summary>

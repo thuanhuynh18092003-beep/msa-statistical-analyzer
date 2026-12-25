@@ -44,6 +44,10 @@ public sealed class StatusCodeModel : PageModel
                 $"{Microsoft.AspNetCore.WebUtilities.FormReader.DefaultKeyLengthLimit:N0} ký tự, giá trị tối đa " +
                 $"{Microsoft.AspNetCore.WebUtilities.FormReader.DefaultValueLengthLimit / (1024 * 1024)} MiB). " +
                 "Hãy kiểm tra lại nội dung đã nhập hoặc dán vào biểu mẫu.", true),
+            // TASK-039 mục 4 (R4-2): NUL trong tên/giá trị biểu mẫu.
+            (400, RequestFailureReason.FormMalformed) => new("Biểu mẫu chứa ký tự hoặc dữ liệu không hợp lệ",
+                "Biểu mẫu gửi lên có ký tự mà máy chủ không chấp nhận (ví dụ ký tự điều khiển dán từ phần mềm khác). " +
+                "Hãy tải lại trang rồi nhập lại dữ liệu, không dán ký tự đặc biệt.", true),
             (413, _) => new("Dữ liệu gửi lên vượt giới hạn dung lượng",
                 $"Tệp hoặc biểu mẫu vượt giới hạn cho phép (mỗi lần gửi tối đa {UploadLimits.MaxRequestBytes / (1024 * 1024)} MiB): tệp nhập GR&R tối đa {GrrFileService.MaxBytes / 1_000_000} MB, " +
                 $"tệp nhập AR&R tối đa {ArrFileService.MaximumBytes / (1024 * 1024)} MiB. Hãy chọn tệp nhỏ hơn hoặc chia tệp.", true),

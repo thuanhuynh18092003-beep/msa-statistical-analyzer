@@ -20,6 +20,8 @@ public sealed class Task029HostingTests
     [InlineData("Multipart header length limit 16384 exceeded.", RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, 16384L)]
     [InlineData("Multipart headers count limit 16 exceeded.", RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, 16L)]
     [InlineData("Unexpected end of Stream, the content may have already been read by another component.", RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, null)]
+    // TASK-039 mục 4 (IM-D5): NUL trong tên/giá trị (FormPipeReader) là nguyên nhân riêng, không còn là FormValueLength.
+    [InlineData("The form value contains invalid characters.", RequestFailureReason.FormMalformed, RequestLimitKind.FormMalformed, null)]
     public void ClassifyFormError_SeparatesFieldCountFromFieldLength_AndUsesLimitOfThatKind(
         string message, RequestFailureReason reason, RequestLimitKind kind, long? limit)
     {
