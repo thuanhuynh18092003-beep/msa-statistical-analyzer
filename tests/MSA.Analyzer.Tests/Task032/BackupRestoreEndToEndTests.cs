@@ -5,7 +5,6 @@ using Microsoft.Data.Sqlite;
 using MSA.Analyzer.Tests.Hosting;
 using MSA.Analyzer.Tests.Http;
 using MSA.Backup;
-using Xunit.Abstractions;
 
 namespace MSA.Analyzer.Tests.Task032;
 

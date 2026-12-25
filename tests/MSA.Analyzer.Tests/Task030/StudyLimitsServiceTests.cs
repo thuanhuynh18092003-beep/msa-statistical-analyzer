@@ -12,14 +12,14 @@ public sealed class StudyLimitsServiceTests : IAsyncLifetime
     private readonly SqliteConnection connection = new("Data Source=:memory:");
     private AnalyzerDbContext db = null!;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         await connection.OpenAsync();
         db = new AnalyzerDbContext(new DbContextOptionsBuilder<AnalyzerDbContext>().UseSqlite(connection).Options);
         await db.Database.EnsureCreatedAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await db.DisposeAsync();
         await connection.DisposeAsync();

@@ -312,8 +312,8 @@ public sealed partial class DevFix027bHttpTests(WebAppFixture fixture)
 public sealed class RequestLimitLogHttpTests : IAsyncLifetime
 {
     private WebAppProcess app = null!;
-    public async Task InitializeAsync() => app = await WebAppProcess.StartAsync();
-    public async Task DisposeAsync() => await app.DisposeAsync();
+    public async ValueTask InitializeAsync() => app = await WebAppProcess.StartAsync();
+    public async ValueTask DisposeAsync() => await app.DisposeAsync();
 
     private async Task<string> WaitForLogAsync(params string[] fragments)
     {

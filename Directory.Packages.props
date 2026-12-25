@@ -37,11 +37,12 @@
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
   </ItemGroup>
 
-  <!-- Chỉ project test. -->
+  <!-- Chỉ project test. Nhóm #3 ADR-006 §4.2: xunit 2.9.3 (Legacy) -> xunit.v3; biến thể mtp-off (không có Microsoft.Testing.Platform), chạy qua VSTest
+       (xunit.runner.visualstudio 4.x) để `dotnet test -c Release` và các tùy chọn logger/filter của VSTest giữ nguyên. -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
-    <PackageVersion Include="xunit" Version="2.9.3" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.4" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
 
 </Project>

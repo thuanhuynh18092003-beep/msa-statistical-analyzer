@@ -5,6 +5,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
+    <!-- TASK-037 (ADR-006 nhóm #3): xunit.v3 yêu cầu project test là tệp thực thi. -->
+    <OutputType>Exe</OutputType>
+    <!-- xUnit1051 (analyzer xunit.v3): khuyên truyền TestContext.Current.CancellationToken. 1.400 lời gọi trong test cũ dùng CancellationToken riêng
+         hoặc default có chủ đích (thời hạn, hủy giữa chừng); đổi hàng loạt sẽ đổi hành vi test đã nghiệm thu, nên tắt cảnh báo này. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <None Update="GRR/Heightgau.csv" CopyToOutputDirectory="PreserveNewest" TargetPath="Heightgau.csv" />
@@ -12,7 +17,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.v3.mtp-off" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
 

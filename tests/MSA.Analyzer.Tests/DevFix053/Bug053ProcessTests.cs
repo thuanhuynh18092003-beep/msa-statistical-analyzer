@@ -5,7 +5,6 @@ using MSA.Analyzer.Infrastructure.Migrations;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Tests.Http;
 using MSA.Analyzer.Tests.Task026;
-using Xunit.Abstractions;
 
 namespace MSA.Analyzer.Tests.DevFix053;
 

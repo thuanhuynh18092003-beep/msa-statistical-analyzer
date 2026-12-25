@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Core.Studies;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Tests.Task030;
-using Xunit.Abstractions;
 
 namespace MSA.Analyzer.Tests.Http;
 

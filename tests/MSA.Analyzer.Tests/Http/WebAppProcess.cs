@@ -337,8 +337,8 @@ public sealed class WebAppFixture : IAsyncLifetime
 {
     private WebAppProcess? app;
     public WebAppProcess App => app ?? throw new InvalidOperationException("Ứng dụng web của fixture chưa khởi động được (xem lỗi khởi tạo fixture).");
-    public async Task InitializeAsync() => app = await WebAppProcess.StartAsync();
-    public async Task DisposeAsync()
+    public async ValueTask InitializeAsync() => app = await WebAppProcess.StartAsync();
+    public async ValueTask DisposeAsync()
     {
         if (app is not null) await app.DisposeAsync();
     }

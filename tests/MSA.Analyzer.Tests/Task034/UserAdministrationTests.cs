@@ -21,14 +21,14 @@ public sealed class UserAdministrationTests : IAsyncLifetime
     private ServiceProvider provider = null!;
     private string ConnectionString => $"Data Source={Path.Combine(directory, "u.db")};Pooling=False";
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         provider = TestAuth.IdentityServices(ConnectionString);
         await using var scope = provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AnalyzerDbContext>().Database.MigrateAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await provider.DisposeAsync();
         SqliteConnection.ClearAllPools();

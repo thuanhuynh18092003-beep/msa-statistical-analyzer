@@ -182,7 +182,7 @@ public sealed class DevFix034aAccountTests : IAsyncLifetime
     private ServiceProvider provider = null!;
     private string ConnectionString => $"Data Source={Path.Combine(directory, "a.db")};Pooling=False";
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -199,7 +199,7 @@ public sealed class DevFix034aAccountTests : IAsyncLifetime
         await scope.ServiceProvider.GetRequiredService<AnalyzerDbContext>().Database.MigrateAsync();
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await provider.DisposeAsync();
         SqliteConnection.ClearAllPools();
