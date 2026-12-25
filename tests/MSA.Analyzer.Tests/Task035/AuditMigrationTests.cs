@@ -27,6 +27,12 @@ public sealed class AuditMigrationTests
         ["ArrAnalysisRuns"] = ["ExecutedByUserId"],
     };
 
+    /// <summary>Cột do migration sau TASK-035 thêm (MigrateAsync chạy tới migration cuối): TASK-039 token dữ liệu phân tích (kiểm ở Task039).</summary>
+    private static readonly Dictionary<string, string[]> LaterColumns = new()
+    {
+        ["AnalysisStudies"] = ["AnalysisDataToken", "AnalysisDataTokenBase"],
+    };
+
     [Fact]
     public async Task Migration_OnPopulatedTask034Schema_KeepsRows_NewColumnsNull_OneAuthEnabledEvent_TriggersPresent_AndDownWorks()
     {
@@ -63,7 +69,8 @@ public sealed class AuditMigrationTests
         // Bảng mới duy nhất là AuditEvents; mọi dòng cũ giữ nguyên trên các cột cũ; cột mới đều NULL.
         Assert.Equal(["AuditEvents"], (await TablesAsync(connection)).Except(tablesBefore).ToArray());
         foreach (var (table, rows) in before)
-            Assert.Equal(Normalize(rows), Normalize(Without(await Task026Data.DumpAsync(connection, table), NewColumns.GetValueOrDefault(table) ?? [])));
+            Assert.Equal(Normalize(rows), Normalize(Without(await Task026Data.DumpAsync(connection, table),
+                [.. NewColumns.GetValueOrDefault(table) ?? [], .. LaterColumns.GetValueOrDefault(table) ?? []])));
         foreach (var (table, columns) in NewColumns)
             foreach (var column in columns)
             {

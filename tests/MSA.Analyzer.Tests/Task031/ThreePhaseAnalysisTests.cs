@@ -178,7 +178,10 @@ public sealed class ThreePhaseAnalysisTests
         await using var verify = database.Context();
         var view = await new ArrAnalysisService(verify, new ArrWorksheetService(verify), new AttributeAgreementCalculator()).GetAsync(id, runId, default);
         Assert.False(view!.IsHistorical);
-        Assert.Equal(token, view.Run.SnapshotToken);
+        // TASK-039 (D1): run lưu token dữ liệu phân tích hiệu lực, không phải ConcurrencyToken.
+        var tokens = await verify.AnalysisStudies.AsNoTracking().SingleAsync(x => x.Id == id);
+        Assert.Equal(tokens.AnalysisDataToken, view.Run.SnapshotToken);
+        Assert.Equal(token, tokens.AnalysisDataTokenBase);
         Assert.Equal(version, view.Run.DatasetVersion);
     }
 

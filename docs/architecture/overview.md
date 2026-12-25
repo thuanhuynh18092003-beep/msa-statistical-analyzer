@@ -37,6 +37,13 @@ Một đường ghi quên đổi token sẽ tạo run **gắn token hiện hành
 **Khi thêm đường ghi mới** (TASK bất kỳ): (1) đổi token trong cùng `SaveChanges`; (2) thêm ca vào test bất biến; (3) cập nhật danh mục dây báo kèm chú thích đường ghi;
 (4) solution-architect review mục này. Bỏ bước nào thì dây báo đỏ — không được "sửa" test bằng cách chỉ tăng số đếm.
 
+### A2. Token dữ liệu phân tích chỉ đổi khi dữ liệu phân tích đổi (TASK-039)
+
+`ConcurrencyToken` vẫn đổi ở mọi lần ghi (phần A). Run lưu `SnapshotToken` = **token phân tích hiệu lực** `StudyTokens.Effective(study)`. Hiện hành/lịch sử là `SnapshotToken != Effective(study)`.
+Token phân tích đổi khi và chỉ khi số đo, đánh giá/chuẩn, thuộc tính `StudyConfiguration` hoặc `Type` đổi. Sửa mô tả, lưu trữ, phân tích, phát hành báo cáo không đổi token phân tích.
+Mọi phép gán token chỉ nằm trong `StudyTokens`. Bảo vệ: `Task039.AnalysisTokenInvariantTests`, dây báo `TokenAssignments_OnlyInStudyTokens`.
+Thêm đường ghi mới: chọn `RenewAnalysisData` hoặc `RenewRowOnly`, thêm ca vào hai test bất biến, solution-architect review.
+
 ### B. Mọi giao dịch ghi đi qua cổng ghi FIFO trong tiến trình (ADR-003 §4.5)
 
 SQLite chỉ cho một người ghi tại một thời điểm. Ứng dụng xếp hàng các giao dịch ghi trong bộ nhớ (`SqliteWriteGate`, Infrastructure) theo thứ tự đến,

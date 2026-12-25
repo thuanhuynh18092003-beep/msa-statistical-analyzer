@@ -23,6 +23,12 @@ namespace MSA.Analyzer.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("AnalysisDataToken")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("AnalysisDataTokenBase")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("AnalysisOutdated")
                         .HasColumnType("INTEGER");
 

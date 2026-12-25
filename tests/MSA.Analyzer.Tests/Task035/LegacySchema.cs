@@ -32,9 +32,33 @@ internal static class LegacySchema
                     .Select(c => $"\"{c}\"").ToList();
                 await using var copy = target.CreateCommand();
                 copy.Transaction = transaction;
-                copy.CommandText = $"INSERT OR IGNORE INTO main.\"{table}\" ({string.Join(", ", columns)}) SELECT {string.Join(", ", columns)} FROM seed.\"{table}\"";
+                // TASK-039: dòng gieo sẵn ở cả hai (cùng Id) bị loại trước khi chèn, vì trigger chỉ thêm của AuditEvents (DEV-FIX-035A) chặn cả
+                // INSERT OR IGNORE trùng Id khi đích đã ở lược đồ có trigger đó.
+                var notInTarget = columns.Contains("\"Id\"") ? $" WHERE \"Id\" NOT IN (SELECT \"Id\" FROM main.\"{table}\")" : "";
+                copy.CommandText = $"INSERT OR IGNORE INTO main.\"{table}\" ({string.Join(", ", columns)}) SELECT {string.Join(", ", columns)} FROM seed.\"{table}\"{notInTarget}";
                 await copy.ExecuteNonQueryAsync();
             }
+            // TASK-039: lược đồ đích chưa có token dữ liệu phân tích thì phiên bản cũ đã lưu SnapshotToken = ConcurrencyToken lúc phân tích.
+            // Run hiện hành ở nguồn (SnapshotToken = token phân tích hiệu lực) được chép như bản cũ đã ghi: SnapshotToken = ConcurrencyToken
+            // hiện tại của Study. Run lịch sử giữ token riêng (vẫn là lịch sử). Không đổi gì khi đích đã có cột mới.
+            var targetHasAnalysisToken = (await ListAsync(target,
+                "SELECT name FROM pragma_table_info('AnalysisStudies', 'main') WHERE name = 'AnalysisDataToken'")).Count > 0;
+            var seedHasAnalysisToken = (await ListAsync(target,
+                "SELECT name FROM pragma_table_info('AnalysisStudies', 'seed') WHERE name = 'AnalysisDataToken'")).Count > 0;
+            if (!targetHasAnalysisToken && seedHasAnalysisToken)
+                foreach (var runs in new[] { "GrrAnalysisRuns", "ArrAnalysisRuns" }.Where(tables.Contains))
+                {
+                    await using var legacy = target.CreateCommand();
+                    legacy.Transaction = transaction;
+                    legacy.CommandText = $"""
+                        UPDATE main."{runs}" SET "SnapshotToken" =
+                            (SELECT s."ConcurrencyToken" FROM seed."AnalysisStudies" AS s WHERE s."Id" = main."{runs}"."StudyId")
+                        WHERE EXISTS (SELECT 1 FROM seed."AnalysisStudies" AS s WHERE s."Id" = main."{runs}"."StudyId"
+                            AND s."AnalysisDataToken" IS NOT NULL AND s."AnalysisDataTokenBase" = s."ConcurrencyToken"
+                            AND s."AnalysisDataToken" = main."{runs}"."SnapshotToken")
+                        """;
+                    await legacy.ExecuteNonQueryAsync();
+                }
             await transaction.CommitAsync();
         }
         finally

@@ -207,7 +207,8 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
             throw new ReportIssueException(ReportIssueFailure.CodeConflict,
                 $"Mã báo cáo {reportCode} đã được dùng cho một nghiên cứu khác (Mã nghiên cứu từng được đổi). Liên hệ quản trị.");
         }
-        return (study, snapshotToken != study.ConcurrencyToken);
+        // TASK-039: cùng hàm với trang Kết quả/Lịch sử (token phân tích hiệu lực).
+        return (study, StudyTokens.IsHistorical(snapshotToken, StudyTokens.Effective(study)));
     }
 
     private async Task<IssuedReport?> TryCommitAsync(ReportSource source, ReportStamp stamp, Plan plan, string format,

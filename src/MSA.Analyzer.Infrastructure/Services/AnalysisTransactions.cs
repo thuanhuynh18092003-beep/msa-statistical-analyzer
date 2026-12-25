@@ -48,19 +48,23 @@ internal static class AnalysisTransactions
     /// Ngược lại thêm run (<paramref name="addRun"/>) và đánh dấu đã phân tích trong cùng giao dịch.
     /// Không tính toán, không I/O tệp bên trong giao dịch.
     /// </summary>
+    /// <param name="token">Token dòng (<c>ConcurrencyToken</c>) máy khách gửi, đã so ở pha 1.</param>
+    /// <param name="snapshot">TASK-039: token phân tích hiệu lực đọc ở pha 1 (<c>StudyTokens.Effective</c>); là <c>SnapshotToken</c> của run.</param>
     /// <param name="findExisting">Tìm run cùng snapshot (đọc trong giao dịch ghi).</param>
     /// <param name="addRun">Thêm run mới vào context và trả Id; <c>null</c> khi pha đọc đã thấy run cùng snapshot (không có kết quả tính).</param>
     /// <param name="audit">TASK-035: sự kiện <c>Analysis.Run</c> (run mới) hoặc <c>Analysis.ReuseRun</c> (run cùng snapshot đã có, <c>RunId</c> của run cũ;
     /// <c>ExecutedByUserId</c> của run cũ không đổi) được thêm trong cùng giao dịch ghi.</param>
     public static async Task<Guid> WriteRunAsync(AnalyzerDbContext db, AuditTrail audit, Guid studyId, StudyType type,
-        string notFoundMessage, Guid token, long version, string algorithmVersion, Func<Task<Guid?>> findExisting, Func<Guid>? addRun,
-        CancellationToken ct)
+        string notFoundMessage, Guid token, Guid snapshot, long version, string algorithmVersion, Func<Task<Guid?>> findExisting,
+        Func<Guid>? addRun, CancellationToken ct)
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.BeginWriteTransactionAsync(ct);
         var study = await db.AnalysisStudies.AsTracking().SingleOrDefaultAsync(x => x.Id == studyId && x.Type == type, ct)
             ?? throw new StudyOperationException(notFoundMessage);
-        if (study.ConcurrencyToken != token || study.DatasetVersion != version || study.IsArchived)
+        // TASK-039: giữ ba phép so cũ; thêm so token phân tích hiệu lực (phòng thủ, đã được phép so ConcurrencyToken bao hàm).
+        if (study.ConcurrencyToken != token || study.DatasetVersion != version || study.IsArchived ||
+            StudyTokens.Effective(study) != snapshot)
             throw new StudyOperationException(ChangedMessage);
         if (await findExisting() is Guid existing)
         {

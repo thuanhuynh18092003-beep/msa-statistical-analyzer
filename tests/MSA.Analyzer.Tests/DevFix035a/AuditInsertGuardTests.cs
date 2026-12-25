@@ -173,14 +173,21 @@ public sealed class AuditInsertGuardTests
         {
             // Trạng thái CSDL của snapshot 85e682b: migration cuối là AddAuditTrail (có 2 trigger UPDATE/DELETE, chưa có trigger INSERT).
             await db.GetService<IMigrator>().MigrateAsync(AuditTriggers.MigrationId);
+        }
+        // TASK-039: AnalysisStudy có cột mới (AnalysisDataToken…), dịch vụ hiện hành không ghi được trên lược đồ cũ; dựng dữ liệu trên CSDL tạm
+        // đủ lược đồ rồi chép sang đúng các cột cũ (LegacySchema, như các test nâng cấp khác).
+        await using var seedDatabase = await Task026Database.CreateAsync();
+        await using (var seed = seedDatabase.Context())
+        {
             var trail = TestAudit.Trail("u-old", "nguoi.cu");
-            var id = await new StudyService(db, trail).CreateAsync(Task026Data.GrrRequest("GUARD-UPG"));
-            db.ChangeTracker.Clear();
-            var study = (await new StudyService(db).GetAsync(id))!;
-            await new StudyService(db, trail).ArchiveAsync(id, study.ConcurrencyToken);
+            var id = await new StudyService(seed, trail).CreateAsync(Task026Data.GrrRequest("GUARD-UPG"));
+            seed.ChangeTracker.Clear();
+            var study = (await new StudyService(seed).GetAsync(id))!;
+            await new StudyService(seed, trail).ArchiveAsync(id, study.ConcurrencyToken);
         }
         await using var connection = new SqliteConnection(database.ConnectionString);
         await connection.OpenAsync();
+        await LegacySchema.CopyIntersectingAsync(seedDatabase.FilePath, connection);
         Assert.Equal(0, await TriggerCountAsync(connection, AuditTriggers.InsertGuardName));
         Assert.Equal(2, await TriggerCountAsync(connection, AuditTriggers.Names));
         var before = await DumpWithRowidAsync(connection);

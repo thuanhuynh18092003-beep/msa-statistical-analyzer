@@ -28,7 +28,7 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
     /// </summary>
     public async Task<Guid> AnalyzeAsync(Guid id, Guid token, int version, CancellationToken ct)
     {
-        var (input, existing) = await AnalysisTransactions.ReadSnapshotAsync(db, async () =>
+        var (input, snapshot, existing) = await AnalysisTransactions.ReadSnapshotAsync(db, async () =>
         {
             var study = await db.AnalysisStudies.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Type == StudyType.Arr, ct)
                 ?? throw new StudyOperationException(NotFoundMessage);
@@ -37,13 +37,16 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
                 throw new StudyOperationException(AnalysisTransactions.ChangedMessage);
             if (!(await worksheet.GetSummaryAsync(id, ct)).IsReady)
                 throw new StudyOperationException("Cần lưu đủ đánh giá và chuẩn hợp lệ trước khi phân tích.");
-            if (await FindRunAsync(id, token, ct) is Guid found) return ((AttributeAssessment[]?)null, (Guid?)found);
+            // TASK-039: token phân tích hiệu lực của đúng bản Study đã đọc trong giao dịch này.
+            var analysisToken = StudyTokens.Effective(study);
+            if (await FindRunAsync(id, analysisToken, ct) is Guid found)
+                return ((AttributeAssessment[]?)null, analysisToken, (Guid?)found);
             var rows = await db.ArrAssessments.AsNoTracking().Where(x => x.StudyId == id)
                 .Join(db.ArrReferences.AsNoTracking(), a => new { a.StudyId, a.PartId }, r => new { r.StudyId, r.PartId },
                     (a, r) => new { a.PartId, a.AppraiserId, a.Trial, a.IsAccepted, Standard = r.IsAccepted })
                 .Select(x => new AttributeAssessment(x.PartId.ToString(CultureInfo.InvariantCulture),
                     x.AppraiserId.ToString(CultureInfo.InvariantCulture), x.Trial, x.IsAccepted, x.Standard)).ToArrayAsync(ct);
-            return (rows, (Guid?)null);
+            return (rows, analysisToken, (Guid?)null);
         }, ct);
 
         string? payload = null;
@@ -51,14 +54,14 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
             payload = limiter is null ? Compute(input) : await limiter.RunAsync(() => Compute(input), ct);
         ct.ThrowIfCancellationRequested();
 
-        return await AnalysisTransactions.WriteRunAsync(db, audit, id, StudyType.Arr, NotFoundMessage, token, version,
+        return await AnalysisTransactions.WriteRunAsync(db, audit, id, StudyType.Arr, NotFoundMessage, token, snapshot, version,
             AttributeResult.AlgorithmVersion,
-            () => FindRunAsync(id, token, ct),
+            () => FindRunAsync(id, snapshot, ct),
             payload is null ? null : () =>
             {
                 var run = new ArrAnalysisRun
                 {
-                    Id = Guid.NewGuid(), StudyId = id, SnapshotToken = token, DatasetVersion = version,
+                    Id = Guid.NewGuid(), StudyId = id, SnapshotToken = snapshot, DatasetVersion = version,
                     ExecutedAtUtc = DateTime.UtcNow, AlgorithmVersion = AttributeResult.AlgorithmVersion, Payload = payload,
                     ExecutedByUserId = audit.UserId
                 };
@@ -70,9 +73,9 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
     /// <summary>Pha 2: chỉ dùng dữ liệu đã đọc, không truy cập CSDL.</summary>
     private string Compute(AttributeAssessment[] input) => JsonSerializer.Serialize(calculator.Calculate(input));
 
-    private Task<Guid?> FindRunAsync(Guid id, Guid token, CancellationToken ct) =>
+    private Task<Guid?> FindRunAsync(Guid id, Guid snapshot, CancellationToken ct) =>
         db.ArrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == id &&
-            x.SnapshotToken == token && x.AlgorithmVersion == AttributeResult.AlgorithmVersion)
+            x.SnapshotToken == snapshot && x.AlgorithmVersion == AttributeResult.AlgorithmVersion)
             .Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
 
     public Task<Guid?> LatestIdAsync(Guid studyId, CancellationToken ct) =>
@@ -82,12 +85,14 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
 
     public async Task<ArrAnalysisView?> GetAsync(Guid studyId, Guid resultId, CancellationToken ct)
     {
-        var token = await db.AnalysisStudies.AsNoTracking().Where(x => x.Id == studyId && x.Type == StudyType.Arr)
-            .Select(x => (Guid?)x.ConcurrencyToken).SingleOrDefaultAsync(ct);
-        if (token is null) return null;
+        var tokens = await db.AnalysisStudies.AsNoTracking().Where(x => x.Id == studyId && x.Type == StudyType.Arr)
+            .Select(x => new { x.ConcurrencyToken, x.AnalysisDataToken, x.AnalysisDataTokenBase }).SingleOrDefaultAsync(ct);
+        if (tokens is null) return null;
+        // TASK-039: hiện hành/lịch sử theo token phân tích hiệu lực.
+        var effective = StudyTokens.Effective(tokens.ConcurrencyToken, tokens.AnalysisDataToken, tokens.AnalysisDataTokenBase);
         var run = await db.ArrAnalysisRuns.AsNoTracking()
             .SingleOrDefaultAsync(x => x.StudyId == studyId && x.Id == resultId, ct);
-        return run is null ? null : new(run, run.SnapshotToken != token,
+        return run is null ? null : new(run, StudyTokens.IsHistorical(run.SnapshotToken, effective),
             JsonSerializer.Deserialize<AttributeResult>(run.Payload)!);
     }
 }

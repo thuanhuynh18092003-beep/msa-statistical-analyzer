@@ -63,9 +63,11 @@ public sealed class GrrWorksheetTests
 
         var tiedAt = DateTime.UnixEpoch;
         var olderIds = Enumerable.Range(1, 20).Select(index => new Guid(index, 0, 0, new byte[8])).ToArray();
+        // TASK-039 (D1): run cùng snapshot hiện hành mang token dữ liệu phân tích của run hiện hành (không còn là ConcurrencyToken).
+        var currentSnapshot = (await db.GrrAnalysisRuns.AsNoTracking().SingleAsync(x => x.Id == currentRun)).SnapshotToken;
         db.GrrAnalysisRuns.AddRange(olderIds.Select(runId => new GrrAnalysisRun
         {
-            Id = runId, StudyId = id, SnapshotToken = current.ConcurrencyToken,
+            Id = runId, StudyId = id, SnapshotToken = currentSnapshot,
             AlgorithmVersion = $"legacy-{runId}", ExecutedAtUtc = tiedAt
         }));
         db.GrrAnalysisRuns.Add(new GrrAnalysisRun
@@ -692,7 +694,11 @@ public sealed class GrrWorksheetTests
         Assert.Equal(8, await db.GrrObservations.CountAsync(x => x.StudyId == id));
         Assert.Equal(benchmark, (await service.LoadAsync(id)).Rows.Select(x => x.Measurement!.Value));
         Assert.Equal(id, run.StudyId);
-        Assert.Equal(current.ConcurrencyToken, run.SnapshotToken);
+        // TASK-039 (D1): SnapshotToken = token dữ liệu phân tích hiệu lực (khác ConcurrencyToken từ khi tạo Study).
+        var tokens = await db.AnalysisStudies.AsNoTracking().SingleAsync(x => x.Id == id);
+        Assert.Equal(tokens.AnalysisDataToken, run.SnapshotToken);
+        Assert.Equal(tokens.ConcurrencyToken, tokens.AnalysisDataTokenBase);
+        Assert.NotEqual(current.ConcurrencyToken, run.SnapshotToken);
         Assert.Equal(current.DatasetVersion, run.DatasetVersion);
         Assert.Equal(GrrResult.AlgorithmVersion, result.AlgorithmVersion);
         Assert.Equal(GrrResult.SpecificationVersion, result.Snapshot.SpecificationVersion);

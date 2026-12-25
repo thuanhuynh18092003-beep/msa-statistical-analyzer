@@ -114,7 +114,8 @@ public sealed partial class ArrWorksheetService(AnalyzerDbContext db, AuditTrail
         var changed = db.ChangeTracker.Entries().Count(e => e.Entity is ArrAssessment or ArrReference &&
             e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
         study.DatasetVersion++;
-        study.ConcurrencyToken = Guid.NewGuid();
+        // TASK-039: đánh giá/chuẩn đổi = dữ liệu phân tích đổi: đổi cả ConcurrencyToken và token phân tích.
+        StudyTokens.RenewAnalysisData(study);
         study.UpdatedAtUtc = DateTime.UtcNow;
         study.UpdatedByUserId = audit.UserId;
         audit.Add(db, auditAction, study.Id, datasetVersion: study.DatasetVersion, details: details(changed));

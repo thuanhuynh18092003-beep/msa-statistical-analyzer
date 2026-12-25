@@ -105,11 +105,12 @@ public sealed class StudyService(AnalyzerDbContext dbContext, AuditTrail? audit 
             DatasetVersion = 1,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
-            ConcurrencyToken = Guid.NewGuid(),
             CreatedByUserId = audit.UserId,
             UpdatedByUserId = audit.UserId,
             Configuration = CreateConfiguration(request)
         };
+        // TASK-039: token dòng và token dữ liệu phân tích mới (khác nhau).
+        StudyTokens.InitializeNew(study);
 
         await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
         dbContext.AnalysisStudies.Add(study);
@@ -161,13 +162,16 @@ public sealed class StudyService(AnalyzerDbContext dbContext, AuditTrail? audit 
             throw new StudyOperationException($"Mã nghiên cứu '{code}' đã tồn tại.");
         }
 
+        // TASK-039 (D2): dữ liệu phân tích = mọi thuộc tính StudyConfiguration (sau chuẩn hóa như ApplyConfiguration, gồm
+        // MeasurementUnit) và Type. Cùng một điều kiện quyết định cả việc đổi token phân tích lẫn tính lại trạng thái (BUG-011).
         var analysisInputsChanged = study.Type != request.Type ||
             study.Configuration.NumberOfParts != request.NumberOfParts ||
             study.Configuration.NumberOfAppraisers != request.NumberOfAppraisers ||
             study.Configuration.NumberOfTrials != request.NumberOfTrials ||
             study.Configuration.LowerSpecificationLimit != request.LowerSpecificationLimit ||
             study.Configuration.UpperSpecificationLimit != request.UpperSpecificationLimit ||
-            !string.Equals(study.Configuration.AnalysisMethod, request.AnalysisMethod.Trim(), StringComparison.Ordinal);
+            !string.Equals(study.Configuration.AnalysisMethod, request.AnalysisMethod.Trim(), StringComparison.Ordinal) ||
+            !string.Equals(study.Configuration.MeasurementUnit, NormalizeOptional(request.MeasurementUnit), StringComparison.Ordinal);
 
         var before = Describe(study);
         study.Code = code;
@@ -178,7 +182,9 @@ public sealed class StudyService(AnalyzerDbContext dbContext, AuditTrail? audit 
         study.Type = request.Type;
         study.Description = NormalizeOptional(request.Description);
         study.UpdatedAtUtc = DateTime.UtcNow;
-        study.ConcurrencyToken = Guid.NewGuid();
+        // TASK-039: ConcurrencyToken luôn đổi (bất biến A); token phân tích chỉ đổi khi dữ liệu phân tích đổi (A2).
+        if (analysisInputsChanged) StudyTokens.RenewAnalysisData(study);
+        else StudyTokens.RenewRowOnly(study);
         study.UpdatedByUserId = audit.UserId;
         ApplyConfiguration(study.Configuration, request);
 
@@ -232,7 +238,6 @@ public sealed class StudyService(AnalyzerDbContext dbContext, AuditTrail? audit 
             DatasetVersion = 1,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
-            ConcurrencyToken = Guid.NewGuid(),
             CreatedByUserId = audit.UserId,
             UpdatedByUserId = audit.UserId,
             Configuration = new StudyConfiguration
@@ -246,6 +251,8 @@ public sealed class StudyService(AnalyzerDbContext dbContext, AuditTrail? audit 
                 UpperSpecificationLimit = source.Configuration.UpperSpecificationLimit
             }
         };
+        // TASK-039: token mới, không chép token phân tích của Study nguồn (bản sao không có run).
+        StudyTokens.InitializeNew(copy);
 
         await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);
         dbContext.AnalysisStudies.Add(copy);
@@ -268,7 +275,8 @@ public sealed class StudyService(AnalyzerDbContext dbContext, AuditTrail? audit 
         EnsureCurrent(study, concurrencyToken);
         study.IsArchived = true;
         study.UpdatedAtUtc = DateTime.UtcNow;
-        study.ConcurrencyToken = Guid.NewGuid();
+        // TASK-039 (D3): lưu trữ không đổi dữ liệu phân tích; run hiện hành vẫn hiện hành (phân tích đã bị chặn bởi IsArchived).
+        StudyTokens.RenewRowOnly(study);
         study.UpdatedByUserId = audit.UserId;
 
         await using var transaction = await dbContext.BeginWriteTransactionAsync(cancellationToken);

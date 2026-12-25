@@ -163,9 +163,15 @@ public sealed class ReportVersionInsertGuardTests
         await using var database = new Task026Database();
         Directory.CreateDirectory(database.Directory);
         await using (var db = database.Context()) await db.GetService<IMigrator>().MigrateAsync(Previous);
+        // TASK-039: dịch vụ hiện hành ghi cột mới của AnalysisStudies; dựng dữ liệu trên CSDL tạm đủ lược đồ rồi chép đúng các cột cũ (LegacySchema).
+        await using var seedDatabase = await Task026Database.CreateAsync();
+        await using var seedConnection = new SqliteConnection(seedDatabase.ConnectionString);
+        await seedConnection.OpenAsync();
+        var seeded = await SeedAsync(seedDatabase.Context, seedConnection, "U53");
         await using var connection = new SqliteConnection(database.ConnectionString);
         await connection.OpenAsync();
-        var targets = await SeedAsync(database.Context, connection, "U53");
+        await LegacySchema.CopyIntersectingAsync(seedDatabase.FilePath, connection);
+        var targets = await ReportGuard.TargetsAsync(connection, seeded.Id, seeded.OtherId, seeded.LegacyId);
         Assert.Equal(0, await ReportGuard.TriggerCountAsync(connection, ReportVersionTriggers.InsertGuardNames));
         Assert.Equal(4, await ReportGuard.TriggerCountAsync(connection, ReportVersionTriggers.Names));
         var before = await ReportGuard.SnapshotAsync(connection);

@@ -32,15 +32,19 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
 
         var study = await db.AnalysisStudies.AsNoTracking()
             .Where(x => x.Id == studyId && x.Type == StudyType.Grr)
-            .Select(x => new { x.Name, x.ConcurrencyToken }).SingleOrDefaultAsync(ct);
+            .Select(x => new { x.Name, x.ConcurrencyToken, x.AnalysisDataToken, x.AnalysisDataTokenBase }).SingleOrDefaultAsync(ct);
         if (study is null) return null;
+        // TASK-039: hiện hành/lịch sử theo token phân tích hiệu lực, tính trong C# (không dịch sang SQL).
+        var effective = StudyTokens.Effective(study.ConcurrencyToken, study.AnalysisDataToken, study.AnalysisDataTokenBase);
 
-        var entries = await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == studyId)
+        var runs = await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == studyId)
             .OrderByDescending(x => x.ExecutedAtUtc).ThenByDescending(x => x.Id)
             .Skip((pageNumber - 1) * HistoryPageSize).Take(HistoryPageSize + 1)
-            .Select(x => new GrrHistoryEntry(x.Id, x.DatasetVersion, x.ExecutedAtUtc,
-                x.AlgorithmVersion, x.SnapshotToken != study.ConcurrencyToken) { ExecutedByUserId = x.ExecutedByUserId })
+            .Select(x => new { x.Id, x.DatasetVersion, x.ExecutedAtUtc, x.AlgorithmVersion, x.SnapshotToken, x.ExecutedByUserId })
             .ToListAsync(ct);
+        var entries = runs.Select(x => new GrrHistoryEntry(x.Id, x.DatasetVersion, x.ExecutedAtUtc,
+                x.AlgorithmVersion, StudyTokens.IsHistorical(x.SnapshotToken, effective)) { ExecutedByUserId = x.ExecutedByUserId })
+            .ToList();
         var hasNextPage = entries.Count > HistoryPageSize;
         if (hasNextPage) entries.RemoveAt(HistoryPageSize);
         return new(study.Name, entries, hasNextPage);
@@ -51,10 +55,11 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
     /// (2) tính ngoài mọi giao dịch, qua bộ giới hạn phân tích đồng thời; (3) ghi run trong giao dịch ngắn, đọc lại
     /// token/phiên bản/lưu trữ, khác thì bỏ kết quả. Mọi đường ghi dữ liệu đầu vào đổi <c>ConcurrencyToken</c> trong cùng
     /// giao dịch (bất biến kiến trúc), nên token không đổi nghĩa là dữ liệu không đổi và run đúng snapshot.
+    /// TASK-039 (ADR-003 §4.1.1): run lưu token phân tích hiệu lực đọc ở pha 1 (<c>StudyTokens.Effective</c>) và tìm run cùng snapshot theo token đó.
     /// </summary>
     public async Task<Guid> AnalyzeAsync(Guid studyId, Guid token, long version, CancellationToken ct)
     {
-        var (study, rows, existing) = await AnalysisTransactions.ReadSnapshotAsync(db, async () =>
+        var (study, rows, snapshot, existing) = await AnalysisTransactions.ReadSnapshotAsync(db, async () =>
         {
             var readiness = await GetReadinessAsync(studyId, ct);
             // LIM-023: Study cũ ngoài giới hạn bị từ chối với E-LIM-LEGACY, không tạo run.
@@ -64,7 +69,9 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
             if (!readiness.IsReady) throw new StudyOperationException("Dữ liệu chưa sẵn sàng để phân tích.");
             var (loaded, loadedRows) = await LoadAsync(studyId, ct);
             if (loaded.IsArchived) throw new StudyOperationException("Nghiên cứu đã lưu trữ.");
-            return (loaded, loadedRows, await FindRunAsync(studyId, token, ct));
+            // Cùng giao dịch đọc, cùng bản Study đã đọc (pha 1 đã so ConcurrencyToken với token máy khách ở trên).
+            var analysisToken = StudyTokens.Effective(loaded);
+            return (loaded, loadedRows, analysisToken, await FindRunAsync(studyId, analysisToken, ct));
         }, ct);
 
         string? payload = null;
@@ -73,20 +80,21 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
                 : await limiter.RunAsync(() => Compute(study.Configuration, rows), ct);
         ct.ThrowIfCancellationRequested();
 
-        return await AnalysisTransactions.WriteRunAsync(db, audit, studyId, StudyType.Grr, "Không tìm thấy nghiên cứu.", token, version,
-            GrrResult.AlgorithmVersion, () => FindRunAsync(studyId, token, ct),
+        return await AnalysisTransactions.WriteRunAsync(db, audit, studyId, StudyType.Grr, "Không tìm thấy nghiên cứu.", token, snapshot, version,
+            GrrResult.AlgorithmVersion, () => FindRunAsync(studyId, snapshot, ct),
             payload is null ? null : () =>
             {
                 var run = new GrrAnalysisRun { Id = Guid.NewGuid(), StudyId = studyId, DatasetVersion = study.DatasetVersion,
-                    SnapshotToken = token, AlgorithmVersion = GrrResult.AlgorithmVersion, ExecutedAtUtc = DateTime.UtcNow,
+                    SnapshotToken = snapshot, AlgorithmVersion = GrrResult.AlgorithmVersion, ExecutedAtUtc = DateTime.UtcNow,
                     Payload = payload, ExecutedByUserId = audit.UserId };
                 db.GrrAnalysisRuns.Add(run);
                 return run.Id;
             }, ct);
     }
 
-    private Task<Guid?> FindRunAsync(Guid studyId, Guid token, CancellationToken ct) =>
-        db.GrrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == studyId && x.SnapshotToken == token &&
+    /// <summary>Run cùng snapshot: <paramref name="snapshot"/> là token phân tích hiệu lực (TASK-039, <c>StudyTokens.Effective</c>).</summary>
+    private Task<Guid?> FindRunAsync(Guid studyId, Guid snapshot, CancellationToken ct) =>
+        db.GrrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == studyId && x.SnapshotToken == snapshot &&
             x.AlgorithmVersion == GrrResult.AlgorithmVersion).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
 
     /// <summary>Pha 2: chỉ dùng dữ liệu đã đọc, không truy cập CSDL. Công thức, thứ tự và cách tạo payload giữ nguyên.</summary>
@@ -126,8 +134,10 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
         var run = await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == studyId &&
             (!resultId.HasValue || x.Id == resultId.Value)).OrderByDescending(x => x.ExecutedAtUtc).FirstOrDefaultAsync(ct);
         if (run is null) return null;
-        var token = await db.AnalysisStudies.Where(x => x.Id == studyId).Select(x => x.ConcurrencyToken).SingleAsync(ct);
-        return new(run.Id, run.DatasetVersion, run.ExecutedAtUtc, run.AlgorithmVersion, run.SnapshotToken != token,
+        var tokens = await db.AnalysisStudies.Where(x => x.Id == studyId)
+            .Select(x => new { x.ConcurrencyToken, x.AnalysisDataToken, x.AnalysisDataTokenBase }).SingleAsync(ct);
+        var effective = StudyTokens.Effective(tokens.ConcurrencyToken, tokens.AnalysisDataToken, tokens.AnalysisDataTokenBase);
+        return new(run.Id, run.DatasetVersion, run.ExecutedAtUtc, run.AlgorithmVersion, StudyTokens.IsHistorical(run.SnapshotToken, effective),
             JsonSerializer.Deserialize<GrrAnalysisSnapshot>(run.Payload)!) { ExecutedByUserId = run.ExecutedByUserId };
     }
     public async Task<(AnalysisStudy Study, List<GrrWorksheetRow> Rows)> LoadAsync(Guid studyId, CancellationToken ct = default)
@@ -231,7 +241,8 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
         }
         study.DatasetVersion++;
         study.UpdatedAtUtc = now;
-        study.ConcurrencyToken = Guid.NewGuid();
+        // TASK-039: số đo đổi = dữ liệu phân tích đổi: đổi cả ConcurrencyToken và token phân tích.
+        StudyTokens.RenewAnalysisData(study);
         study.UpdatedByUserId = audit.UserId;
         audit.Add(db, auditAction, studyId, datasetVersion: study.DatasetVersion,
             details: SaveDetails(import, changed, rows.Count(x => x.Measurement.HasValue)));
