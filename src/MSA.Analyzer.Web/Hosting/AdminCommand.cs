@@ -10,6 +10,7 @@ namespace MSA.Analyzer.Web.Hosting;
 /// từ stdin (khi được chuyển hướng) hoặc hỏi hai lần trên console (không hiện ký tự). Tài khoản tạo ra phải đổi mật khẩu ở lần đăng nhập đầu.
 /// <code>dotnet MSA.Analyzer.Web.dll create-admin --username quantri --display-name "Quản trị hệ thống"</code>
 /// Mã thoát: 0 thành công; 2 tham số/mật khẩu không hợp lệ hoặc tên đã tồn tại; 1 lỗi khác.
+/// DEV-FIX-039A: tham số sai/mơ hồ (ví dụ <c>--username --ConnectionStrings:…</c>) bị từ chối trước khi dựng host và áp migration; dòng đầu in tệp CSDL.
 /// </summary>
 public static class AdminCommand
 {
@@ -19,30 +20,32 @@ public static class AdminCommand
 
     public static bool IsRequested(string[] args) => args.Length > 0 && string.Equals(args[0], Name, StringComparison.OrdinalIgnoreCase);
 
+    public const string Syntax = Name + " --username <tên> [--display-name \"<tên hiển thị>\"] [--environment Production] " +
+        "[--ConnectionStrings:AnalyzerDatabase \"…\"]";
+
+    /// <summary>DEV-FIX-039A: tham số của lệnh; tham số cấu hình host được tách riêng (<see cref="CommandLineArguments"/>).</summary>
+    public static CommandSpec Spec { get; } = new(Name, Syntax, [], ["username", "display-name"], ["username"]);
+
+    /// <param name="connectionString">Chuỗi kết nối host đã dùng (QS-6: in tệp CSDL ở dòng đầu); <c>null</c> thì không in.</param>
     public static async Task<int> RunAsync(IServiceProvider services, string[] args, Func<string, string?> environment,
-        TextReader input, bool inputRedirected, TextWriter output, TextWriter error)
+        TextReader input, bool inputRedirected, TextWriter output, TextWriter error, string? connectionString = null)
     {
-        string? userName = null, displayName = null;
-        for (var i = 1; i < args.Length; i++)
+        // DEV-FIX-039A (BUG-054, rà cùng lớp lỗi): cùng bộ tách đối số với Program.cs; tham số sai đã bị từ chối trước khi dựng host.
+        var parsed = CommandLineArguments.Parse(args);
+        if (parsed.Error is not null)
         {
-            var value = i + 1 < args.Length ? args[i + 1] : null;
-            switch (args[i].ToLowerInvariant())
-            {
-                case "--username": userName = value; i++; break;
-                case "--display-name": displayName = value; i++; break;
-                case var host when IsHostSetting(host):
-                    // Tham số cấu hình của host (ví dụ --ConnectionStrings:AnalyzerDatabase "...", --environment Production):
-                    // WebApplication.CreateBuilder đã đọc; lệnh bỏ qua cả giá trị đi kèm.
-                    if (!host.Contains('=', StringComparison.Ordinal)) i++;
-                    break;
-                default:
-                    error.WriteLine($"Tham số không hợp lệ: {args[i]}. Cú pháp: {Name} --username <tên> [--display-name \"<tên hiển thị>\"]");
-                    return 2;
-            }
+            error.WriteLine(parsed.Error);
+            return 2;
         }
+        var userName = parsed.Option("username");
+        var displayName = parsed.Option("display-name");
+        var databasePath = connectionString is null
+            ? null
+            : RecomputeStatusCommand.DatabaseDisplayPath(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource);
+        if (databasePath is not null) output.WriteLine($"CSDL: {databasePath} ({RecomputeStatusCommand.DatabaseSource(parsed)})");
         if (string.IsNullOrWhiteSpace(userName))
         {
-            error.WriteLine($"Thiếu --username. Cú pháp: {Name} --username <tên> [--display-name \"<tên hiển thị>\"]");
+            error.WriteLine($"Thiếu --username. Cú pháp: {Syntax}");
             return 2;
         }
 
@@ -74,7 +77,7 @@ public static class AdminCommand
             var before = await accounts.CountActiveAdminsAsync();
             await accounts.CreateAsync(userName, string.IsNullOrWhiteSpace(displayName) ? DefaultDisplayName : displayName, [Roles.Admin],
                 password, mustChangePassword: true);
-            output.WriteLine($"Đã tạo tài khoản Quản trị '{userName.Trim()}' (số Quản trị đang hoạt động: {before + 1}). " +
+            output.WriteLine($"Đã tạo tài khoản Quản trị '{userName.Trim()}'{(databasePath is null ? "" : $" trong CSDL {databasePath}")} (số Quản trị đang hoạt động: {before + 1}). " +
                 "Đăng nhập và đổi mật khẩu ở lần đầu. Xóa biến môi trường " + PasswordVariable + " nếu đã đặt.");
             if (before + 1 < 2) output.WriteLine("Khuyến nghị: tạo thêm ít nhất một tài khoản Quản trị (ADR-002 §6).");
             return 0;
@@ -91,15 +94,8 @@ public static class AdminCommand
         }
     }
 
-    /// <summary>Khóa cấu hình host: có dấu ':' (mục cấu hình) hoặc là khóa host thường dùng.</summary>
-    public static bool IsHostSetting(string argument) =>
-        argument.StartsWith("--", StringComparison.Ordinal) && argument.Length > 2 &&
-        (argument.Contains(':', StringComparison.Ordinal) || HostKeys.Contains(argument.Split('=')[0][2..]));
-
-    private static readonly HashSet<string> HostKeys = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "environment", "urls", "contentRoot", "webroot", "applicationName", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"
-    };
+    /// <summary>Khóa cấu hình host: có dấu ':' (mục cấu hình) hoặc là khóa host thường dùng (<see cref="CommandLineArguments.IsHostSetting"/>).</summary>
+    public static bool IsHostSetting(string argument) => CommandLineArguments.IsHostSetting(argument);
 
     private static string ReadHidden(TextWriter output, string prompt)
     {

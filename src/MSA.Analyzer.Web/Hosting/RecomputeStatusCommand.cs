@@ -13,6 +13,7 @@ namespace MSA.Analyzer.Web.Hosting;
 /// <c>AnalysisOutdated = 1</c> mà chưa có run cùng loại. Mặc định là <b>xem trước</b> (mở CSDL chỉ đọc, không ghi gì);
 /// <c>--apply</c> ghi trong một giao dịch qua cổng ghi, chỉ khi ứng dụng đã dừng; không có <c>--yes</c> thì hỏi xác nhận.
 /// <code>dotnet MSA.Analyzer.Web.dll recompute-study-status [--apply] [--yes] [--ConnectionStrings:AnalyzerDatabase "…"] [--environment Production]</code>
+/// DEV-FIX-039A (BUG-054): thứ tự tham số không quan trọng, cờ của lệnh không tới host (<see cref="CommandLineArguments"/>); dòng đầu in tệp CSDL.
 /// Được nhận <b>trước</b> <c>MigrateAsync</c> (Program.cs): CSDL còn migration chưa áp thì từ chối. Không tự chạy khi khởi động.
 /// Mã thoát: 0 thành công (kể cả không có gì để đổi); 2 tham số sai hoặc bị từ chối; 1 lỗi khác.
 /// </summary>
@@ -20,7 +21,10 @@ public static class RecomputeStatusCommand
 {
     public const string Name = StudyStatusRecomputeService.ToolName;
     public const string Confirmation = "CO";
-    public const string Syntax = Name + " [--apply] [--yes]";
+    public const string Syntax = Name + " [--environment Production] [--ConnectionStrings:AnalyzerDatabase \"…\"] [--apply] [--yes]";
+
+    /// <summary>DEV-FIX-039A: cờ của lệnh; tham số cấu hình host được tách riêng (<see cref="CommandLineArguments"/>).</summary>
+    public static CommandSpec Spec { get; } = new(Name, Syntax, ["apply", "yes"], [], []);
     public const string PendingMigrationsMessage =
         "CSDL chưa được nâng cấp lên phiên bản này. Khởi động ứng dụng một lần (hoặc chạy create-admin) rồi chạy lại.";
 
@@ -30,30 +34,25 @@ public static class RecomputeStatusCommand
     public static async Task<int> RunAsync(IServiceProvider services, string connectionString, string[] args, TextReader input,
         TextWriter output, TextWriter error, Func<string, string?>? runningInstance = null)
     {
-        bool apply = false, yes = false;
-        for (var i = 1; i < args.Length; i++)
+        // DEV-FIX-039A (BUG-054): cùng bộ tách đối số với Program.cs (host chỉ nhận tham số cấu hình đã tách khỏi cờ của lệnh).
+        var parsed = CommandLineArguments.Parse(args);
+        if (parsed.Error is not null)
         {
-            switch (args[i].ToLowerInvariant())
-            {
-                case "--apply": apply = true; break;
-                case "--yes": yes = true; break;
-                case var host when AdminCommand.IsHostSetting(host):
-                    // Tham số cấu hình host (--ConnectionStrings:AnalyzerDatabase "…", --environment Production) đã được WebApplication đọc.
-                    if (!host.Contains('=', StringComparison.Ordinal)) i++;
-                    break;
-                default:
-                    error.WriteLine($"Tham số không hợp lệ: {args[i]}. Cú pháp: {Syntax}");
-                    return 2;
-            }
+            error.WriteLine(parsed.Error);
+            return 2;
         }
+        bool apply = parsed.HasFlag("apply"), yes = parsed.HasFlag("yes");
 
         try
         {
             var builder = new SqliteConnectionStringBuilder(connectionString);
             var file = builder.DataSource;
+            // QS-6 (DEV-FIX-039A): dòng đầu luôn nêu tệp CSDL thật sẽ đọc/ghi và nguồn của chuỗi kết nối.
+            var path = DatabaseDisplayPath(file);
+            output.WriteLine($"CSDL: {path} ({DatabaseSource(parsed)})");
             if (builder.Mode == SqliteOpenMode.Memory || string.IsNullOrEmpty(file) || file == ":memory:" || !File.Exists(file))
             {
-                error.WriteLine($"Không tìm thấy tệp CSDL '{file}'. Kiểm khóa ConnectionStrings:AnalyzerDatabase rồi chạy lại.");
+                error.WriteLine($"Không tìm thấy tệp CSDL '{path}'. Kiểm khóa ConnectionStrings:AnalyzerDatabase rồi chạy lại.");
                 return 2;
             }
 
@@ -96,7 +95,7 @@ public static class RecomputeStatusCommand
             if (!yes)
             {
                 Print(output, preview, "sẽ đổi");
-                output.Write($"Sẽ tính lại trạng thái {preview.Changed} Study. Gõ {Confirmation} để tiếp tục: ");
+                output.Write($"Sẽ tính lại trạng thái {preview.Changed} Study trong CSDL {path}. Gõ {Confirmation} để tiếp tục: ");
                 var answer = input.ReadLine();
                 output.WriteLine();
                 if (!string.Equals(answer?.Trim(), Confirmation, StringComparison.OrdinalIgnoreCase))
@@ -109,7 +108,7 @@ public static class RecomputeStatusCommand
             await using var scope = services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AnalyzerDbContext>();
             var result = await new StudyStatusRecomputeService(db, AuditTrail.Unattended).ApplyAsync();
-            output.WriteLine("Đã ghi (một giao dịch, mỗi Study đổi có một sự kiện Study.StatusRecompute trong nhật ký kiểm toán).");
+            output.WriteLine($"Đã ghi vào CSDL {path} (một giao dịch, mỗi Study đổi có một sự kiện Study.StatusRecompute trong nhật ký kiểm toán).");
             Print(output, result, "đã đổi");
             return 0;
         }
@@ -141,4 +140,17 @@ public static class RecomputeStatusCommand
     }
 
     private static string Flag(bool value) => value ? "có" : "không";
+
+    /// <summary>Đường dẫn đầy đủ của tệp CSDL (Data Source đã được Program.cs giải theo content root).</summary>
+    internal static string DatabaseDisplayPath(string? dataSource)
+    {
+        if (string.IsNullOrEmpty(dataSource) || dataSource == ":memory:") return dataSource ?? "";
+        try { return Path.GetFullPath(dataSource); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return dataSource; }
+    }
+
+    /// <summary>Nguồn chuỗi kết nối: dòng lệnh, hoặc cấu hình (biến môi trường / appsettings) khi dòng lệnh không chỉ định.</summary>
+    internal static string DatabaseSource(ParsedCommandLine parsed) => parsed.DatabaseOnCommandLine
+        ? "theo --" + CommandLineArguments.DatabaseKey + " trên dòng lệnh"
+        : "theo cấu hình: biến môi trường ConnectionStrings__AnalyzerDatabase hoặc appsettings*.json; dòng lệnh không chỉ định";
 }

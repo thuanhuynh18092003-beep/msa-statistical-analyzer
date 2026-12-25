@@ -16,6 +16,9 @@
 > Cập nhật 25/12/2026 (solution-architect, TASK-039; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner): §2 build/publish từ clone sạch của tag (QS-1 QC-TASK-037);
 > §6.5 mới: đăng nhập (TASK-034/035) — khóa `Authentication:*`, `Cookies:SecurePolicy` cho cookie đăng nhập, `RateLimiting:*`, migration tự áp ở lần chạy đầu, lệnh `create-admin`;
 > §9 ghi nhận đã có đăng nhập; §10 thêm mục kiểm. Nội dung mô tả theo mã tại `main` = `96ca0b3` (`accept/TASK-037`).
+>
+> Cập nhật 25/12/2026 (developer, DEV-FIX-039A sửa BUG-054, chờ Independent QC): §6.5.2 và §6.5.4 ghi thứ tự tham số của `create-admin` và
+> `recompute-study-status`, các dạng bị từ chối mã 2, dòng `CSDL:` lệnh in ra và cú pháp đầy đủ một dòng cho bước `--apply`.
 
 ## 1. Nguyên tắc
 
@@ -331,6 +334,14 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
 ```
 
 - Không có `--display-name` thì tên hiển thị là "Quản trị hệ thống". Tham số lạ → mã 2.
+- **Thứ tự tham số** (DEV-FIX-039A, BUG-054): tên lệnh `create-admin` phải là **đối số đầu tiên**; sau đó các tham số đặt theo thứ tự tùy ý.
+  Mỗi tham số có giá trị viết `--tên "giá trị"` hoặc `--tên="giá trị"`. Lệnh **từ chối, mã 2, không mở hay tạo tệp CSDL nào** khi: tham số thiếu giá trị
+  hoặc giá trị kế tiếp bắt đầu bằng `--` (ví dụ `--username --ConnectionStrings:AnalyzerDatabase "…"`), giá trị chuỗi kết nối trống,
+  tham số lặp lại, đối số không có tiền tố `--`, hoặc tên lệnh không đứng đầu (ví dụ `--environment Production create-admin …`).
+- **Dòng đầu tiên** lệnh in là tệp CSDL thật sẽ ghi, kèm nguồn: `CSDL: D:\MSAData\msa-analyzer.db (theo --ConnectionStrings:AnalyzerDatabase trên dòng lệnh)`
+  hoặc `(theo cấu hình: biến môi trường ConnectionStrings__AnalyzerDatabase hoặc appsettings*.json; dòng lệnh không chỉ định)`.
+  Câu kết quả cũng nêu tệp: "Đã tạo tài khoản Quản trị 'quantri' trong CSDL D:\MSAData\msa-analyzer.db (…)". **Đối chiếu đường dẫn này với CSDL định dùng**
+  trước khi làm tiếp; sai thì nhờ Quản trị khác vô hiệu hóa tài khoản vừa tạo trên CSDL đó.
 - **Cấu hình:** biến môi trường của App Pool **không** có trong cửa sổ PowerShell của quản trị. Phải truyền lại môi trường và chuỗi kết nối, nếu không lệnh sẽ tạo/ghi CSDL mặc định `App_Data\msa-analyzer.db` cạnh gói.
   Lệnh chấp nhận tham số cấu hình host dạng `--Khóa:Con "giá trị"` và `--environment`:
 
@@ -388,10 +399,20 @@ Lệnh một lần cho dữ liệu tạo **trước** DEV-FIX-027A (BUG-011): St
 nên trang chi tiết Study hiện cảnh báo "Kết quả phân tích đã lỗi thời…" dù chưa từng phân tích. Lệnh **không** tự chạy khi khởi động. Nguồn: `src\MSA.Analyzer.Web\Hosting\RecomputeStatusCommand.cs`.
 
 ```text
-dotnet MSA.Analyzer.Web.dll recompute-study-status [--apply] [--yes]
+dotnet MSA.Analyzer.Web.dll recompute-study-status --environment Production --ConnectionStrings:AnalyzerDatabase "<chuỗi kết nối>" [--apply] [--yes]
 ```
 
 - Tham số cấu hình host như `create-admin` (mục 6.5.2): luôn truyền `--environment Production` và `--ConnectionStrings:AnalyzerDatabase "…"`.
+- **Thứ tự tham số** (DEV-FIX-039A, BUG-054): tên lệnh `recompute-study-status` phải là **đối số đầu tiên**. Sau đó `--apply`, `--yes` và tham số cấu hình host
+  đặt theo thứ tự tùy ý; cờ `--apply`/`--yes` không bao giờ được hiểu là giá trị của tham số khác và không làm mất chuỗi kết nối. Để dễ đối chiếu với biên bản,
+  **nên viết như mẫu**: tham số host trước, `--apply` (và `--yes` nếu dùng) ở cuối. Lệnh **từ chối, mã 2, không mở hay tạo tệp nào** khi:
+  `--ConnectionStrings:AnalyzerDatabase` thiếu giá trị (ví dụ `--ConnectionStrings:AnalyzerDatabase --apply`) hoặc giá trị trống; cờ có giá trị (`--apply=true`);
+  tham số lặp lại (kể cả hai chuỗi kết nối); đối số không có tiền tố `--`; tên lệnh không đứng đầu (ví dụ `--apply recompute-study-status …`).
+- **Dòng đầu tiên** lệnh in (cả xem trước lẫn `--apply`) là tệp CSDL thật sẽ đọc/ghi, kèm nguồn chuỗi kết nối:
+  `CSDL: D:\MSAData\msa-analyzer.db (theo --ConnectionStrings:AnalyzerDatabase trên dòng lệnh)`; nếu dòng lệnh không có chuỗi kết nối thì
+  `(theo cấu hình: biến môi trường ConnectionStrings__AnalyzerDatabase hoặc appsettings*.json; dòng lệnh không chỉ định)`.
+  Câu hỏi xác nhận và câu kết quả cũng nêu tệp: "Sẽ tính lại trạng thái 5 Study trong CSDL D:\MSAData\msa-analyzer.db. Gõ CO để tiếp tục:",
+  "Đã ghi vào CSDL D:\MSAData\msa-analyzer.db (…)". **Không gõ `CO` nếu đường dẫn khác tệp đã sao lưu ở bước 1.**
 - **Mặc định là xem trước:** mở CSDL chỉ đọc, không ghi gì (kể cả không áp migration). In mỗi Study một dòng: mã, loại, trạng thái cũ → mới, cờ lỗi thời có → không; rồi dòng tổng kết.
   Study đã lưu trữ chỉ được đếm "bỏ qua (đã lưu trữ)". Study ở trạng thái "Đã phân tích"/"Đã báo cáo" mà không có run cùng loại được in là **bất thường** và không bị sửa: kiểm tra tay.
 - `--apply`: ghi trong **một** giao dịch; mỗi Study đổi có một sự kiện `Study.StatusRecompute` (người thực hiện "system") trong nhật ký kiểm toán.
@@ -405,9 +426,17 @@ Trình tự:
 
 1. Sao lưu `predeploy` ([backup-restore.md](backup-restore.md)).
 2. Xem trước (App Pool vẫn chạy được): `dotnet .\MSA.Analyzer.Web.dll recompute-study-status --environment Production --ConnectionStrings:AnalyzerDatabase "Data Source=D:\MSAData\msa-analyzer.db;Default Timeout=30"`.
-   Lưu kết quả vào biên bản; xem các dòng "bất thường".
+   Lưu kết quả vào biên bản; kiểm dòng đầu `CSDL: D:\MSAData\msa-analyzer.db (theo --ConnectionStrings:AnalyzerDatabase trên dòng lệnh)` đúng tệp đã sao lưu ở bước 1;
+   xem các dòng "bất thường".
 3. Dừng App Pool `MSA` (hoặc đặt `app_offline.htm`) và chờ tiến trình thoát.
-4. Chạy lại lệnh ở bước 2 thêm `--apply` (gõ `CO` khi được hỏi) → mã 0, số Study "đã đổi" khớp bước 2.
+4. Chạy lại lệnh ở bước 2, thêm `--apply` ở **cuối** dòng lệnh:
+
+   ```powershell
+   dotnet .\MSA.Analyzer.Web.dll recompute-study-status --environment Production `
+     --ConnectionStrings:AnalyzerDatabase "Data Source=D:\MSAData\msa-analyzer.db;Default Timeout=30" --apply
+   ```
+
+   Kiểm dòng `CSDL:` và đường dẫn trong câu "Sẽ tính lại trạng thái … Study trong CSDL …" trùng bước 2, rồi gõ `CO` → mã 0, số Study "đã đổi" khớp bước 2.
 5. Khởi động App Pool, mở Dashboard và trang chi tiết các Study vừa đổi: trạng thái khớp bước 4, không còn cảnh báo "lỗi thời"; `/Audit` có sự kiện "Tính lại trạng thái nghiên cứu (công cụ)".
 
 ## 7. Phương án lưu trữ ứng dụng **[Cần ADR]**

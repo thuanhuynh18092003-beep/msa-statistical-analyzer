@@ -18,11 +18,21 @@ var vietnameseCulture = CultureInfo.GetCultureInfo("vi-VN");
 CultureInfo.DefaultThreadCurrentCulture = vietnameseCulture;
 CultureInfo.DefaultThreadCurrentUICulture = vietnameseCulture;
 
+// DEV-FIX-039A (BUG-054): lệnh một lần (recompute-study-status, create-admin) — tách cờ/tham số của lệnh khỏi tham số cấu hình host
+// TRƯỚC khi dựng host; host chỉ nhận "--Khóa=giá trị" đã tách. Dòng lệnh sai hoặc mơ hồ → mã 2, chưa mở hay tạo tệp nào.
+var commandLine = CommandLineArguments.Parse(args);
+if (commandLine.Error is not null)
+{
+    Console.Error.WriteLine(commandLine.Error);
+    return 2;
+}
+var hostArgs = commandLine.HostArgs;
+
 // SP-07: content root theo vị trí ứng dụng, không theo thư mục làm việc (trừ khi được chỉ định rõ).
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
-    Args = args,
-    ContentRootPath = AppPaths.ResolveContentRoot(args, AppContext.BaseDirectory, Environment.GetEnvironmentVariable)
+    Args = hostArgs,
+    ContentRootPath = AppPaths.ResolveContentRoot(hostArgs, AppContext.BaseDirectory, Environment.GetEnvironmentVariable)
 });
 // SP-03/SP-10: không phát header "Server: Kestrel".
 // TASK-034 (ADR-002 §4.7): tối đa 500 kết nối đồng thời (Kestrel:Limits:MaxConcurrentConnections); IIS in-process dùng giới hạn của IIS.
@@ -136,7 +146,7 @@ await using (var scope = app.Services.CreateAsyncScope())
 // TASK-034 (ADR-002 §4.5): lệnh một lần tạo tài khoản Quản trị; chạy xong thì thoát, không mở cổng HTTP.
 if (AdminCommand.IsRequested(args))
     return await AdminCommand.RunAsync(app.Services, args, Environment.GetEnvironmentVariable, Console.In, Console.IsInputRedirected,
-        Console.Out, Console.Error);
+        Console.Out, Console.Error, app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "");
 
 // DEV-FIX-031A (ADR-003 §4.5.7(2)): dấu vết tiến trình cạnh tệp CSDL; nhiều tiến trình cùng dùng CSDL thì log Warning (không chặn).
 // TASK-040 (ADR-003 §4.5.10, IM-D1): luôn ghi, bất kể Database:WriteGate:Enabled — MSA.Backup restore dựa vào tệp này (BUG-039).

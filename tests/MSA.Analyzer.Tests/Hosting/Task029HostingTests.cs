@@ -22,6 +22,11 @@ public sealed class Task029HostingTests
     [InlineData("Unexpected end of Stream, the content may have already been read by another component.", RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, null)]
     // TASK-039 mục 4 (IM-D5): NUL trong tên/giá trị (FormPipeReader) là nguyên nhân riêng, không còn là FormValueLength.
     [InlineData("The form value contains invalid characters.", RequestFailureReason.FormMalformed, RequestLimitKind.FormMalformed, null)]
+    // DEV-FIX-039A (QS-7, đột biến QM28 của QC): chỉ đúng thông điệp NUL là FormMalformed; thông điệp khác có chữ "invalid"/"characters" giữ FormValueLength.
+    [InlineData("Form section has invalid Content-Disposition value: x", RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, null)]
+    [InlineData("The form value contains invalid data.", RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, null)]
+    [InlineData("Invalid header line: 2", RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, 2L)]
+    [InlineData("The form key contains invalid characters.", RequestFailureReason.FormValueLength, RequestLimitKind.FormValueLength, null)]
     public void ClassifyFormError_SeparatesFieldCountFromFieldLength_AndUsesLimitOfThatKind(
         string message, RequestFailureReason reason, RequestLimitKind kind, long? limit)
     {

@@ -96,11 +96,12 @@ public sealed class AdminCommandTests
     }
 
     [Theory]
-    [InlineData(null, "", new[] { "create-admin", "--username", "qt" }, "Chưa có mật khẩu")]
-    [InlineData("ngan", null, new[] { "create-admin", "--username", "qt" }, "Mật khẩu phải có ít nhất 10 ký tự.")]
-    [InlineData("Mat-khau-du-dai", null, new[] { "create-admin" }, "Thiếu --username")]
-    [InlineData("Mat-khau-du-dai", null, new[] { "create-admin", "--user", "qt" }, "Tham số không hợp lệ: --user")]
-    public async Task CreateAdmin_InvalidInput_ExitCode2_NoAccount(string? variable, string? stdin, string[] args, string message)
+    [InlineData(null, "", new[] { "create-admin", "--username", "qt" }, "Chưa có mật khẩu", false)]
+    [InlineData("ngan", null, new[] { "create-admin", "--username", "qt" }, "Mật khẩu phải có ít nhất 10 ký tự.", false)]
+    // DEV-FIX-039A: lỗi tham số bị từ chối trước khi dựng host, nên chưa có tệp CSDL nào được tạo/áp migration.
+    [InlineData("Mat-khau-du-dai", null, new[] { "create-admin" }, "Thiếu --username", true)]
+    [InlineData("Mat-khau-du-dai", null, new[] { "create-admin", "--user", "qt" }, "Tham số không hợp lệ: --user", true)]
+    public async Task CreateAdmin_InvalidInput_ExitCode2_NoAccount(string? variable, string? stdin, string[] args, string message, bool rejectedBeforeHost)
     {
         var work = TestTempDirectories.Create("msa-task034-");
         try
@@ -109,6 +110,13 @@ public sealed class AdminCommandTests
             var result = await RunAsync(database, variable, stdin, args);
             Assert.True(result.ExitCode == 2, $"{result.ExitCode}: {result.Output}{result.Error}");
             Assert.Contains(message, result.Error);
+            if (rejectedBeforeHost)
+            {
+                Assert.False(File.Exists(database));
+                Assert.DoesNotContain("CSDL:", result.Output);
+                return;
+            }
+            Assert.Contains($"CSDL: {database} (theo --ConnectionStrings:AnalyzerDatabase trên dòng lệnh)", result.Output);
             await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={database};Mode=ReadOnly;Pooling=False");
             await connection.OpenAsync();
             await using var command = connection.CreateCommand();
