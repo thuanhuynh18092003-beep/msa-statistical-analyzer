@@ -12,6 +12,8 @@ public static class AuditActions
     public const string StudyEdit = "Study.Edit";
     public const string StudyDuplicate = "Study.Duplicate";
     public const string StudyArchive = "Study.Archive";
+    /// <summary>TASK-039 mục 2 (R2-6): lệnh <c>recompute-study-status --apply</c> tính lại Status/AnalysisOutdated của Study cũ (hệ thống ghi).</summary>
+    public const string StudyStatusRecompute = "Study.StatusRecompute";
     public const string WorksheetSave = "Worksheet.Save";
     public const string WorksheetImportConfirm = "Worksheet.ImportConfirm";
     public const string WorksheetExport = "Worksheet.Export";
@@ -38,7 +40,7 @@ public static class AuditActions
     /// <summary>Mọi mã hành động, theo thứ tự hiển thị trong bộ lọc.</summary>
     public static readonly IReadOnlyList<string> All =
     [
-        StudyCreate, StudyEdit, StudyDuplicate, StudyArchive, WorksheetSave, WorksheetImportConfirm, WorksheetExport,
+        StudyCreate, StudyEdit, StudyDuplicate, StudyArchive, StudyStatusRecompute, WorksheetSave, WorksheetImportConfirm, WorksheetExport,
         AnalysisRun, AnalysisReuseRun, ReportExport, ReportDownload,
         AuthLogin, AuthLoginFailed, AuthLockout, AuthLogout, AuthPasswordChange, AuthPasswordChangeFailed,
         UserCreate, UserEdit, UserRoleChange, UserResetPassword, UserLock, UserReactivate, UserUnlock,
@@ -61,6 +63,7 @@ public static class AuditActions
         StudyEdit => "Sửa nghiên cứu",
         StudyDuplicate => "Nhân bản nghiên cứu",
         StudyArchive => "Lưu trữ nghiên cứu",
+        StudyStatusRecompute => "Tính lại trạng thái nghiên cứu (công cụ)",
         WorksheetSave => "Lưu bảng dữ liệu",
         WorksheetImportConfirm => "Xác nhận nhập tệp",
         WorksheetExport => "Xuất bảng dữ liệu / tải mẫu",

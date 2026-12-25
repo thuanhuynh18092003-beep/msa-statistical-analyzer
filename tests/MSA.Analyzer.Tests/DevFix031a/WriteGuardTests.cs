@@ -205,6 +205,9 @@ public sealed class WriteGuardTests
         ["MSA.Analyzer.Infrastructure/Services/GrrWorksheetService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×3",
         ["MSA.Analyzer.Infrastructure/Services/ReportVersionService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×1",
         ["MSA.Analyzer.Infrastructure/Services/StudyService.cs"] = "BeginWriteTransactionAsync(×4, SaveChangesAsync(×7",
+        // TASK-039 mục 2 (review 25/12/2026): lệnh recompute-study-status --apply, một giao dịch ghi qua cổng cho toàn bộ (R2-6);
+        // xem trước dùng DbContext chỉ đọc (Mode=ReadOnly) ở tầng Web, không ghi.
+        ["MSA.Analyzer.Infrastructure/Services/StudyStatusRecomputeService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×1",
         // TASK-032 /healthz: kết nối thô Mode=ReadOnly, Pooling=false, chỉ SELECT sqlite_master — không ghi, không cần cổng (review 21/12/2026).
         ["MSA.Analyzer.Web/Hosting/HealthChecks.cs"] = "new SqliteConnection(×1",
     };

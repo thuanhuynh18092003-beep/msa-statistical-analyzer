@@ -76,6 +76,69 @@ public sealed class SqliteInstanceMarker : IDisposable
         return Path.ChangeExtension(SqliteWriteGateRegistry.NormalizePath(options.DataSource), ".instance");
     }
 
+    /// <summary>Tiến trình ở máy khác (CSDL trên thư mục chia sẻ): còn chạy nếu dấu vết cập nhật trong khoảng này (như <c>MSA.Backup</c>).</summary>
+    public static readonly TimeSpan RemoteFreshness = TimeSpan.FromSeconds(120);
+
+    /// <summary>
+    /// TASK-039 mục 2 (R2-8): ứng dụng còn chạy trên CSDL của <paramref name="connectionString"/> không, theo đúng quy tắc của
+    /// <c>MSA.Backup restore</c> (ADR-003 §4.5.10; <c>SqliteBackupTool.RunningInstance</c>): không có tệp hoặc có dòng <c>stopped=</c> → không chạy;
+    /// cùng máy → PID còn sống (quy tắc L1 của <see cref="IsAlive"/>); khác máy → <c>updated</c> trong <see cref="RemoteFreshness"/>;
+    /// tệp không đọc được hoặc sai định dạng → coi là còn chạy (an toàn). Trả thông điệp tiếng Việt khi còn chạy, null nếu không.
+    /// CSDL bộ nhớ: null.
+    /// </summary>
+    public static string? RunningInstance(string connectionString, TimeProvider? time = null) =>
+        RunningInstance(connectionString, time ?? TimeProvider.System, OpenSystemProcess);
+
+    internal static string? RunningInstance(string connectionString, TimeProvider time, Func<int, IProcessView> openProcess)
+    {
+        var marker = MarkerPathFor(connectionString);
+        if (marker is null) return null;
+        const string stopHint = "Dừng ứng dụng (dừng App Pool/dịch vụ hoặc đặt app_offline.htm) rồi chạy lại.";
+        Dictionary<string, string>? values = null;
+        string? problem = null;
+        // Ứng dụng ghi lại tệp mỗi 30 s (cắt rồi ghi): đọc lỗi hoặc tệp rỗng giữa chừng thì thử lại vài lần.
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            if (!File.Exists(marker)) return null;
+            try
+            {
+                using var stream = new FileStream(marker, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream, Encoding.UTF8);
+                values = reader.ReadToEnd().Split('\n').Select(line => line.Split('=', 2)).Where(x => x.Length == 2)
+                    .GroupBy(x => x[0].Trim(), StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.Last()[1].Trim(), StringComparer.OrdinalIgnoreCase);
+                if (values.ContainsKey("pid")) break;
+                problem = "không có dòng pid=";
+            }
+            catch (FileNotFoundException)
+            {
+                return null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                problem = e.Message;
+                values = null;
+            }
+            Thread.Sleep(200);
+        }
+        if (values is null || !values.ContainsKey("pid"))
+            return $"Không đọc được tệp dấu vết tiến trình {marker} ({problem}) nên không xác định được ứng dụng đã dừng hay chưa. {stopHint}";
+        if (values.ContainsKey("stopped")) return null;
+        if (!int.TryParse(values["pid"], NumberStyles.None, CultureInfo.InvariantCulture, out var otherPid) ||
+            !DateTimeOffset.TryParse(values.GetValueOrDefault("started"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var started) ||
+            !DateTimeOffset.TryParse(values.GetValueOrDefault("updated"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var updated))
+            return $"Tệp dấu vết tiến trình {marker} sai định dạng nên không xác định được ứng dụng đã dừng hay chưa. {stopHint}";
+        var otherMachine = values.GetValueOrDefault("machine") ?? "";
+        var running = string.Equals(otherMachine, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
+            ? IsAlive(otherPid, started, openProcess)
+            : time.GetUtcNow() - updated <= RemoteFreshness;
+        return running
+            ? $"Ứng dụng còn đang chạy trên CSDL này: tiến trình {otherPid} trên máy {otherMachine} (khởi động " +
+              $"{started.ToString("o", CultureInfo.InvariantCulture)}, dấu vết cập nhật {updated.ToString("o", CultureInfo.InvariantCulture)}, " +
+              $"tệp {Path.GetFileName(marker)}). {stopHint}"
+            : null;
+    }
+
     /// <summary>Một nhịp: đọc dấu vết của tiến trình khác (cảnh báo nếu còn chạy), rồi ghi dấu vết của tiến trình này. Không bao giờ ném (L3).</summary>
     internal void Beat()
     {

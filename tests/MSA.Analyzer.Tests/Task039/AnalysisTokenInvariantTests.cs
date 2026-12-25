@@ -22,7 +22,7 @@ public sealed class AnalysisTokenInvariantTests
         ArrSaveChange, ArrSaveNoChange, ArrImportChange, ArrImportNoChange,
         EditParts, EditAppraisers, EditTrials, EditUnit, EditMethod, EditLsl, EditUsl, EditType, ArrEditTrials,
         EditCode, EditName, EditModelCode, EditProcessCode, EditProcessName, EditDescription,
-        Archive, Create, Duplicate, AnalyzeGrr, AnalyzeArr, ReportIssue
+        Archive, Create, Duplicate, AnalyzeGrr, AnalyzeArr, ReportIssue, RecomputeStatus
     }
 
     /// <summary>Đường ghi đổi dữ liệu phân tích (token phân tích phải đổi). Các đường còn lại giữ token phân tích.</summary>
@@ -47,6 +47,13 @@ public sealed class AnalysisTokenInvariantTests
         await using var database = await Task031Db.CreateAsync();
         var (id, token, _) = IsArr(path) ? await database.SeedArrAsync("T039-INV") : await database.SeedGrrAsync("T039-INV");
         Guid run = Guid.Empty;
+        if (path == WritePath.RecomputeStatus)
+        {
+            // Dữ liệu trước DEV-FIX-027A: cờ lỗi thời bật, chưa có run (kết nối ngoài, không qua dịch vụ).
+            await using var pre = database.Context();
+            await pre.InWriteTransactionAsync(() => pre.AnalysisStudies.Where(x => x.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.AnalysisOutdated, true).SetProperty(x => x.Status, StudyStatus.Draft)));
+        }
         if (path == WritePath.ReportIssue)
         {
             await using var pre = database.Context();
@@ -176,6 +183,9 @@ public sealed class AnalysisTokenInvariantTests
             }
             case WritePath.ReportIssue:
                 Assert.NotNull(await Task026Data.Service(db, new DelegateRenderer()).IssueAsync("grr", id, run, "xlsx", default));
+                break;
+            case WritePath.RecomputeStatus:
+                Assert.Equal(1, (await new StudyStatusRecomputeService(db).ApplyAsync()).Changed);
                 break;
         }
     }

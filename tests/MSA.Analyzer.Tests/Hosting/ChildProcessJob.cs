@@ -144,7 +144,7 @@ internal sealed class ChildProcessJob : IDisposable
 internal static class TestTempDirectories
 {
     private const string OwnerFile = "msa-test-owner.txt";
-    private static readonly string[] OwnedPrefixes = ["msa-http-", "msa-webroot-", "msa-publish-", "msa-task032-", "msa-task034-"];
+    private static readonly string[] OwnedPrefixes = ["msa-http-", "msa-webroot-", "msa-publish-", "msa-task032-", "msa-task034-", "msa-task039-"];
     /// <summary>Tiền tố của bản cũ (DEV-FIX-027A), không có tệp đánh dấu: chỉ dọn khi đã cũ hơn <see cref="LegacyAge"/>.</summary>
     private static readonly string[] LegacyPrefixes = ["msa-devfix027a-http-", "msa-devfix027a-publish-"];
     private static readonly TimeSpan LegacyAge = TimeSpan.FromHours(24);

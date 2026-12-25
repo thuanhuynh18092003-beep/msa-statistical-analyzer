@@ -27,19 +27,29 @@ internal static class StudyWorkflow
     /// <summary>Tính lại trạng thái sau khi dữ liệu đầu vào đã được ghi (trong cùng giao dịch, trước khi commit).</summary>
     public static async Task MarkInputsChangedAsync(AnalyzerDbContext db, AnalysisStudy study, CancellationToken ct)
     {
+        (study.Status, study.AnalysisOutdated) = await InputsChangedStateAsync(db, study, ct);
+    }
+
+    /// <summary>
+    /// Trạng thái (<c>Status</c>, <c>AnalysisOutdated</c>) theo quy tắc "dữ liệu đầu vào đã đổi" mà không gán vào thực thể
+    /// (TASK-039 mục 2: xem trước của lệnh <c>recompute-study-status</c> dùng đúng quy tắc này).
+    /// </summary>
+    public static async Task<(StudyStatus Status, bool AnalysisOutdated)> InputsChangedStateAsync(AnalyzerDbContext db, AnalysisStudy study,
+        CancellationToken ct)
+    {
         var ready = study.Type switch
         {
             StudyType.Grr => await IsGrrReadyAsync(db, study.Id, ct),
             StudyType.Arr => await IsArrReadyAsync(db, study.Id, ct),
             _ => false
         };
-        study.Status = ready ? StudyStatus.DataReady : StudyStatus.Draft;
-        study.AnalysisOutdated = study.Type switch
+        var outdated = study.Type switch
         {
             StudyType.Grr => await db.GrrAnalysisRuns.AnyAsync(x => x.StudyId == study.Id, ct),
             StudyType.Arr => await db.ArrAnalysisRuns.AnyAsync(x => x.StudyId == study.Id, ct),
             _ => false
         };
+        return (ready ? StudyStatus.DataReady : StudyStatus.Draft, outdated);
     }
 
     private static async Task<bool> IsGrrReadyAsync(AnalyzerDbContext db, Guid id, CancellationToken ct)

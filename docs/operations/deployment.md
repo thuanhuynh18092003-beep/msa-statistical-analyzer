@@ -379,6 +379,34 @@ Trình tự lần đầu đưa bản có đăng nhập lên máy chủ:
 - Cookie đăng nhập mã hóa bằng Data Protection: thiếu `DataProtection__KeysPath` (mục 6.2) thì mỗi lần recycle/khởi động lại mọi người bị đăng xuất.
 - Hạn chế đã biết (ADR-002 §4.5, ghi chú 25/12/2026): đăng xuất xóa cookie trên trình duyệt nhưng không thu hồi phía máy chủ. Cần chấm dứt mọi phiên của một tài khoản ngay: Quản trị dùng "Vô hiệu hóa" hoặc "Đặt lại mật khẩu" (có hiệu lực ≤ 61 giây).
 
+#### 6.5.4 Tính lại trạng thái Study cũ: `recompute-study-status` (TASK-039 mục 2, R2-11)
+
+Lệnh một lần cho dữ liệu tạo **trước** DEV-FIX-027A (BUG-011): Study có cờ "lỗi thời" (`AnalysisOutdated = 1`) mà chưa có run cùng loại,
+nên trang chi tiết Study hiện cảnh báo "Kết quả phân tích đã lỗi thời…" dù chưa từng phân tích. Lệnh **không** tự chạy khi khởi động. Nguồn: `src\MSA.Analyzer.Web\Hosting\RecomputeStatusCommand.cs`.
+
+```text
+dotnet MSA.Analyzer.Web.dll recompute-study-status [--apply] [--yes]
+```
+
+- Tham số cấu hình host như `create-admin` (mục 6.5.2): luôn truyền `--environment Production` và `--ConnectionStrings:AnalyzerDatabase "…"`.
+- **Mặc định là xem trước:** mở CSDL chỉ đọc, không ghi gì (kể cả không áp migration). In mỗi Study một dòng: mã, loại, trạng thái cũ → mới, cờ lỗi thời có → không; rồi dòng tổng kết.
+  Study đã lưu trữ chỉ được đếm "bỏ qua (đã lưu trữ)". Study ở trạng thái "Đã phân tích"/"Đã báo cáo" mà không có run cùng loại được in là **bất thường** và không bị sửa: kiểm tra tay.
+- `--apply`: ghi trong **một** giao dịch; mỗi Study đổi có một sự kiện `Study.StatusRecompute` (người thực hiện "system") trong nhật ký kiểm toán.
+  Không đổi dữ liệu đo, run, báo cáo, token chống ghi đè, ngày cập nhật. Không có `--yes` thì lệnh hỏi "Gõ CO để tiếp tục"; trả lời khác → mã 2, không ghi.
+- `--apply` **từ chối** (mã 2) khi ứng dụng còn chạy trên CSDL này (đọc tệp dấu vết `<tên CSDL>.instance`, cùng quy tắc với `MSA.Backup restore`, mục 6.1).
+- CSDL chưa nâng cấp lên phiên bản này → mã 2, thông điệp "CSDL chưa được nâng cấp lên phiên bản này. Khởi động ứng dụng một lần (hoặc chạy create-admin) rồi chạy lại."
+- **Mã thoát:** `0` thành công (kể cả không có gì để đổi); `2` tham số sai, không có tệp CSDL, chưa nâng cấp, ứng dụng còn chạy, không xác nhận; `1` lỗi khác (câu tiếng Việt kèm chi tiết .NET trong ngoặc).
+- Chạy lại lần hai: 0 Study đổi (lũy đẳng).
+
+Trình tự:
+
+1. Sao lưu `predeploy` ([backup-restore.md](backup-restore.md)).
+2. Xem trước (App Pool vẫn chạy được): `dotnet .\MSA.Analyzer.Web.dll recompute-study-status --environment Production --ConnectionStrings:AnalyzerDatabase "Data Source=D:\MSAData\msa-analyzer.db;Default Timeout=30"`.
+   Lưu kết quả vào biên bản; xem các dòng "bất thường".
+3. Dừng App Pool `MSA` (hoặc đặt `app_offline.htm`) và chờ tiến trình thoát.
+4. Chạy lại lệnh ở bước 2 thêm `--apply` (gõ `CO` khi được hỏi) → mã 0, số Study "đã đổi" khớp bước 2.
+5. Khởi động App Pool, mở Dashboard và trang chi tiết các Study vừa đổi: trạng thái khớp bước 4, không còn cảnh báo "lỗi thời"; `/Audit` có sự kiện "Tính lại trạng thái nghiên cứu (công cụ)".
+
 ## 7. Phương án lưu trữ ứng dụng **[Cần ADR]**
 
 | Tiêu chí | IIS (Windows Server) | Docker (Linux container) |

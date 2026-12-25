@@ -103,6 +103,12 @@ builder.Services.AddAnalyzerRateLimiting(RateLimitSettings.Read(builder.Configur
 
 var app = builder.Build();
 
+// TASK-039 mục 2 (R2-2): lệnh một lần tính lại trạng thái Study cũ; nhận TRƯỚC MigrateAsync và trước mọi ghi tệp (App_Data, dấu vết tiến trình),
+// để chế độ xem trước thật sự không ghi gì. Chạy xong thì thoát, không mở cổng HTTP.
+if (RecomputeStatusCommand.IsRequested(args))
+    return await RecomputeStatusCommand.RunAsync(app.Services, app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "", args,
+        Console.In, Console.Out, Console.Error);
+
 // ADR-004 §4.4, §4.5: thiếu cấu hình triển khai ở Production thì cảnh báo khi khởi động (không chặn khởi động).
 if (app.Environment.IsProduction())
 {
