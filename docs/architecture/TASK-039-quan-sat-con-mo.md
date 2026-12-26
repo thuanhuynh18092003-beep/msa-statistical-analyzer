@@ -188,7 +188,7 @@ Với truy vấn LINQ (`GetHistoryAsync`), đọc trước ba cột của Study,
 | AC1-7 | Mô phỏng rollback: sau khi bản mới ghi, một kết nối ngoài đổi `ConcurrencyToken` và một số đo (như bản cũ) → mọi run trước thành lịch sử; phân tích bằng bản mới tạo run có `SnapshotToken = ConcurrencyToken` | T-M2 |
 | AC1-8 | Bất biến A (`TokenInvariantTests`, nguyên văn, không sửa khẳng định) PASS; bất biến A2 (T-I1) PASS; mutation bỏ đổi token phân tích ở **bất kỳ** đường ghi dữ liệu nào → test FAIL; mutation đổi token phân tích ở đường chỉ mô tả → test FAIL | T-I1, QC mutation |
 | AC1-9 | Payload run chuẩn trùng byte 6/6, `AlgorithmVersion` và `LayoutVersion` không đổi | Test sẵn có ADR-003 §9.5 |
-| AC1-10 | Migration chỉ có `ADD COLUMN`; số trigger sau migrate không đổi (AuditEvents 3, bảng báo cáo 6) | T-M3 |
+| AC1-10 | Migration chỉ có `ADD COLUMN`; số trigger sau migrate không đổi (AuditEvents 3, bảng báo cáo 6) *(Ghi chú 26/12/2026: từ TASK-041 câu này hiểu là "migration TASK-039 `20261225170000_AddAnalysisDataToken` không đổi trigger", kiểm bằng cách migrate tới đúng migration đó (T-M3 đã sửa trong TASK-041). Tập trigger sau migration **cuối** do test Task041 khẳng định, hiện 17 tên)* | T-M3 |
 | AC1-11 | Release 0 lỗi/0 cảnh báo; toàn bộ hồi quy PASS ×2, 0 SKIP, cả `Database:WriteGate:Enabled` true và false; E2E Edge PASS | Bằng chứng chuẩn |
 
 **Danh sách test (developer viết; tên gợi ý):**

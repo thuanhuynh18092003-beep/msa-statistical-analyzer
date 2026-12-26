@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Ghi chú 25/12/2026 (§4.5, §4.7, §12): không đổi quyết định; đánh giá đăng xuất ở trạng thái **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner** |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Ghi chú 25/12/2026 (§4.5, §4.7, §12): không đổi quyết định; đánh giá đăng xuất ở trạng thái **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**. Ghi chú 26/12/2026 (§4.6 quy tắc 2, `<> -1` từ TASK-041; tham chiếu quyền in QR mới, §12): không đổi quyết định |
 | Ngày đề xuất | 06/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-02 (High) trong `TASK-027_Security_Performance_Report.md`; QC-RETEST-027B §4.3 ("bộ đọc bỏ chạy trước kiểm antiforgery") và §7.1, §7.4; DEV-FIX-027B §3.3, §7.6 |
@@ -188,6 +188,7 @@ Quy tắc:
 1. Sự kiện nghiệp vụ được ghi **trong cùng giao dịch** với thao tác ghi. Giao dịch rollback thì không có sự kiện "Success" giả.
    Sự kiện `Denied`/`Failed` ghi ngoài giao dịch nghiệp vụ, có giới hạn tần suất như `RequestLimitLogger`.
 2. **Chỉ thêm:** không có API sửa/xóa. Migration tạo trigger SQLite `BEFORE UPDATE`/`BEFORE DELETE ON AuditEvents` → `RAISE(ABORT)`.
+   *(Ghi chú 26/12/2026: thêm `TR_AuditEvents_NoReplace` (`BEFORE INSERT`, chặn chèn trùng `Id` hoặc trùng rowid) từ DEV-FIX-035A; từ TASK-041 điều kiện rowid là `NEW.rowid <> -1` (trước: `> 0`), để chặn cả `REPLACE` theo rowid 0 hoặc âm (QS-2 của QC-DEV-FIX-053). −1 là giá trị SQLite dùng cho rowid tự cấp trong trigger `BEFORE INSERT`, nên vẫn là điểm mù đã chấp nhận (quyết định 1 của DEV-FIX-053).)*
 3. Phân tích dùng lại run cũ (cùng snapshot) ghi `Analysis.ReuseRun` với `RunId` của run cũ. `ExecutedByUserId` của run cũ **không đổi**.
 4. Đọc: trang "Nhật ký kiểm toán" (lọc theo thời gian, người, Study, hành động; phân trang) cho `audit.read`, và tab "Lịch sử thao tác" trong Study Details.
 5. Lưu giữ: **không tự xóa**. Thời hạn tối thiểu bằng thời hạn lưu hồ sơ MSA của nhà máy. **[PO-A5]**
@@ -318,4 +319,6 @@ Giả định: ≤ 50 tài khoản, ≤ 20 người dùng đồng thời; một 
 | Ngày | Người sửa | Mục | Nội dung | Loại | Căn cứ |
 |---|---|---|---|---|---|
 | 25/12/2026 | solution-architect | §4.7 (ghi chú sau bảng) | Văn bản hiệu lực của dòng `global`: chỉ trang Razor và yêu cầu không khớp endpoint; miễn tệp tĩnh, `/healthz`, trang lỗi dựng lại (khớp hiện thực TASK-034) | Ghi chú, không đổi quyết định | Quyết định 21/12/2026 (TASK-034 Pending QC, điểm 6) |
+| 26/12/2026 | solution-architect | §4.6 quy tắc 2 (ghi chú) | `TR_AuditEvents_NoReplace` dùng điều kiện rowid `<> -1` từ TASK-041 (QS-2) | Ghi nhận hiện trạng đã nghiệm thu, không đổi quyết định | `TASK-041_Development_Report.md` §6; nghiệm thu TASK-041 26/12/2026 |
+| 26/12/2026 | solution-architect | §4.3 (tham chiếu, không sửa bảng) | Đề xuất ba quyền mới cho in QR: `qr.revoke` (Approver), `printqueue.read` (Admin, MsaEngineer, Approver), `printqueue.manage` (Admin); `qr.print` thêm thao tác xác nhận/phát hành/tải tệp tem. Chi tiết ở `SPEC-QR-PRINT-v1.0.md` §2 và ADR-007 §13. Bảng §4.3 chỉ được sửa khi đặc tả được duyệt | Đề xuất | TASK-038 bước 2 |
 | 25/12/2026 | solution-architect | §4.5 (ghi chú sau bảng) | Đánh giá "đăng xuất không thu hồi cookie phía máy chủ": S4, khuyến nghị L0 (giữ), điều kiện chuyển L1 | Đánh giá, Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner | QC-TASK-034 phát hiện ngoài phạm vi mục 4; quyết định 25/12/2026 |

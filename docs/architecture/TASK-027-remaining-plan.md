@@ -42,6 +42,8 @@ QC nêu rõ: nếu tách phần "E2E + gia cố HTTP" thì phần đó đã đ�
 | CSP bỏ `unsafe-inline` | TASK-036 | ADR-005 |
 | SP-16 nâng gói, SCA cho JS | TASK-037 | ADR-006 |
 | Hệ thống in QR (đặc tả) | TASK-038 | ADR-007 |
+| (26/12/2026) QS-41-2, QS-41-4, QS-41-5, BUG-061 | TASK-042 | ADR-003 §2 mục 1, nguyên tắc 2–3 `README.md` |
+| (26/12/2026) In QR: triển khai | TASK-043 đến TASK-047 (đề xuất, chưa giao) | ADR-007 §23 |
 | Quan sát còn mở: "Kết quả lịch sử" sau khi chỉ sửa mô tả; SQL tính lại trạng thái Study cũ; trang 400 Host không hợp lệ bằng tiếng Anh | TASK-039 (cần Project Owner quyết định) | Không |
 
 TASK-026 (Lịch sử phiên bản báo cáo, chưa thực hiện) giữ nguyên số. Khuyến nghị làm **sau TASK-035**, để mỗi phiên bản báo cáo ghi được người tạo (`ReportRecords.GeneratedByUserId`).
@@ -150,6 +152,7 @@ migration chỉ bổ sung; không đổi công thức thống kê; báo cáo the
 | Phụ thuộc | ADR-007 (hướng) APPROVED (PO-Q1, PO-Q2). Có thể làm song song với TASK-031 đến TASK-035 |
 | Vai trò | Project Owner (yêu cầu nghiệp vụ); msa-statistician (tiêu chí "đạt" GR&R/AR&R); solution-architect (luồng, outbox, tích hợp); security-devops (mạng/máy in) |
 | Hoàn thành khi | Project Owner duyệt đặc tả; ADR-007 chi tiết ở trạng thái Đề xuất |
+| Cập nhật 26/12/2026 (solution-architect) | Bước 1 (msa-statistician `QR-PASS-CRITERIA-v1.0.md`, security-devops `qr-printing-integration-notes.md`) và bước 2 (`docs/specs/SPEC-QR-PRINT-v1.0.md`, ADR-007 §12–§25) xong, trạng thái Đề xuất. Câu hỏi gộp PO-QR-01..28 ở SPEC §10 và ADR-007 §25. TASK triển khai đề xuất (chưa giao): TASK-043 (Core), TASK-044 (phê duyệt, lược đồ, tem, tra cứu), TASK-045 (worker, ZPL), TASK-046 (in lại, chế độ tệp, hàng đợi), TASK-047 (máy in thật, staging) — ADR-007 §23. Việc còn lại của TASK-038: Project Owner duyệt đặc tả |
 
 ### TASK-039: Các quan sát còn mở (cần Project Owner quyết định)
 
@@ -179,6 +182,27 @@ Tuy vậy nên làm, vì: (1) "run là snapshot bất biến" là nguyên tắc 
 | Giới hạn đã biết | Trigger không chặn người có quyền ghi tệp (`DROP TRIGGER`, sửa tệp). Như QS-4 của QC-DEV-FIX-053: cần quyền NTFS (ADR-004 §7.3) |
 | Vai trò | developer; qc-tester |
 
+### TASK-042 (đề xuất 26/12/2026): Chặn `UPDATE OR REPLACE` và `DELETE` trên `AnalysisStudies`; vá khoảng trống test của TASK-041
+
+Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner. Nguồn: QS-41-2, QS-41-4, QS-41-5 của `QC-TASK-041_Report.md` §7–§8; BUG-061; nghiệm thu TASK-041 26/12/2026 (QS-41-2/QS-41-4 giao solution-architect).
+
+**Đánh giá QS-41-2** (`UPDATE OR REPLACE AnalysisStudies SET Code/rowid = <của Study khác>`). QC xác nhận: với `foreign_keys` bật, Study bị trùng mà chưa có run bị xóa cùng cấu hình và dữ liệu đo (ca của QC: 1.020 số đo); Study có run thì trigger run chặn. `SET Id` sang Id khác thì lỗi khóa ngoại khi bật, chuyển dữ liệu đo sang Study khác khi tắt. Đây là cùng loại với QS-1 (S4, cải tiến phòng thủ): chỉ xảy ra bằng công cụ ngoài, lệnh viết tay; lưới sửa của DB Browser sinh `UPDATE` thường và bị chỉ mục chặn. **Nhưng** hậu quả là mất dữ liệu đo, đúng loại hậu quả TASK-041 nhắm tới, và cách vá rẻ (trigger, không dựng lại bảng). **Khuyến nghị: làm.**
+
+**Đánh giá QS-41-4** (`DELETE` Study). Hai trường hợp:
+- `foreign_keys` tắt: Study có run bị xóa, run và dữ liệu đo mồ côi (không còn đường vào từ ứng dụng).
+- `foreign_keys` bật (mặc định của nhiều công cụ, kể cả nút "Xóa dòng" của DB Browser): Study **chưa có run** xóa được cùng dây chuyền cấu hình và dữ liệu đo. QC xếp đúng "Không làm" của TASK-041, nhưng đây là đường mất dữ liệu đo dễ gặp hơn QS-41-2 (một thao tác chuột).
+
+Ứng dụng, `MSA.Backup` và công cụ vận hành không xóa Study (lưu trữ mềm, CLAUDE.md quy tắc 4; QC-TASK-041 §4). Chặn `DELETE` Study vì vậy không đổi hành vi ứng dụng, chỉ cần sửa test đang dùng `DELETE` Study để dựng dữ liệu. Không cần ADR mới: đây là áp dụng nguyên tắc kiến trúc 2–3 của `README.md` và ADR-003 §2 mục 1, cùng loại quyết định với TASK-041. **Khuyến nghị: làm, gộp cùng QS-41-2.** Không chặn `DELETE` trên bảng con (`GrrObservations`, `ArrAssessments`, `ArrReferences`, `StudyConfigurations`): ứng dụng có thể xóa/ghi lại các dòng này khi lưu worksheet; người có quyền ghi tệp vẫn sửa được dữ liệu đo trực tiếp (giới hạn đã biết, quyền NTFS).
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | (1) `AnalysisStudies`: `BEFORE UPDATE` khi `NEW.Id IS NOT OLD.Id` hoặc `NEW.rowid <> OLD.rowid` → `RAISE(ABORT, <thông điệp Study của TASK-041>)`. (2) `BEFORE UPDATE OF Code` khi tồn tại Study khác `Id` có `Code = NEW.Code COLLATE NOCASE` → `RAISE(ABORT, 'UNIQUE constraint failed: AnalysisStudies.Code')` (đúng chữ chỉ mục, để `StudyService` vẫn trả "Mã nghiên cứu này đang được sử dụng." khi đua sửa mã; cùng cách đã chấp nhận ở quyết định (1) của TASK-041). (3) `BEFORE DELETE ON AnalysisStudies` → `RAISE(ABORT, 'Nghiên cứu không được xóa; hãy dùng Lưu trữ trong ứng dụng.')`. (4) QS-41-5: thêm vào ma trận `RunGuard` lệnh `REPLACE`/`INSERT OR REPLACE` **chỉ** trùng `Id` (khác `SnapshotToken`, không ghi rowid) cho hai bảng run. (5) BUG-061: sửa `GracefulStopAsync` của test Task040 (lấy handle tiến trình trước khi gửi Ctrl+Break, hoặc coi `ArgumentException` là đã thoát), chạy lặp ≥ 30 lần mỗi trạng thái cổng ghi. Một migration bổ sung chỉ thêm trigger |
+| Không làm | Không đổi `ON DELETE CASCADE`, không dựng lại bảng, không trigger trên bảng con. Không chặn `UPDATE` thường của Study (ứng dụng sửa Study bằng `UPDATE`). Không đổi thông điệp người dùng |
+| Tiêu chí | Ma trận DML của QC-TASK-041 §8 (`UPDATE OR REPLACE` đổi `Code`/`Id`/rowid sang của Study khác, cả hai Study có/không run, khác hoa/thường) × 4 tổ hợp `foreign_keys`/`recursive_triggers` bị chặn, mười bảng dữ liệu không đổi byte; `DELETE` Study (có/không run, theo Id/rowid/toàn bảng) bị chặn ở 4 tổ hợp; sửa Study bằng ứng dụng (đổi tên, đổi mã sang mã chưa dùng, lưu trữ) vẫn được; đua sửa mã trùng vẫn ra "Mã nghiên cứu này đang được sử dụng."; test tập tên trigger cập nhật **bằng đúng** danh sách mới (17 + 3 = 20); nâng cấp CSDL có dữ liệu từ `accept/TASK-041` giữ nguyên byte; rollback `da6bfd5` chạy được trên CSDL mới; BUG-061 0 lỗi qua ≥ 30 lần × 2 trạng thái cổng; hồi quy ×2 + cổng tắt, 0 SKIP |
+| Rà trước khi làm | Mọi test và công cụ đang `DELETE FROM AnalysisStudies` (QC nêu `BackupToolTests`): đổi sang thao tác khác cho cùng mục đích (ví dụ `UPDATE` tên Study bằng SQL thô) hoặc tạm gỡ trigger trong test như tiền lệ `AuditHttpTests` của TASK-041, ghi rõ trong báo cáo. Hướng dẫn dọn dữ liệu thử (nếu có trong `docs/operations/`) bỏ bước xóa Study |
+| Thứ tự | Sau TASK-038 (tài liệu), **trước TASK-033** (go-live), như TASK-041. Nhỏ, một vòng QC |
+| Vai trò | developer; qc-tester |
+
 ## 4. Thứ tự ưu tiên khuyến nghị
 
 ```text
@@ -193,6 +217,16 @@ Bước 7  TASK-035 kiểm toán                             (developer)
 Bước 8  TASK-030 phần mã (khi đặc tả đã duyệt; có thể chèn sớm hơn nếu đặc tả xong sớm)
 Bước 9  TASK-026 lịch sử phiên bản báo cáo; TASK-037 nâng gói; TASK-039 (nếu duyệt)
 ```
+
+*Cập nhật 26/12/2026 (solution-architect, đề xuất):* thứ tự còn lại sau TASK-041 và TASK-038 (tài liệu):
+
+```text
+developer      TASK-042 (QS-41-2/4/5, BUG-061) ─► TASK-043 (Core QR, khi QR-PASS-CRITERIA duyệt) ─► [sau duyệt SPEC-QR-PRINT] TASK-044 ─► TASK-045 ─► TASK-046
+security-devops TASK-033 staging + diễn tập (song song với TASK-042/043; bổ sung preloadEnabled theo ADR-004 §4.1) ─────────────► TASK-047 (máy in thật, cần thông tin nhà máy)
+gộp lần sửa dòng lệnh kế tiếp: BUG-060 + QS-14 + ADR-004 §4.7 mục 7–9;   gộp lần sửa MSA.Backup kế tiếp: BUG-045 + ADR-004 §4.7 mục 5
+```
+
+Go-live (TASK-033) không chờ in QR: `Qr:Enabled=false` mặc định (ADR-007 §20).
 
 Lý do:
 - Git trước tiên: mọi TASK sau có commit/tag, rollback source dễ, nâng gói tách commit.

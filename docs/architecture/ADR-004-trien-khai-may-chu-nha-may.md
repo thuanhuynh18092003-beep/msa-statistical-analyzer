@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. Bổ sung 26/12/2026 (§4.1 `preloadEnabled`; §4.7 mục 7–9 lỗi mã 1 và che giá trị, BUG-060; §9 mục 12): **Đề xuất**. |
 | Ngày đề xuất | 06/12/2026; sửa lỗi văn bản 21/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-08, SP-09, SP-10, SP-15 (`TASK-027_Security_Performance_Report.md`); BUG-019; QC-RETEST-027B §9 (IIS/limits NOT VERIFIED); DEV-FIX-027B §3.3 (bảng giới hạn theo tầng); bản nháp `docs/operations/deployment.md`, `docs/operations/backup-restore.md`. Sửa lỗi 21/12/2026: SR-032-06, SR-032-10 (`Security_Review_TASK-032.md`); QC-RETEST-032 §3.6, §6 mục 3 |
@@ -63,6 +63,15 @@
 | Load User Profile | True |
 | Identity | ApplicationPoolIdentity (`IIS AppPool\MSA`) |
 | Start Mode | AlwaysRunning |
+| Site: Preload Enabled (bổ sung 26/12/2026, Đề xuất) | **True** (`applicationDefaults.preloadEnabled`), cùng tính năng Windows **IIS Application Initialization** (`Web-AppInit`) |
+
+> **Bổ sung 26/12/2026 (TASK-038; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner).** `Start Mode = AlwaysRunning` chỉ khởi động **worker process** khi App Pool chạy/recycle; ANCM in-process chỉ nạp ứng dụng .NET khi có request đầu tiên, trừ khi site bật `preloadEnabled` và máy có Application Initialization. Từ khi có dịch vụ nền trong tiến trình (worker in QR, ADR-007 §18.3; về sau mọi `BackgroundService`), thiếu hai thiết lập này thì sau recycle (định kỳ 03:00 nếu IT đặt, đổi cấu hình, cập nhật) dịch vụ nền **đứng** tới khi có người mở trang. Hệ quả phụ có lợi: khởi động nguội (migration, nạp Data Protection) xảy ra trước người dùng đầu tiên.
+>
+> - Không đổi giả định một tiến trình (ADR-003 §4.5.7): preload không tạo tiến trình thứ hai; `Disable Overlapped Recycle = True` vẫn bắt buộc.
+> - Áp dụng ngay được (vô hại khi chưa có worker). Bắt buộc trước khi bật in QR (`Printing:Mode ≠ Disabled`).
+> - Không cần `<applicationInitialization>` trong `web.config` (không cần URL khởi động riêng); nếu IT muốn trang làm nóng thì chỉ dùng `/healthz` (ẩn danh, không ghi CSDL).
+> - Việc cho security-devops: thêm dòng vào `deployment.md` §7.2 (bảng App Pool/site, lệnh mẫu: `Install-WindowsFeature Web-AppInit`; `appcmd set site "MSA" /applicationDefaults.preloadEnabled:true`) và mục kiểm tra §10. Kiểm trong TASK-033 (§9 mục 12).
+> - NOT VERIFIED: hành vi trên IIS thật dưới ApplicationPoolIdentity; cú pháp lệnh theo phiên bản Windows Server của nhà máy.
 
 - Thư mục (đề xuất):
 
@@ -192,6 +201,12 @@ Không đưa thư mục khóa Data Protection vào sao lưu (4.4). Thư mục `R
 
 Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo mục 1–2, nên làm rõ này **không** cần sửa mã. Mục 5 (thay xuống dòng) chưa kiểm: ghi vào lần sửa `MSA.Backup` kế tiếp (cùng BUG-045).
 
+**Bổ sung 26/12/2026 (sau DEV-FIX-057; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner): lỗi không lường trước (mã 1) và việc che giá trị (BUG-060).**
+
+7. **Lỗi mã 1** (ngoại lệ không thuộc nhóm đã phân loại) của `create-admin`, `recompute-study-status` và `MSA.Backup`: câu chính tiếng Việt chung nêu thao tác và việc phải làm (ví dụ "Lệnh recompute-study-status gặp lỗi không lường trước. Không có thay đổi nào được ghi. Gửi dòng này cho bộ phận phát triển."), rồi `(Chi tiết: <Kiểu>: <e.Message>)`. Chi tiết **phải đi qua cùng bộ che** với thông điệp cấu hình (`CommandHostFailure.Mask` hoặc tương đương dùng chung), không in nguyên văn. Hiện mã 1 của `AdminCommand`/`RecomputeStatusCommand` in `e.Message` nguyên văn (DEV-FIX-057 §6): chưa thấy lộ bí mật trong 46 ca QC, nhưng là khoảng trống của mục 4.
+8. **Phân loại giá trị khi che.** (a) **Bí mật** (mật khẩu, `MSA_ADMIN_PASSWORD`, `Password=`/`Pwd=` trong chuỗi kết nối, giá trị của tham số có tên chứa `password`/`secret`/`key`): **không bao giờ** xuất hiện, dù đến từ dòng lệnh, biến môi trường hay tệp cấu hình. Đây là yêu cầu cứng, có test. (b) **Giá trị không bí mật** (đường dẫn, mức log, số): được phép xuất hiện trong phần "(Chi tiết: …)" (mục 4 đã cho phép đường dẫn); che chúng là nỗ lực tốt nhất, không bắt buộc. (c) **Tên khóa và câu quy tắc** trong câu chính **không bao giờ** bị che (H13 của BUG-060 là lỗi thật, dù S4).
+9. Hướng xử lý BUG-060 theo mục 8: sửa phần (c) — chỉ thay giá trị ngoài phần `'khóa'`, hoặc che theo vị trí (đoạn trong nháy đơn sau `=`); **không** bắt buộc che giá trị không bí mật đến từ biến môi trường hay đường dẫn chuẩn hóa (S40, S51, S53). Quyết định (3) ngày 26/12/2026 ("che cả giá trị không bí mật") vì vậy áp cho **câu chính** do ứng dụng sinh; phần chi tiết .NET theo mục 8(b). security-devops/technical-writer sửa `deployment.md` §6.5.2 cho khớp ("Giá trị trong câu chính được thay bằng `'…'`; phần chi tiết có thể chứa đường dẫn hoặc giá trị không bí mật, không bao giờ chứa mật khẩu"). Mục 7 và 9 gộp vào lần sửa dòng lệnh kế tiếp (cùng BUG-060, QS-14), không mở DEV-FIX riêng.
+
 ### 4.8 Quy trình phát hành và rollback
 
 1. **Chuẩn bị:** commit đã nghiệm thu có tag `accept/TASK-xxx` (ADR-001). Máy build: checkout sạch → `dotnet build -c Release` (0/0) → `dotnet test -c Release` (PASS, 0 SKIP)
@@ -265,6 +280,8 @@ Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo
 10. PDF xuất trên máy chủ hiển thị đúng dấu tiếng Việt.
 11. (Bổ sung 21/12/2026) Trên staging IIS: App Pool `MSA` (ApplicationPoolIdentity) chạy nhàn rỗi tới khi pool nhả handle; `MSA.Backup restore` chạy bằng tài khoản dịch vụ sao lưu → mã 3, CSDL không đổi. Lặp lại với `Database__WriteGate__Enabled=false`. Chạy thêm một bản ứng dụng bằng tài khoản khác trỏ cùng CSDL → Warning "Phát hiện nhiều tiến trình cùng dùng CSDL" ở tiến trình khởi động sau.
 
+12. (Bổ sung 26/12/2026) Trên staging IIS: site có `preloadEnabled=true`, máy có Application Initialization; recycle App Pool rồi **không** gửi request nào: trong ≤ 1 phút log khởi động ứng dụng xuất hiện (và khi có in QR: worker chạy, ADR-007 AC-QR-37).
+
 ## 10. Giả định và câu hỏi cho Project Owner
 
 Giả định: có một máy chủ Windows Server 2019+ trong LAN nhà máy, ổ dữ liệu cục bộ, IT hỗ trợ DNS và tường lửa.
@@ -295,6 +312,8 @@ Giả định: có một máy chủ Windows Server 2019+ trong LAN nhà máy, �
 | 21/12/2026 | solution-architect | Bảng trạng thái, Nguồn, Ngày đề xuất | Ghi bản sửa lỗi văn bản và căn cứ | Ghi chú | |
 | 21/12/2026 | solution-architect | §4.7, §9 mục 11 | Khôi phục an toàn dựa vào dấu vết tiến trình luôn được ghi (ADR-003 §4.5.10) | Bổ sung, PROPOSED | TASK-032 nghiệm thu "Việc mở chuyển tiếp" mục 3 |
 | 25/12/2026 | solution-architect | §4.7 (đoạn "Làm rõ 'mọi lỗi báo tiếng Việt'") | Câu chính tiếng Việt bắt buộc; chi tiết `e.Message` .NET (có thể tiếng Anh) được phép trong ngoặc sau câu chính; không lộ bí mật; một dòng; test khẳng định câu chính | Làm rõ, không đổi quyết định; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner | Quyết định 21/12/2026 (DEV-FIX-040A Pending QC); `TASK-040_Nghiem_thu.md` mục 2 |
+| 26/12/2026 | solution-architect | §4.1 (dòng Preload Enabled + ghi chú), §9 mục 12 | `preloadEnabled` + IIS Application Initialization cho dịch vụ nền trong tiến trình (worker in QR); việc cho security-devops ở `deployment.md` §7.2 | Bổ sung, Đề xuất | `qr-printing-integration-notes.md` §3.1, §6; TASK-038 |
+| 26/12/2026 | solution-architect | §4.7 mục 7–9 | Lỗi mã 1 của lệnh một lần qua cùng bộ che; phân loại bí mật / không bí mật / tên khóa; hướng xử lý BUG-060 | Làm rõ, Đề xuất | DEV-FIX-057 §6; `DEV-FIX-057_Nghiem_thu.md` mục 3; BUG-060 |
 | 21/12/2026 | developer (TASK-040) | Bảng trạng thái | Chép vào repo; ghi nhận bản sửa lỗi văn bản và APPROVED bổ sung §4.7/§9 mục 11 theo quyết định điều phối viên 21/12/2026 (lệnh Project Owner 17/12/2026) | Ghi chú | `TASK-027_Quyet_dinh_Project_Owner.md`, dòng 21/12/2026 mở TASK-040 |
 
 Các sửa đổi ngày 21/12/2026 không đổi quyết định nào đã APPROVED, không đổi mã hay cấu hình mặc định, và không cần TASK phát triển. Developer chép tệp này vào `docs/architecture/` trong task kế tiếp. Manifest đổi vì tệp `.md` dưới `docs/` thuộc phạm vi manifest.

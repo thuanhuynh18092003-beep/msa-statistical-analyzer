@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) cho §1–§11 bản gốc. **Bổ sung §4.5 (17/12/2026): PROPOSED → Duyệt theo khuyến nghị (lệnh PO 17/12/2026)**, điều phối viên ghi thay Project Owner; Project Owner nên xem lại khi có thể. **Bổ sung §4.5.10 (21/12/2026): PROPOSED → APPROVED 21/12/2026** — dấu vết tiến trình độc lập với cổng ghi (IM-D1..IM-D5, §10.2); điều phối viên ghi thay Project Owner theo lệnh 17/12/2026. **Bổ sung §4.1.1 (25/12/2026, TASK-039): Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner** (token dữ liệu phân tích; không đổi lập luận §4.1). Sửa lỗi chữ §4.5.10 mục 2 (25/12/2026, §12): không đổi quyết định. |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị) cho §1–§11 bản gốc. **Bổ sung §4.5 (17/12/2026): PROPOSED → Duyệt theo khuyến nghị (lệnh PO 17/12/2026)**, điều phối viên ghi thay Project Owner; Project Owner nên xem lại khi có thể. **Bổ sung §4.5.10 (21/12/2026): PROPOSED → APPROVED 21/12/2026** — dấu vết tiến trình độc lập với cổng ghi (IM-D1..IM-D5, §10.2); điều phối viên ghi thay Project Owner theo lệnh 17/12/2026. **Bổ sung §4.1.1 (25/12/2026, TASK-039): Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner** (token dữ liệu phân tích; không đổi lập luận §4.1). Sửa lỗi chữ §4.5.10 mục 2 (25/12/2026, §12): không đổi quyết định. Ghi chú §2 mục 1 (26/12/2026, trigger TASK-041): ghi nhận hiện trạng, không đổi quyết định. |
 | Ngày đề xuất | 06/12/2026; bổ sung §4.5 ngày 17/12/2026; bổ sung §4.1.1 ngày 25/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-06 trong `TASK-027_Security_Performance_Report.md` §3 và §5.3; `PERF-05-concurrency.txt`, `PERF-06-write-during-analysis.txt`; QC-RETEST-027B §4.4 (3,8 s CPU mỗi lần xem trước 10.000 dòng). Bổ sung §4.5: `Report_progress\TASK-031\TASK-031_Development_Report.md` §5.2–5.3, §8; `TASK-031\Test_Evidence\perf\`, `Test_Evidence\experiments\write-gate\`, `Test_Evidence\experiments\busy-timeout\` |
@@ -69,6 +69,7 @@ Kết luận đo:
 ## 2. Yêu cầu và ràng buộc
 
 1. Run phân tích là snapshot bất biến: kết quả phải tương ứng **chính xác** với dữ liệu tại `SnapshotToken`. Không ghi đè, không lẫn dữ liệu của hai thời điểm.
+   *(Ghi chú 26/12/2026, TASK-041: từ migration `20261226090000_AnalysisRunAppendOnlyGuard`, bất biến "chỉ thêm" của run còn được **CSDL cưỡng chế** bằng trigger trên `GrrAnalysisRuns`/`ArrAnalysisRuns` (`TR_*AnalysisRuns_NoUpdate`, `_NoDelete`, `_NoReplace`) và trên `AnalysisStudies` (`TR_AnalysisStudies_NoReplace`, `_NoReplaceCode`); danh sách tên trong `AnalysisRunTriggers.AllGuardNames`, test khẳng định đủ tên sau migrate. Kiểm tra tầng ứng dụng (§4.1) giữ nguyên; trigger là lớp thứ hai, không chặn được người có quyền ghi tệp (`DROP TRIGGER`); bảo vệ bằng quyền NTFS (ADR-004 §4.1 bảng thư mục, `deployment.md` §7.3). Hệ quả có chủ đích: xóa Study đã có run bị từ chối khi `foreign_keys` bật.)*
 2. Hai người phân tích cùng một snapshot → chỉ một run (chỉ mục duy nhất đã có).
 3. Migration chỉ bổ sung; dữ liệu hiện có (GUID dạng TEXT, số đo `decimal` lưu dạng chuỗi, payload JSON) phải giữ nguyên byte nếu đổi CSDL.
 4. Một máy chủ nhà máy. Chi phí vận hành thấp; IT nhà máy có thể không có DBA.
@@ -461,5 +462,7 @@ Project Owner nên xem lại WG-D3 (câu chữ thông điệp bận mới) khi c
 
 | Ngày | Người sửa | Mục | Nội dung | Loại | Căn cứ |
 |---|---|---|---|---|---|
+| 26/12/2026 | solution-architect | §2 mục 1 (ghi chú) | Bất biến run được CSDL cưỡng chế bằng trigger từ TASK-041 (tên trigger, phạm vi, giới hạn); không đổi quyết định | Ghi nhận hiện trạng đã nghiệm thu | `TASK-041_Development_Report.md` §6; nghiệm thu TASK-041 26/12/2026 |
+| 26/12/2026 | solution-architect | Ghi nhận (không sửa văn bản) | "Lỗi chữ ADR-003 §2.2" hẹn ở CLAUDE.md là bảng §2.2 của **bản nháp** TASK-032 (`InvalidOperationException` → "chết"); đã xử lý bằng dòng 25/12/2026 dưới đây. §2 mục 2 của ADR này không có lỗi | Ghi chú | `TASK-040_Nghiem_thu.md` mục 2 |
 | 25/12/2026 | solution-architect | §4.5.10 mục 2 | Ghi rõ ánh xạ ngoại lệ của quy tắc còn sống: `InvalidOperationException` khi đọc thông tin tiến trình → **còn sống**, như mã `MSA.Backup` đã nghiệm thu. Bảng §2.2 của bản nháp TASK-032 ghi "chết" là lỗi chữ. Văn bản §4.5.10 đã chép trước đây không sai, chỉ chưa nêu ngoại lệ này | Sửa lỗi chữ, không đổi quyết định IM-D2 | `TASK-040_Development_Report.md` §6.2, §8 mục 3; quyết định 21/12/2026 (TASK-040 Pending QC, điểm 3) |
 | 25/12/2026 | solution-architect | §4.1.1 (mới), bảng trạng thái, §11 | Token dữ liệu phân tích (TASK-039 mục 1) | Bổ sung, Đề xuất | Q28; quyết định 25/12/2026 mở TASK-039 |
