@@ -58,6 +58,12 @@ public static class ServiceCollectionExtensions
         services.AddScoped<AuditLog>();
         services.TryAddSingleton<AuditFailureThrottle>();
         services.AddScoped<AuditQueryService>();
+        // TASK-043 (SPEC-QR-PRINT v1.1 §8, AC-QR-05): tiêu chí tem QR Qr:Criteria:*; cấu hình sai thì dừng khi khởi động (nêu tên khóa,
+        // không in giá trị). Không có khóa nào: mặc định QR-PASS-CRITERIA v1.1. Hàm quyết định thuần, chưa có nơi gọi (TASK-044).
+        var qrCriteria = MSA.Analyzer.Core.Qr.QrCriteriaOptions.FromConfiguration(
+            configuration.GetSection(MSA.Analyzer.Core.Qr.QrCriteriaOptions.SectionName).AsEnumerable(makePathsRelative: true));
+        services.AddSingleton(qrCriteria);
+        services.AddSingleton(new MSA.Analyzer.Core.Qr.QrEligibilityService(qrCriteria));
 
         return services;
     }

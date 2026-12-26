@@ -217,6 +217,8 @@ public sealed class RolePermissionMatrixTests
         [Permissions.ReportExport] = "01010",
         [Permissions.ResultApprove] = "00010",
         [Permissions.QrPrint] = "01010",
+        // TASK-043 (SPEC-QR-PRINT v1.1 §2): quyền mới thu hồi tem/phê duyệt, chỉ Approver.
+        [Permissions.QrRevoke] = "00010",
         [Permissions.UserManage] = "10000",
         [Permissions.AuditRead] = "10010",
     };

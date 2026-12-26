@@ -1,0 +1,1062 @@
+{
+ "generatedBy": "qr_reference.js (Node v24.14.0)",
+ "grr": {
+  "G-HG": {
+   "parts": 10,
+   "operators": 3,
+   "trials": 3,
+   "model": "WITH_INTERACTION",
+   "pInteraction": 8.413961210555608e-9,
+   "varRepeat": 0.00003428888888888926,
+   "varOperatorRaw": -0.0000040962962962964685,
+   "varInteractionRaw": 0.00006578148148148424,
+   "varGrr": 0.0001000703703703735,
+   "varPartRaw": 0.004712325514403291,
+   "grrRatio": 0.14420226442223158,
+   "ndcRaw": 9.67573578119931,
+   "ndcInteger": 9,
+   "toleranceRatioGrr": 0.6002110739842649,
+   "cls": "C.Passed",
+   "rule": "CLS-GRR-10TO30"
+  },
+  "G-P1 (không LSL/USL)": {
+   "parts": 10,
+   "operators": 3,
+   "trials": 3,
+   "model": "WITHOUT_INTERACTION",
+   "pInteraction": 0.9488205986639071,
+   "varRepeat": 0.00002275062321996359,
+   "varOperatorRaw": 0.000002568613485265509,
+   "varInteractionRaw": null,
+   "varGrr": 0.000025319236705229096,
+   "varPartRaw": 2.2952289887853485,
+   "grrRatio": 0.003321313715048585,
+   "ndcRaw": 424.5284679514074,
+   "ndcInteger": 424,
+   "toleranceRatioGrr": null,
+   "cls": "Passed",
+   "rule": "CLS-GRR-LT10"
+  },
+  "G-P1 6*SD_GRR": 0.03019093442390029,
+  "G-P1-T1 LSL 9.8 USL 10.2": {
+   "USLminusLSL": 0.4,
+   "LSL": 9.8,
+   "USL": 10.2,
+   "toleranceRatioGrr": 0.07547733605975099,
+   "cls": "Passed"
+  },
+  "G-P1-T2 LSL 9.9 USL 10.1": {
+   "USLminusLSL": 0.2,
+   "LSL": 9.9,
+   "USL": 10.1,
+   "toleranceRatioGrr": 0.15095467211950198,
+   "cls": "Passed"
+  },
+  "G-P1-T3 LSL 9.95 USL 10.05": {
+   "USLminusLSL": 0.1,
+   "LSL": 9.95,
+   "USL": 10.05,
+   "toleranceRatioGrr": 0.3019093442389986,
+   "cls": "Passed"
+  },
+  "G-N5 noiseAmp=1": {
+   "parts": 10,
+   "operators": 3,
+   "trials": 3,
+   "model": "WITHOUT_INTERACTION",
+   "pInteraction": 0.9488205986822957,
+   "varRepeat": 0.2275062321937334,
+   "varOperatorRaw": -0.006884865147198652,
+   "varInteractionRaw": null,
+   "varGrr": 0.2275062321937334,
+   "varPartRaw": 2.7759989645985,
+   "grrRatio": 0.27522156188203034,
+   "ndcRaw": 4.925293479401195,
+   "ndcInteger": 4,
+   "toleranceRatioGrr": null,
+   "cls": "Failed",
+   "rule": "CLS-NDC-LT5"
+  },
+  "G-C1": {
+   "parts": 10,
+   "operators": 3,
+   "trials": 3,
+   "model": "WITHOUT_INTERACTION",
+   "pInteraction": 0.9488205986823133,
+   "varRepeat": 0.09612138310185046,
+   "varOperatorRaw": -0.0029236080246912875,
+   "varInteractionRaw": null,
+   "varGrr": 0.09612138310185046,
+   "varPartRaw": 2.5770455193329904,
+   "grrRatio": 0.1896256000131811,
+   "ndcRaw": 7.300794964263926,
+   "ndcInteger": 7,
+   "toleranceRatioGrr": null,
+   "cls": "C.Passed",
+   "rule": "CLS-GRR-10TO30"
+  },
+  "G-NE1 hằng số": {
+   "model": null,
+   "grrRatio": null,
+   "ndcRaw": null,
+   "cls": "Not Evaluated",
+   "rule": "CLS-NE-MISSING"
+  },
+  "G-NE2 SD_GRR=0": {
+   "model": null,
+   "grrRatio": null,
+   "ndcRaw": null,
+   "cls": "Not Evaluated",
+   "rule": "CLS-NE-MISSING"
+  },
+  "ghi chú: %GRR tại ndcRaw=5 (biên)": 0.2714144448126675
+ },
+ "arr": {
+  "A-P1": {
+   "parts": 20,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 20,
+   "standardOk": 10,
+   "standardNg": 10,
+   "system": {
+    "effectiveness": 1,
+    "missRate": 0,
+    "falseAlarmRate": 0,
+    "cohenKappaVsStandard": 1,
+    "counts": {
+     "TA": 90,
+     "FA": 0,
+     "FR": 0,
+     "TR": 90
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 30
+     }
+    },
+    "A2": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 30
+     }
+    },
+    "A3": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 30
+     }
+    }
+   },
+   "fleissKappa": 1,
+   "qrDecision": {
+    "decision": "Eligible",
+    "reasons": [
+     "QR-A-PASS"
+    ],
+    "bands": [
+     [
+      "system",
+      "Acceptable"
+     ],
+     [
+      "A1",
+      "Acceptable"
+     ],
+     [
+      "A2",
+      "Acceptable"
+     ],
+     [
+      "A3",
+      "Acceptable"
+     ]
+    ]
+   }
+  },
+  "A-M1": {
+   "parts": 20,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 20,
+   "standardOk": 10,
+   "standardNg": 10,
+   "system": {
+    "effectiveness": 0.9888888888888889,
+    "missRate": 0,
+    "falseAlarmRate": 0.022222222222222223,
+    "cohenKappaVsStandard": 0.9777777777777777,
+    "counts": {
+     "TA": 88,
+     "FA": 0,
+     "FR": 2,
+     "TR": 90
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 30
+     }
+    },
+    "A2": {
+     "effectiveness": 0.9666666666666667,
+     "missRate": 0,
+     "falseAlarmRate": 0.06666666666666667,
+     "cohenKappaVsStandard": 0.9333333333333333,
+     "counts": {
+      "TA": 28,
+      "FA": 0,
+      "FR": 2,
+      "TR": 30
+     }
+    },
+    "A3": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 30
+     }
+    }
+   },
+   "fleissKappa": 0.9555335968379446,
+   "qrDecision": {
+    "decision": "RequiresApproval",
+    "reasons": [
+     "QR-A-MARGINAL"
+    ],
+    "bands": [
+     [
+      "system",
+      "Acceptable"
+     ],
+     [
+      "A1",
+      "Acceptable"
+     ],
+     [
+      "A2",
+      "Marginal"
+     ],
+     [
+      "A3",
+      "Acceptable"
+     ]
+    ]
+   }
+  },
+  "A-F1": {
+   "parts": 20,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 20,
+   "standardOk": 10,
+   "standardNg": 10,
+   "system": {
+    "effectiveness": 0.9888888888888889,
+    "missRate": 0.022222222222222223,
+    "falseAlarmRate": 0,
+    "cohenKappaVsStandard": 0.9777777777777777,
+    "counts": {
+     "TA": 90,
+     "FA": 2,
+     "FR": 0,
+     "TR": 88
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 30
+     }
+    },
+    "A2": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 30
+     }
+    },
+    "A3": {
+     "effectiveness": 0.9666666666666667,
+     "missRate": 0.06666666666666667,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 0.9333333333333333,
+     "counts": {
+      "TA": 30,
+      "FA": 2,
+      "FR": 0,
+      "TR": 28
+     }
+    }
+   },
+   "fleissKappa": 0.9555335968379446,
+   "qrDecision": {
+    "decision": "NotEligible",
+    "reasons": [
+     "QR-A-FAIL-AIAG-TABLE"
+    ],
+    "bands": [
+     [
+      "system",
+      "Marginal"
+     ],
+     [
+      "A1",
+      "Acceptable"
+     ],
+     [
+      "A2",
+      "Acceptable"
+     ],
+     [
+      "A3",
+      "Unacceptable"
+     ]
+    ]
+   }
+  },
+  "A-K1": {
+   "parts": 20,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 20,
+   "standardOk": 19,
+   "standardNg": 1,
+   "system": {
+    "effectiveness": 0.9666666666666667,
+    "missRate": 0,
+    "falseAlarmRate": 0.03508771929824561,
+    "cohenKappaVsStandard": 0.7333333333333333,
+    "counts": {
+     "TA": 165,
+     "FA": 0,
+     "FR": 6,
+     "TR": 9
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 0.9666666666666667,
+     "missRate": 0,
+     "falseAlarmRate": 0.03508771929824561,
+     "cohenKappaVsStandard": 0.7333333333333333,
+     "counts": {
+      "TA": 55,
+      "FA": 0,
+      "FR": 2,
+      "TR": 3
+     }
+    },
+    "A2": {
+     "effectiveness": 0.9666666666666667,
+     "missRate": 0,
+     "falseAlarmRate": 0.03508771929824561,
+     "cohenKappaVsStandard": 0.7333333333333333,
+     "counts": {
+      "TA": 55,
+      "FA": 0,
+      "FR": 2,
+      "TR": 3
+     }
+    },
+    "A3": {
+     "effectiveness": 0.9666666666666667,
+     "missRate": 0,
+     "falseAlarmRate": 0.03508771929824561,
+     "cohenKappaVsStandard": 0.7333333333333333,
+     "counts": {
+      "TA": 55,
+      "FA": 0,
+      "FR": 2,
+      "TR": 3
+     }
+    }
+   },
+   "fleissKappa": 1,
+   "qrDecision": {
+    "decision": "NotEligible",
+    "reasons": [
+     "QR-A-FAIL-KAPPA"
+    ],
+    "bands": [
+     [
+      "system",
+      "Acceptable"
+     ],
+     [
+      "A1",
+      "Acceptable"
+     ],
+     [
+      "A2",
+      "Acceptable"
+     ],
+     [
+      "A3",
+      "Acceptable"
+     ]
+    ]
+   }
+  },
+  "A-NE1": {
+   "parts": 20,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 20,
+   "standardOk": 20,
+   "standardNg": 0,
+   "system": {
+    "effectiveness": 1,
+    "missRate": null,
+    "falseAlarmRate": 0,
+    "cohenKappaVsStandard": null,
+    "counts": {
+     "TA": 180,
+     "FA": 0,
+     "FR": 0,
+     "TR": 0
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 1,
+     "missRate": null,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": null,
+     "counts": {
+      "TA": 60,
+      "FA": 0,
+      "FR": 0,
+      "TR": 0
+     }
+    },
+    "A2": {
+     "effectiveness": 1,
+     "missRate": null,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": null,
+     "counts": {
+      "TA": 60,
+      "FA": 0,
+      "FR": 0,
+      "TR": 0
+     }
+    },
+    "A3": {
+     "effectiveness": 1,
+     "missRate": null,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": null,
+     "counts": {
+      "TA": 60,
+      "FA": 0,
+      "FR": 0,
+      "TR": 0
+     }
+    }
+   },
+   "fleissKappa": null,
+   "qrDecision": {
+    "decision": "NotEvaluated",
+    "reasons": [
+     "QR-A-NE-METRIC-NA",
+     "QR-A-NE-KAPPA-NA"
+    ],
+    "bands": [
+     [
+      "system",
+      "N/A"
+     ],
+     [
+      "A1",
+      "N/A"
+     ],
+     [
+      "A2",
+      "N/A"
+     ],
+     [
+      "A3",
+      "N/A"
+     ]
+    ]
+   }
+  },
+  "A-NE2": {
+   "parts": 20,
+   "appraisers": 1,
+   "trials": 1,
+   "partsWithStandard": 0,
+   "standardOk": 0,
+   "standardNg": 0,
+   "system": {
+    "effectiveness": null,
+    "missRate": null,
+    "falseAlarmRate": null,
+    "cohenKappaVsStandard": null,
+    "counts": {
+     "TA": 0,
+     "FA": 0,
+     "FR": 0,
+     "TR": 0
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": null,
+     "missRate": null,
+     "falseAlarmRate": null,
+     "cohenKappaVsStandard": null,
+     "counts": {
+      "TA": 0,
+      "FA": 0,
+      "FR": 0,
+      "TR": 0
+     }
+    }
+   },
+   "fleissKappa": null,
+   "qrDecision": {
+    "decision": "NotEvaluated",
+    "reasons": [
+     "QR-A-NE-STD-COVERAGE",
+     "QR-A-NE-DESIGN-TRIALS",
+     "QR-A-NE-DESIGN-APPRAISERS",
+     "QR-A-NE-METRIC-NA",
+     "QR-A-NE-KAPPA-NA"
+    ],
+    "bands": [
+     [
+      "system",
+      "N/A"
+     ],
+     [
+      "A1",
+      "N/A"
+     ]
+    ]
+   }
+  },
+  "A-NE3": {
+   "parts": 20,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 19,
+   "standardOk": 10,
+   "standardNg": 9,
+   "system": {
+    "effectiveness": 1,
+    "missRate": 0,
+    "falseAlarmRate": 0,
+    "cohenKappaVsStandard": 1,
+    "counts": {
+     "TA": 90,
+     "FA": 0,
+     "FR": 0,
+     "TR": 81
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 27
+     }
+    },
+    "A2": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 27
+     }
+    },
+    "A3": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 27
+     }
+    }
+   },
+   "fleissKappa": 1,
+   "qrDecision": {
+    "decision": "NotEvaluated",
+    "reasons": [
+     "QR-A-NE-STD-COVERAGE"
+    ],
+    "bands": [
+     [
+      "system",
+      "Acceptable"
+     ],
+     [
+      "A1",
+      "Acceptable"
+     ],
+     [
+      "A2",
+      "Acceptable"
+     ],
+     [
+      "A3",
+      "Acceptable"
+     ]
+    ]
+   }
+  },
+  "A-NE4": {
+   "parts": 9,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 9,
+   "standardOk": 5,
+   "standardNg": 4,
+   "system": {
+    "effectiveness": 1,
+    "missRate": 0,
+    "falseAlarmRate": 0,
+    "cohenKappaVsStandard": 1,
+    "counts": {
+     "TA": 45,
+     "FA": 0,
+     "FR": 0,
+     "TR": 36
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 15,
+      "FA": 0,
+      "FR": 0,
+      "TR": 12
+     }
+    },
+    "A2": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 15,
+      "FA": 0,
+      "FR": 0,
+      "TR": 12
+     }
+    },
+    "A3": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 15,
+      "FA": 0,
+      "FR": 0,
+      "TR": 12
+     }
+    }
+   },
+   "fleissKappa": 1,
+   "qrDecision": {
+    "decision": "NotEvaluated",
+    "reasons": [
+     "QR-A-NE-DESIGN-PARTS"
+    ],
+    "bands": [
+     [
+      "system",
+      "Acceptable"
+     ],
+     [
+      "A1",
+      "Acceptable"
+     ],
+     [
+      "A2",
+      "Acceptable"
+     ],
+     [
+      "A3",
+      "Acceptable"
+     ]
+    ]
+   }
+  },
+  "A-B1": {
+   "parts": 100,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 100,
+   "standardOk": 50,
+   "standardNg": 50,
+   "system": {
+    "effectiveness": 0.9966666666666667,
+    "missRate": 0.006666666666666667,
+    "falseAlarmRate": 0,
+    "cohenKappaVsStandard": 0.9933333333333333,
+    "counts": {
+     "TA": 450,
+     "FA": 3,
+     "FR": 0,
+     "TR": 447
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 0.99,
+     "missRate": 0.02,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 0.98,
+     "counts": {
+      "TA": 150,
+      "FA": 3,
+      "FR": 0,
+      "TR": 147
+     }
+    },
+    "A2": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 150,
+      "FA": 0,
+      "FR": 0,
+      "TR": 150
+     }
+    },
+    "A3": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 150,
+      "FA": 0,
+      "FR": 0,
+      "TR": 150
+     }
+    }
+   },
+   "fleissKappa": 0.9866660740477353,
+   "qrDecision": {
+    "decision": "Eligible",
+    "reasons": [
+     "QR-A-PASS"
+    ],
+    "bands": [
+     [
+      "system",
+      "Acceptable"
+     ],
+     [
+      "A1",
+      "Acceptable"
+     ],
+     [
+      "A2",
+      "Acceptable"
+     ],
+     [
+      "A3",
+      "Acceptable"
+     ]
+    ]
+   }
+  },
+  "A-B2": {
+   "parts": 100,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 100,
+   "standardOk": 50,
+   "standardNg": 50,
+   "system": {
+    "effectiveness": 0.9955555555555555,
+    "missRate": 0.008888888888888889,
+    "falseAlarmRate": 0,
+    "cohenKappaVsStandard": 0.9911111111111112,
+    "counts": {
+     "TA": 450,
+     "FA": 4,
+     "FR": 0,
+     "TR": 446
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 0.9866666666666667,
+     "missRate": 0.02666666666666667,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 0.9733333333333334,
+     "counts": {
+      "TA": 150,
+      "FA": 4,
+      "FR": 0,
+      "TR": 146
+     }
+    },
+    "A2": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 150,
+      "FA": 0,
+      "FR": 0,
+      "TR": 150
+     }
+    },
+    "A3": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 150,
+      "FA": 0,
+      "FR": 0,
+      "TR": 150
+     }
+    }
+   },
+   "fleissKappa": 0.9822208174473046,
+   "qrDecision": {
+    "decision": "RequiresApproval",
+    "reasons": [
+     "QR-A-MARGINAL"
+    ],
+    "bands": [
+     [
+      "system",
+      "Acceptable"
+     ],
+     [
+      "A1",
+      "Marginal"
+     ],
+     [
+      "A2",
+      "Acceptable"
+     ],
+     [
+      "A3",
+      "Acceptable"
+     ]
+    ]
+   }
+  },
+  "A-B3": {
+   "parts": 40,
+   "appraisers": 3,
+   "trials": 3,
+   "partsWithStandard": 40,
+   "standardOk": 20,
+   "standardNg": 20,
+   "system": {
+    "effectiveness": 0.9916666666666667,
+    "missRate": 0,
+    "falseAlarmRate": 0.016666666666666666,
+    "cohenKappaVsStandard": 0.9833333333333333,
+    "counts": {
+     "TA": 177,
+     "FA": 0,
+     "FR": 3,
+     "TR": 180
+    }
+   },
+   "perAppraiser": {
+    "A1": {
+     "effectiveness": 0.975,
+     "missRate": 0,
+     "falseAlarmRate": 0.05,
+     "cohenKappaVsStandard": 0.95,
+     "counts": {
+      "TA": 57,
+      "FA": 0,
+      "FR": 3,
+      "TR": 60
+     }
+    },
+    "A2": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 60,
+      "FA": 0,
+      "FR": 0,
+      "TR": 60
+     }
+    },
+    "A3": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 60,
+      "FA": 0,
+      "FR": 0,
+      "TR": 60
+     }
+    }
+   },
+   "fleissKappa": 0.9666574048346762,
+   "qrDecision": {
+    "decision": "Eligible",
+    "reasons": [
+     "QR-A-PASS"
+    ],
+    "bands": [
+     [
+      "system",
+      "Acceptable"
+     ],
+     [
+      "A1",
+      "Acceptable"
+     ],
+     [
+      "A2",
+      "Acceptable"
+     ],
+     [
+      "A3",
+      "Acceptable"
+     ]
+    ]
+   }
+  },
+  "A-L1": {
+   "parts": 20,
+   "appraisers": 100,
+   "trials": 3,
+   "partsWithStandard": 20,
+   "standardOk": 10,
+   "standardNg": 10,
+   "system": {
+    "effectiveness": 0.9998333333333334,
+    "missRate": 0,
+    "falseAlarmRate": 0.0003333333333333333,
+    "cohenKappaVsStandard": 0.9996666666666667,
+    "counts": {
+     "TA": 2999,
+     "FA": 0,
+     "FR": 1,
+     "TR": 3000
+    }
+   },
+   "perAppraiser": {
+    "A100": {
+     "effectiveness": 0.9833333333333333,
+     "missRate": 0,
+     "falseAlarmRate": 0.03333333333333333,
+     "cohenKappaVsStandard": 0.9666666666666667,
+     "counts": {
+      "TA": 29,
+      "FA": 0,
+      "FR": 1,
+      "TR": 30
+     }
+    },
+    "A1": {
+     "effectiveness": 1,
+     "missRate": 0,
+     "falseAlarmRate": 0,
+     "cohenKappaVsStandard": 1,
+     "counts": {
+      "TA": 30,
+      "FA": 0,
+      "FR": 0,
+      "TR": 30
+     }
+    }
+   },
+   "fleissKappa": 0.9993333332592593,
+   "qrDecision": {
+    "decision": "Eligible",
+    "reasons": [
+     "QR-A-PASS"
+    ],
+    "bands": [
+     [
+      "(các phạm vi còn lại)",
+      "Acceptable x101"
+     ]
+    ]
+   }
+  }
+ },
+ "kappaExactly075": []
+}

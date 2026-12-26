@@ -13,6 +13,8 @@
   </PropertyGroup>
   <ItemGroup>
     <None Update="GRR/Heightgau.csv" CopyToOutputDirectory="PreserveNewest" TargetPath="Heightgau.csv" />
+    <!-- TASK-043: dữ liệu chuẩn QR-PASS-CRITERIA v1.1 §9 (bản sao trùng byte của Report_progress_QC\Statistical_Validation\QR-PASS-CRITERIA). -->
+    <None Update="Task043/Fixtures/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
