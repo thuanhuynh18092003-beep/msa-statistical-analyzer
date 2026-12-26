@@ -73,8 +73,9 @@ public static class AdminCommand
         if (databasePath is not null) output.WriteLine($"CSDL: {databasePath} ({RecomputeStatusCommand.DatabaseSource(parsed)})");
         // DEV-FIX-067 (BUG-066, QS-063-1): kiểm phòng thủ. Khi args[0] là create-admin, bộ tách đối số đã bảo đảm --username có và khác rỗng
         // ("Thiếu --username." / "Giá trị của --username trống." ở trên), nên nhánh này chỉ chạy tới khi PrepareAsync bị gọi với dòng lệnh không phải
-        // của create-admin (lỗi lập trình). Thông điệp khác chữ với bộ tách đối số để test biết lớp nào từ chối; vẫn mã 2, không dựng gì thêm.
-        if (!string.Equals(parsed.Command?.Name, Name, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(userName))
+        // của create-admin (lỗi lập trình; bộ tách chỉ nhận --username cho create-admin, nên dòng lệnh khác luôn có userName null).
+        // Thông điệp khác chữ với bộ tách đối số để test biết lớp nào từ chối; vẫn mã 2, không dựng gì thêm.
+        if (string.IsNullOrWhiteSpace(userName))
         {
             error.WriteLine($"{InternalGuardCode}: PrepareAsync chỉ dùng cho dòng lệnh {Name} đã tách (đối số đầu là {Name}, có --username). Cú pháp: {Syntax}");
             return (null, 2);
