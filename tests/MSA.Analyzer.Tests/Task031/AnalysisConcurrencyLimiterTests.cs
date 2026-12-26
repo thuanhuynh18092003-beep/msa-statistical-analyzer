@@ -59,21 +59,63 @@ public sealed class AnalysisConcurrencyLimiterTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new AnalysisConcurrencyLimiter(1, TimeSpan.Zero));
     }
 
-    [Fact]
-    public async Task RunAsync_NeverExceedsMaxConcurrent()
+    /// <summary>
+    /// Không bao giờ vượt <c>max</c>, và đạt đủ <c>max</c> khi có đủ người gọi đồng thời.
+    /// DEV-FIX-062 (BUG-062): người gọi chạy trên luồng riêng (<see cref="TaskCreationOptions.LongRunning"/>) và xuất phát cùng lúc
+    /// qua <see cref="Barrier"/>, nên không dựa vào thread pool còn luồng rảnh. Phép tính đầu tiên thấy <c>Running == max</c> giữ chỗ
+    /// tới khi mọi người gọi đã gọi <c>RunAsync</c> và thêm một khoảng ngắn, để bộ giới hạn cho vượt (nếu hỏng) kịp lộ ra;
+    /// các phép tính khác giữ chỗ tới lúc đó (có hạn giờ). Hết hạn giờ mà chưa đạt <c>max</c> thì test đỏ.
+    /// </summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task RunAsync_NeverExceedsMaxConcurrent(int max)
     {
-        var limiter = new AnalysisConcurrencyLimiter(2, TimeSpan.FromSeconds(30));
+        const int callers = 8;
+        var hold = TimeSpan.FromSeconds(10);
+        var limiter = new AnalysisConcurrencyLimiter(max, TimeSpan.FromSeconds(30));
         var observed = 0;
-        var tasks = Enumerable.Range(0, 8).Select(i => Task.Run(() => limiter.RunAsync(() =>
+        var arrived = 0;
+        var holdTimedOut = false;
+        using var start = new Barrier(callers);
+        using var reachedMax = new ManualResetEventSlim();
+
+        int Compute(int i)
         {
             var now = limiter.Running;
             InterlockedMax(ref observed, now);
-            Thread.Sleep(60);
+            if (now >= max && !reachedMax.IsSet)
+            {
+                // Chờ mọi người gọi đã vào RunAsync (họ chạy trên luồng riêng nên tới được), rồi giữ thêm 100 ms.
+                var deadline = Environment.TickCount64 + (long)hold.TotalMilliseconds;
+                while (Volatile.Read(ref arrived) < callers && Environment.TickCount64 < deadline) Thread.Sleep(1);
+                Thread.Sleep(100);
+                InterlockedMax(ref observed, limiter.Running);
+                reachedMax.Set();
+            }
+            else if (!reachedMax.Wait(hold))
+            {
+                // Bộ giới hạn không cho đủ max phép tính chạy cùng lúc: ghi lỗi, nhả các phép tính còn lại để test kết thúc nhanh.
+                Volatile.Write(ref holdTimedOut, true);
+                reachedMax.Set();
+            }
+            InterlockedMax(ref observed, limiter.Running);
             return i;
-        }, default))).ToArray();
-        Assert.Equal(Enumerable.Range(0, 8), (await Task.WhenAll(tasks)).Order());
-        Assert.Equal(2, limiter.Peak);
-        Assert.Equal(2, observed);
+        }
+
+        var tasks = Enumerable.Range(0, callers).Select(i => Task.Factory.StartNew(() =>
+        {
+            Assert.True(start.SignalAndWait(hold), "Người gọi không xuất phát cùng lúc.");
+            Interlocked.Increment(ref arrived);
+            // Phần đồng bộ của RunAsync (chiếm chỗ ngay nếu còn, rồi chạy phép tính) chạy trên chính luồng riêng này.
+            return limiter.RunAsync(() => Compute(i), default);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap()).ToArray();
+
+        Assert.Equal(Enumerable.Range(0, callers), (await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(60))).Order());
+        Assert.False(Volatile.Read(ref holdTimedOut), $"Không đạt đủ {max} phép tính chạy đồng thời dù có {callers} người gọi cùng lúc.");
+        Assert.Equal(max, limiter.Peak);
+        Assert.Equal(max, observed);
         Assert.Equal(0, limiter.Running);
     }
 
@@ -83,10 +125,13 @@ public sealed class AnalysisConcurrencyLimiterTests
         while (value > (seen = Volatile.Read(ref target)) && Interlocked.CompareExchange(ref target, value, seen) != seen) { }
     }
 
-    /// <summary>Chờ có hạn (10 s) để test không treo khi bộ giới hạn hỏng (ví dụ không nhả chỗ).</summary>
+    /// <summary>
+    /// Chờ có hạn (60 s; DEV-FIX-062: trước là 10 s) để test không treo khi bộ giới hạn hỏng (ví dụ không nhả chỗ).
+    /// Hạn rộng vì khi thread pool đang bị các test khác chiếm, phần tiếp theo của test có thể chạy chậm.
+    /// </summary>
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var deadline = DateTime.UtcNow.Add(TestRendezvous.Timeout);
         while (!condition())
         {
             Assert.True(DateTime.UtcNow < deadline, "Hết thời gian chờ điều kiện của bộ giới hạn.");
@@ -94,20 +139,35 @@ public sealed class AnalysisConcurrencyLimiterTests
         }
     }
 
+    /// <summary>
+    /// Giữ một chỗ của bộ giới hạn trên luồng riêng (DEV-FIX-062: không chặn luồng thread pool) tới khi <paramref name="release"/>
+    /// được đặt; hạn <see cref="TestRendezvous.Timeout"/>. Kết quả false nghĩa là hết hạn mà chưa được nhả.
+    /// </summary>
+    private static Task<bool> HoldSlotOnOwnThread(AnalysisConcurrencyLimiter limiter, ManualResetEventSlim release) =>
+        Task.Factory.StartNew(() => limiter.RunAsync(() => release.Wait(TestRendezvous.Timeout), default),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+
     [Fact]
     public async Task RunAsync_ReportsBusyAfterQueueTimeout_AndReleasesSlotsAfterExceptionsAndCancellation()
     {
         var limiter = new AnalysisConcurrencyLimiter(1, TimeSpan.FromMilliseconds(200));
         using var release = new ManualResetEventSlim();
-        var holder = Task.Run(() => limiter.RunAsync(() => release.Wait(TimeSpan.FromSeconds(10)), default));
+        var holder = HoldSlotOnOwnThread(limiter, release);
         await WaitUntilAsync(() => limiter.Running > 0);
 
         var busy = await Assert.ThrowsAsync<StudyOperationException>(() => limiter.RunAsync(() => 1, default));
         Assert.Equal(AnalysisConcurrencyLimiter.BusyMessage, busy.Message);
         // Hủy yêu cầu trong lúc đang xếp hàng (trước khi hết thời gian chờ): không chạy phép tính.
+        // DEV-FIX-062: hủy chủ động khi yêu cầu chắc chắn đang xếp hàng, thay vì hẹn giờ 50 ms (callback hẹn giờ cần thread pool;
+        // khi pool bị chiếm nó có thể chạy sau hạn xếp hàng 200 ms).
         var ran = false;
-        using (var cts = new CancellationTokenSource(50))
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => limiter.RunAsync(() => ran = true, cts.Token));
+        using (var cts = new CancellationTokenSource())
+        {
+            var queued = limiter.RunAsync(() => ran = true, cts.Token);
+            Assert.False(queued.IsCompleted, "Yêu cầu thứ hai phải đang xếp hàng.");
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
+        }
         Assert.False(ran);
         Assert.Equal(1, limiter.Running);
         release.Set();
@@ -166,7 +226,7 @@ public sealed class AnalysisConcurrencyLimiterTests
 
         // Giữ chỗ duy nhất: phân tích GR&R qua DI phải chờ rồi báo bận, không tạo run.
         using var release = new ManualResetEventSlim();
-        var holder = Task.Run(() => shared.RunAsync(() => release.Wait(TimeSpan.FromSeconds(10)), default));
+        var holder = HoldSlotOnOwnThread(shared, release);
         await WaitUntilAsync(() => shared.Running > 0);
         await using (var scope = provider.CreateAsyncScope())
         {

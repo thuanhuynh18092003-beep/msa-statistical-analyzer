@@ -240,7 +240,7 @@ public sealed class ThreePhaseAnalysisTests
         var (id, token, version) = await database.SeedGrrAsync("T031-GRR");
         // Cả hai đã đọc và tính xong (không thấy run nào) trước khi một bên vào pha ghi.
         var barrier = new Barrier(2);
-        BeforeWriteTransaction Hook() => new(() => Task.Run(() => Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(10)))));
+        BeforeWriteTransaction Hook() => new(() => TestRendezvous.SignalAndWaitOnOwnThread(barrier));
         await using var a = database.Context(Hook());
         await using var b = database.Context(Hook());
         var results = await Task.WhenAll(
@@ -256,10 +256,13 @@ public sealed class ThreePhaseAnalysisTests
     {
         await using var database = await Task031Db.CreateAsync(timeoutSeconds: 10);
         var (id, token, version) = await database.SeedArrAsync("T031-ARR");
+        // Cả hai đã đọc và tính xong (không thấy run nào) trước khi một bên vào pha ghi.
+        // DEV-FIX-062: điểm hẹn đặt ngay trước giao dịch ghi (chờ trên luồng riêng) thay vì trong bộ tính (chặn một luồng thread pool).
         var barrier = new Barrier(2);
-        var calculator = new HookedArrCalculator(() => Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(10))));
-        await using var a = database.Context();
-        await using var b = database.Context();
+        BeforeWriteTransaction Hook() => new(() => TestRendezvous.SignalAndWaitOnOwnThread(barrier));
+        var calculator = new HookedArrCalculator(() => { });
+        await using var a = database.Context(Hook());
+        await using var b = database.Context(Hook());
         var results = await Task.WhenAll(
             Task.Run(() => new ArrAnalysisService(a, new ArrWorksheetService(a), calculator).AnalyzeAsync(id, token, version, default)),
             Task.Run(() => new ArrAnalysisService(b, new ArrWorksheetService(b), calculator).AnalyzeAsync(id, token, version, default)));

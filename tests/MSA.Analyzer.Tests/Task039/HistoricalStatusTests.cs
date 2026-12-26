@@ -312,7 +312,7 @@ public sealed class HistoricalStatusTests
         await using (var db = database.Context()) await new StudyService(db).UpdateAsync(id, request, token);
         var current = await database.StudyAsync(id);
         var barrier = new Barrier(2);
-        BeforeWriteTransaction Hook() => new(() => Task.Run(() => Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(10)))));
+        BeforeWriteTransaction Hook() => new(() => TestRendezvous.SignalAndWaitOnOwnThread(barrier));
         await using var a = database.Context(Hook());
         await using var b = database.Context(Hook());
         var results = await Task.WhenAll(

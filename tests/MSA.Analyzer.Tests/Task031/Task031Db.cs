@@ -150,6 +150,21 @@ internal sealed class AfterReader(int afterReader, Func<Task> action) : DbComman
     }
 }
 
+/// <summary>
+/// DEV-FIX-062 (BUG-062): điểm hẹn của hai phân tích đồng thời trong test. Hạn chờ chỉ để test không treo khi mã sai
+/// (một bên không tới được điểm hẹn), nên đặt rộng (60 s): bên tới sau cần thread pool để chạy tiếp, và khi pool đang bị
+/// các test khác chiếm thì có thể chậm hơn 10 s. Chờ trên luồng riêng để bên tới trước không chiếm thêm luồng pool.
+/// </summary>
+internal static class TestRendezvous
+{
+    public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
+
+    /// <summary>Chờ <paramref name="barrier"/> trên luồng riêng (không dùng thread pool); không hẹn được trong <see cref="Timeout"/> thì test đỏ.</summary>
+    public static Task SignalAndWaitOnOwnThread(Barrier barrier) => Task.Factory.StartNew(
+        () => Assert.True(barrier.SignalAndWait(Timeout), "Hai phân tích không cùng tới điểm hẹn."),
+        CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+}
+
 /// <summary>Bộ tính AR&amp;R thật, gọi thêm <paramref name="during"/> trong lúc "tính" (mô phỏng bootstrap dài).</summary>
 internal sealed class HookedArrCalculator(Action during) : IAttributeAgreementCalculator
 {
