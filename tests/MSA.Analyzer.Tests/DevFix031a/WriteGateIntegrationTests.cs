@@ -515,10 +515,20 @@ public sealed class WriteGateIntegrationTests
             await new StudyService(c).ArchiveAsync(archive.Item1, archive.Item2);
         });
 
-        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var tasks = writers.Select(w => OtherUser.Start(async () => { await start.Task; await w(); })).ToList();
-        start.SetResult();
-        await Task.WhenAll(tasks);
+        // DEV-FIX-063 (BUG-064): bảo đảm có tranh chấp mà không dựa vào thread pool còn luồng rảnh. Giữ cổng trước, cho mọi người ghi
+        // xuất phát, chờ (có hạn) tới khi ít nhất 2 người đang xếp hàng ở cổng rồi mới nhả. Nếu cổng hỏng (cho vào ngay khi đang bị giữ,
+        // hoặc không xếp hàng) thì không bao giờ có 2 người chờ và ca đỏ.
+        var tasks = new List<Task>();
+        using (var holder = await database.HoldGateAsync())
+        {
+            tasks.AddRange(writers.Select(w => OtherUser.Start(w)));
+            var deadline = Environment.TickCount64 + 60_000;
+            while (database.Gate.Snapshot().Waiting < 2 && Environment.TickCount64 < deadline && !tasks.Any(t => t.IsFaulted))
+                await Task.Delay(10);
+            Assert.True(database.Gate.Snapshot().Waiting >= 2,
+                $"Không có 2 người ghi cùng chờ cổng (Waiting = {database.Gate.Snapshot().Waiting}, lỗi: {tasks.FirstOrDefault(t => t.IsFaulted)?.Exception?.GetBaseException().Message}).");
+        }
+        await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromMinutes(5));
 
         await using var check = database.Context();
         Assert.Equal(each, await check.GrrObservations.Where(x => grr.Select(g => g.Item1).Contains(x.StudyId)).Select(x => x.StudyId).Distinct().CountAsync());

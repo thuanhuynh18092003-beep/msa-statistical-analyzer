@@ -222,7 +222,8 @@ public sealed class DevFix055CommandLineTests
         job.Assign(process);
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        process.StandardInput.Close();
+        // DEV-FIX-063 (BUG-063): tiến trình con có thể đã thoát (mã 2) trước khi stdin được đóng.
+        await ChildProcessInput.WriteLineAndCloseAsync(process, null);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         await process.WaitForExitAsync(timeout.Token);
         return (process.ExitCode, await output, await error);

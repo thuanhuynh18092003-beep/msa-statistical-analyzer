@@ -65,6 +65,9 @@ public sealed class AnalysisConcurrencyLimiterTests
     /// qua <see cref="Barrier"/>, nên không dựa vào thread pool còn luồng rảnh. Phép tính đầu tiên thấy <c>Running == max</c> giữ chỗ
     /// tới khi mọi người gọi đã gọi <c>RunAsync</c> và thêm một khoảng ngắn, để bộ giới hạn cho vượt (nếu hỏng) kịp lộ ra;
     /// các phép tính khác giữ chỗ tới lúc đó (có hạn giờ). Hết hạn giờ mà chưa đạt <c>max</c> thì test đỏ.
+    /// DEV-FIX-063 (QS-062-1): "đạt <c>max</c>" đo bằng bộ đếm riêng của test (số phép tính đang ở trong <c>Compute</c>), không chỉ đọc
+    /// <c>limiter.Running</c>. Bộ giới hạn tăng bộ đếm nhưng tuần tự hóa phép tính (đột biến L3B) không bao giờ có đủ <c>max</c> phép tính
+    /// chồng nhau nên luôn đỏ khi <c>max</c> ≥ 2; bộ giới hạn cho vượt <c>max</c> làm <c>computePeak</c> &gt; <c>max</c>.
     /// </summary>
     [Theory]
     [InlineData(1)]
@@ -76,6 +79,8 @@ public sealed class AnalysisConcurrencyLimiterTests
         var hold = TimeSpan.FromSeconds(10);
         var limiter = new AnalysisConcurrencyLimiter(max, TimeSpan.FromSeconds(30));
         var observed = 0;
+        var inCompute = 0;
+        var computePeak = 0;
         var arrived = 0;
         var holdTimedOut = false;
         using var start = new Barrier(callers);
@@ -83,14 +88,29 @@ public sealed class AnalysisConcurrencyLimiterTests
 
         int Compute(int i)
         {
-            var now = limiter.Running;
-            InterlockedMax(ref observed, now);
+            // Bộ đếm riêng của test: số phép tính thật sự đang chạy chồng nhau (không dựa vào bộ đếm của limiter).
+            var now = Interlocked.Increment(ref inCompute);
+            InterlockedMax(ref computePeak, now);
+            InterlockedMax(ref observed, limiter.Running);
+            try
+            {
+                return Hold(i, now);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref inCompute);
+            }
+        }
+
+        int Hold(int i, int now)
+        {
             if (now >= max && !reachedMax.IsSet)
             {
                 // Chờ mọi người gọi đã vào RunAsync (họ chạy trên luồng riêng nên tới được), rồi giữ thêm 100 ms.
                 var deadline = Environment.TickCount64 + (long)hold.TotalMilliseconds;
                 while (Volatile.Read(ref arrived) < callers && Environment.TickCount64 < deadline) Thread.Sleep(1);
                 Thread.Sleep(100);
+                InterlockedMax(ref computePeak, Volatile.Read(ref inCompute));
                 InterlockedMax(ref observed, limiter.Running);
                 reachedMax.Set();
             }
@@ -116,6 +136,8 @@ public sealed class AnalysisConcurrencyLimiterTests
         Assert.False(Volatile.Read(ref holdTimedOut), $"Không đạt đủ {max} phép tính chạy đồng thời dù có {callers} người gọi cùng lúc.");
         Assert.Equal(max, limiter.Peak);
         Assert.Equal(max, observed);
+        Assert.Equal(max, computePeak);
+        Assert.Equal(0, Volatile.Read(ref inCompute));
         Assert.Equal(0, limiter.Running);
     }
 
