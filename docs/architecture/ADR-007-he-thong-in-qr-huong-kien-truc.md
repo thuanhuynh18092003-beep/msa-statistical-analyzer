@@ -2,12 +2,12 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | §1–§11: **APPROVED (hướng kiến trúc), Project Owner 07/12/2026, theo khuyến nghị.** Chỉ chốt **hướng**: xây trong solution này hay tách dịch vụ, và số phận repo `calibration-management-system`. **§12–§25 (thiết kế chi tiết, 26/12/2026, TASK-038 bước 2): Đề xuất (PROPOSED)**, chờ Project Owner duyệt cùng `docs/specs/SPEC-QR-PRINT-v1.0.md`. Không TASK triển khai nào được bắt đầu trước khi §12–§25 và đặc tả được duyệt |
+| Trạng thái | §1–§11: **APPROVED (hướng kiến trúc), Project Owner 07/12/2026, theo khuyến nghị.** Chỉ chốt **hướng**: xây trong solution này hay tách dịch vụ, và số phận repo `calibration-management-system`. **Phần C §26–§33 (bản đầu: tem web/PDF): Chấp nhận** theo quyết định Project Owner 26/12/2026 (dòng "Project Owner quyết định trực tiếp về TASK-038", `TASK-027_Quyet_dinh_Project_Owner.md`) cùng `SPEC-QR-PRINT` v1.1 (Đã duyệt). **Phần B §12–§25:** các mục dùng cho bản đầu là Chấp nhận (có sửa theo Phần C); các mục in trực tiếp (ZPL/TCP 9100, `PrintJobs`, worker, hàng đợi, tạm dừng, nhật ký in) là **Hoãn, giai đoạn sau**, xem bảng đầu Phần B. Phần C thắng khi khác Phần B |
 | Ngày đề xuất | 06/12/2026; bản chi tiết 26/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | CLAUDE.md "Giai đoạn sau: hệ thống in QR tự động khi kết quả đạt (cần đặc tả trước khi code)"; `D:\thuancoder\calibration-management-system\PROJECT_CONTEXT.md`. Bản chi tiết: `docs/specs/SPEC-QR-PRINT-v1.0.md`, `docs/statistical-methods/QR-PASS-CRITERIA-v1.0.md` (msa-statistician), `docs/operations/qr-printing-integration-notes.md` (security-devops), mã `main` = `d7f7f48` (chỉ đọc) |
 | Liên quan | ADR-002 (phê duyệt, quyền `qr.print`, kiểm toán), ADR-003 (outbox trong cùng CSDL, cổng ghi §4.5, run bất biến, token phân tích §4.1.1), ADR-004 (mạng tới máy in, IIS, sao lưu), ADR-005 (CSP), ADR-006 (thư viện mới, PDFsharp), TASK-038, TASK-041 (mẫu trigger chỉ thêm) |
-| Project Owner duyệt | 07/12/2026: duyệt **hướng** theo khuyến nghị. PO-Q1: hướng A (mô-đun trong solution này, outbox). PO-Q2: dừng/đóng băng `calibration-management-system`, không gộp mã. PO-Q3: đặc tả QR (TASK-038) song song với TASK-034/035, chỉ tài liệu. Thiết kế chi tiết vẫn chờ đặc tả TASK-038. |
+| Project Owner duyệt | 07/12/2026: duyệt **hướng** theo khuyến nghị. PO-Q1: hướng A (mô-đun trong solution này, outbox). PO-Q2: dừng/đóng băng `calibration-management-system`, không gộp mã. PO-Q3: đặc tả QR (TASK-038) song song với TASK-034/035, chỉ tài liệu. 26/12/2026: bản đầu **tạo tem trên web** (in bằng trình duyệt hoặc PDF), không gửi lệnh tới máy in; ZPL/TCP 9100 để giai đoạn sau; duyệt thư viện `Net.Codecrete.QrCodeGenerator` (PO-QR-25); giữ mặc định PO-QR-01..24. Hướng A vẫn giữ: outbox chỉ còn cần ở giai đoạn sau |
 
 ## 1. Bối cảnh
 
@@ -100,7 +100,29 @@ Chưa có thay đổi mã. Nếu Project Owner chọn hướng khác (B/C), ADR 
 
 ---
 
-# Phần B. Thiết kế chi tiết (bổ sung 26/12/2026, TASK-038 bước 2; Đề xuất)
+# Phần B. Thiết kế chi tiết (bổ sung 26/12/2026, TASK-038 bước 2)
+
+**Trạng thái từng mục sau quyết định Project Owner 26/12/2026** (bản đầu là tem web/PDF; Phần C là căn cứ triển khai):
+
+| Mục | Trạng thái | Ghi chú |
+|---|---|---|
+| §12 Phạm vi | Chấp nhận, có sửa | Bản đầu không có worker/outbox (§26) |
+| §13 Phân lớp | Chấp nhận, có sửa | Danh sách thành phần bản đầu ở §26.2 |
+| §14.1–§14.4 `QrEligibilityDecisions`, `QrApprovalEvents`, `Labels`, `LabelRevocations` | Chấp nhận, có sửa | §27 (thêm `LabelRenderEvents`; `TemplateVersion` = `web-v1`) |
+| §14.5–§14.7 `PrintJobs`, `PrintAttempts`, `PrintQueueControlEvents` | **Hoãn, giai đoạn sau** | Thêm bằng migration bổ sung riêng khi mở in trực tiếp |
+| §15 Ràng buộc | Chấp nhận, có sửa | §28 (bỏ dòng `PrintJobs`/`PrintAttempts`; "một tem đầu cho mỗi lần phê duyệt" chuyển sang `Labels`) |
+| §15.4 Run không có người chạy | Chấp nhận N0 | PO-QR-09: không in, không làm N1 |
+| §16 Trigger | Chấp nhận, có sửa | §28: 5 bảng × 3 trigger; trigger `PrintJobs` hoãn |
+| §17 Trạng thái lệnh in, tạm dừng, nhật ký in | **Hoãn, giai đoạn sau** | §29.4 thay bằng log có cấu trúc |
+| §18.1 Quy tắc giao dịch | Chấp nhận | Áp cho mở/tải tem (§29) |
+| §18.2 Phê duyệt | Chấp nhận, có sửa | §29.1: không ghi `PrintJobs`, không tín hiệu worker |
+| §18.3–§18.4 Worker, giám sát máy in | **Hoãn, giai đoạn sau** | |
+| §19 Thư viện QR | **Chấp nhận** (PO-QR-25) | Dùng cho cả SVG trang tem và PDF (§30) |
+| §20 Giao thức máy in, `Printing:*` | **Hoãn, giai đoạn sau** | Khóa `Qr:*` của bản đầu ở §31; `Printing:Lookup:BaseUrl` → `Qr:PublicBaseUrl` |
+| §21 Migration `AddQrPrinting` | Thay bằng §27.3 | `AddQrLabels` |
+| §22 Rollback | Thay bằng §32 | |
+| §23 Chia TASK | Thay bằng §33 | |
+| §24 Rủi ro | Giữ cho giai đoạn sau; rủi ro bản đầu ở §32.2 | |
 
 ## 12. Phạm vi và căn cứ của bản chi tiết
 
@@ -175,7 +197,7 @@ Trạng thái hiện tại của run = `Action` của dòng có `Sequence` lớn
 
 `Id`, `LabelId` (FK, **duy nhất**), `Scope` (`Label`/`Approval`), `ApprovalEventId?` (dòng `Revoked` khi `Scope=Approval`), `Reason`, `RevokedByUserId`, `RevokedAtUtc`.
 
-### 14.5 `PrintJobs` (outbox; cột định danh bất biến, cột trạng thái cập nhật có kiểm soát)
+### 14.5 `PrintJobs` (outbox; cột định danh bất biến, cột trạng thái cập nhật có kiểm soát) — Hoãn, giai đoạn sau
 
 | Nhóm | Cột |
 |---|---|
@@ -185,11 +207,11 @@ Trạng thái hiện tại của run = `Action` của dòng có `Sequence` lớn
 
 Lịch sử thay đổi trạng thái nằm ở `PrintAttempts` (lần gửi) và `AuditEvents` (thao tác người, sự kiện worker). Không có API xóa.
 
-### 14.6 `PrintAttempts` (chỉ thêm)
+### 14.6 `PrintAttempts` (chỉ thêm) — Hoãn, giai đoạn sau
 
 `Id`, `PrintJobId` (FK), `AttemptNumber` (duy nhất theo lệnh), `StartedAtUtc`, `FinishedAtUtc`, `PrinterKey`, `Endpoint` (`host:port` lấy từ cấu hình lúc gửi; không bí mật), `Outcome` (`Sent`, `NotConnected`, `PrinterNotReady`, `StatusUnreadable`, `PartialWrite`, `Interrupted`), `LabelBytesSent` (byte của tem, không tính lệnh hỏi trạng thái), `PayloadSha256`, `PrinterStatus?` (≤ 200, đã lọc), `EligibilityOutcome`, `ConfigFingerprint`, `ErrorCode?`.
 
-### 14.7 `PrintQueueControlEvents` (chỉ thêm)
+### 14.7 `PrintQueueControlEvents` (chỉ thêm) — Hoãn, giai đoạn sau
 
 `Id`, `Action` (`Pause`/`Resume`/`AutoPause`), `Reason`, `ActorUserId?` (null với `AutoPause`), `Evidence?` (JSON ≤ 2 KB: số mục nhật ký không khớp, mã lệnh), `OccurredAtUtc`.
 
@@ -233,7 +255,7 @@ Theo đúng mẫu `AnalysisRunTriggers` của TASK-041: thông điệp tiếng V
 - Test tập tên trigger (`FreshMigrate_HasExactlyAllGuardTriggers…`, hiện 17 tên) được cập nhật **bằng đúng** danh sách mới (17 + 22 = 39 tên). Migration sau này dựng lại bảng làm mất trigger thì test đỏ.
 - Giới hạn đã biết giữ nguyên như TASK-041: người có quyền ghi tệp vẫn `DROP TRIGGER` được; bảo vệ bằng quyền NTFS (ADR-004 §4.1 bảng thư mục, `deployment.md` §7.3).
 
-## 17. Trạng thái, chuyển trạng thái, tạm dừng
+## 17. Trạng thái, chuyển trạng thái, tạm dừng — Hoãn, giai đoạn sau
 
 ### 17.1 Bảng chuyển trạng thái `PrintJobs`
 
@@ -283,7 +305,7 @@ Pha 3 ghi, theo thứ tự: `QrEligibilityDecisions(Stage=Approve)` → `QrAppro
 
 Bốn mắt kiểm ở pha 1 **và** pha 3 (người chạy đọc từ run; người đề nghị đọc từ sự kiện `Requested`).
 
-### 18.3 Worker (`PrintDispatchHostedService` → `PrintDispatcher`)
+### 18.3 Worker (`PrintDispatchHostedService` → `PrintDispatcher`) — Hoãn, giai đoạn sau
 
 1. **Khởi động:** kiểm cấu hình; §17.3 bước 2–4; rồi vào vòng lặp. Đăng ký luôn (mọi `Mode`); khi `Mode ≠ RawTcp` vòng lặp chỉ làm việc hết hạn và giám sát.
 2. **Chọn lệnh:** mỗi `PrinterKey` một "làn" tuần tự (tối đa một kết nối mỗi máy in, [OPS] §2.5); lỗi một làn không chặn làn khác. Lệnh kế tiếp của làn: `Status IN (Queued, Waiting)`, `NextAttemptAtUtc ≤ now` (hoặc null), sắp theo `CreatedAtUtc`. Đánh thức bằng tín hiệu hoặc mỗi `Printing:Worker:PollIntervalSeconds`.
@@ -294,11 +316,11 @@ Bốn mắt kiểm ở pha 1 **và** pha 3 (người chạy đọc từ run; ng�
 7. **Một tiến trình:** dựa trên giả định ADR-003 §4.5.7 (IIS một worker process, tắt overlapped recycle). Không dùng khóa phân tán. `LeaseUntilUtc` chỉ để chẩn đoán (lệnh `Sending` quá lease hiện cảnh báo trên trang Hàng đợi in).
 8. **Thao tác người song song với worker:** mọi thao tác trên `PrintJobs` dùng `ConcurrencyToken` (EF) + trigger chuyển trạng thái. Xung đột → "Trạng thái lệnh in vừa thay đổi, hãy tải lại trang."
 
-### 18.4 Giám sát
+### 18.4 Giám sát — Hoãn, giai đoạn sau
 
 Bộ đếm và log có cấu trúc theo [OPS] §3.3. Thẻ sức khỏe riêng `print` (không thuộc `/healthz`; `/healthz` không đổi, AC-QR-28). Không lộ địa chỉ máy in trong phản hồi ẩn danh.
 
-## 19. Thư viện QR cho chế độ `File` (đánh giá theo ADR-006)
+## 19. Thư viện QR cho chế độ `File` (đánh giá theo ADR-006) — Chấp nhận (PO-QR-25, 26/12/2026); bản đầu dùng cho trang tem và PDF (§30)
 
 Đường `RawTcp` **không** cần thư viện: máy in tự vẽ QR bằng `^BQ` (ZPL). Chỉ PDF tem của chế độ `File` cần ma trận QR.
 
@@ -314,7 +336,7 @@ Bộ đếm và log có cấu trúc theo [OPS] §3.3. Thẻ sức khỏe riêng 
 
 Phiên bản và giấy phép trên là thông tin trang NuGet tại 26/12/2026 (NOT VERIFIED tại thời điểm cài đặt, phải kiểm lại).
 
-## 20. Giao thức máy in và cấu hình
+## 20. Giao thức máy in và cấu hình — Hoãn, giai đoạn sau (khóa bản đầu ở §31)
 
 - `RawTcp` + `Zpl` qua cổng 9100 ([OPS] K1, §1.1). Mẫu tem cố định trong mã, có phiên bản (`TemplateVersion`), tham số kích thước (mm) và DPI (203/300). Một tem một lệnh `^XA…^XZ`, `^PQ1`. Trường dữ liệu: chế độ ASCII lọc theo danh sách cho phép (ASCII in được trừ `^`, `~`, `\`; bỏ dấu tiếng Việt, `Đ`→`D`; cắt độ dài); chế độ Unicode dùng `^CI28` + `^FH` (mã hóa hex) cho mọi trường ([OPS] §2.4). QR: `^BQN,2,<độ phóng>` + `^FDMA,<URL>^FS` (mức sửa lỗi M, chế độ nhập tự động; URL viết hoa để mã hóa được bằng chế độ alphanumeric, QR nhỏ hơn). Cú pháp chính xác theo tài liệu ZPL của hãng; developer khẳng định bằng golden file, QC kiểm quét được trên máy thật (NOT VERIFIED tới TASK-047).
 - Hỏi trạng thái `~HS` trước khi gửi khi `StatusQuery=true`. Phản hồi không đọc được → `Waiting` với `StatusUnreadable` và Event Log gợi ý đặt `StatusQuery=false` cho model đó. Cờ trạng thái chỉ dùng: hết giấy, tạm dừng, mở đầu in, hết ribbon (NOT VERIFIED theo model).
@@ -323,14 +345,14 @@ Phiên bản và giấy phép trên là thông tin trang NuGet tại 26/12/2026 
 - `Disabled` (mặc định): không mở kết nối nào; lệnh mới ở `Held`.
 - Điều chỉnh bộ khóa [OPS] §3.4: thêm `Qr:Enabled` (mặc định `false`: ẩn và chặn ở máy chủ mọi handler đề nghị/phê duyệt/in, trả 404; tra cứu tem đã có vẫn chạy), `Printing:Label:TextMode` (`Ascii`/`Unicode`, mặc định `Ascii`), `Printing:Label:IncludeMetrics` (`true`), `Printing:File:FallbackEnabled` (`true`: in lại được chọn kênh Tệp khi `Mode=RawTcp`), `Printing:Journal:Path`, `Qr:Criteria:*` ([SPEC] §8), `Qr:Approval:*`. Mọi khóa kiểm lúc khởi động, lỗi nêu tên khóa, không in giá trị (ADR-004 §4.7).
 
-## 21. Migration
+## 21. Migration — Thay bằng §27.3 cho bản đầu; nội dung dưới đây áp cho giai đoạn sau (migration bổ sung riêng cho 3 bảng in)
 
 - Một migration bổ sung `AddQrPrinting` (TASK-044): `CREATE TABLE` 7 bảng §14, chỉ mục §15, 22 trigger §16. **Không** `ALTER`, `DROP`, dựng lại bảng cũ, không UPDATE dữ liệu. TASK-045/046 không cần migration (nếu phát sinh cột mới: migration bổ sung riêng, cột nullable).
 - `Down` (chỉ dùng trên bản sao, như mọi migration): gỡ trigger rồi bảng mới. Không có ở Production.
 - Nâng cấp: tự chạy khi khởi động như hiện nay; sao lưu "trước triển khai" bắt buộc (ADR-004 §4.8). Test nâng cấp từ CSDL có dữ liệu ở bản nghiệm thu mới nhất (AC-QR-14).
 - Cập nhật `deployment.md` §6.5.1 (bảng migration) và `backup-restore.md` §5 (hàng đợi in sau khôi phục): security-devops, trong TASK-044/045.
 
-## 22. Rollback
+## 22. Rollback — Thay bằng §32 cho bản đầu; R0 và phần hàng đợi áp cho giai đoạn sau
 
 | Mức | Cách | Hệ quả |
 |---|---|---|
@@ -339,7 +361,7 @@ Phiên bản và giấy phép trên là thông tin trang NuGet tại 26/12/2026 
 | R2 | Triển khai lại gói trước (ADR-004 §4.8) | Bảng mới bị bỏ qua (bản cũ không đọc); FK `RESTRICT` không ảnh hưởng vì bản cũ không xóa Study. Lệnh còn chờ không được gửi; khi nâng lại, lệnh quá hạn → `Failed`. Phải diễn tập trên bản sao (AC-QR-14) |
 | R3 | Khôi phục bản sao trước triển khai | Mất dữ liệu sau thời điểm sao lưu; nhật ký in ngoài CSDL làm hàng đợi tự tạm dừng (§17.3) |
 
-## 23. Chia TASK triển khai (đề xuất, **chưa giao**)
+## 23. Chia TASK triển khai (bản 26/12/2026 trước quyết định web/PDF) — **Thay bằng §33**, giữ để đối chiếu
 
 Điều kiện chung: Project Owner duyệt [SPEC], [CRIT] và §12–§25; TASK-033 không bị chặn bởi các TASK này (chúng là tính năng sau go-live, trừ TASK-043 làm được song song vì chỉ có Core).
 
@@ -353,7 +375,7 @@ Phiên bản và giấy phép trên là thông tin trang NuGet tại 26/12/2026 
 | (tùy PO-QR-04) | msa-statistician | SPEC-ARR-AGREEMENT v1.0 + kiểm chứng AR&R với dữ liệu nhà máy; sau đó TASK mở `Arr.Enabled` | – | PO-QR-04 |
 | (tùy PO-QR-09) | developer | Phương án N1 "nhận trách nhiệm run" (§15.4) | – | PO-QR-09 |
 
-## 24. Rủi ro
+## 24. Rủi ro (thiết kế đầy đủ; phần máy in áp cho giai đoạn sau, rủi ro bản đầu ở §32.2)
 
 | Rủi ro | Mức | Giảm thiểu |
 |---|---|---|
@@ -377,3 +399,161 @@ Câu hỏi riêng của bản chi tiết (ngoài [SPEC] §10): **PO-QR-26** ch�
 | Ngày | Người sửa | Mục | Nội dung | Loại |
 |---|---|---|---|---|
 | 26/12/2026 | solution-architect | Bảng trạng thái, §1 (ghi chú), §2 (ghi chú), §12–§25 (mới) | Bản chi tiết TASK-038 bước 2: lược đồ, trigger, trạng thái, worker, giao thức, thư viện QR, migration, rollback, chia TASK, xử lý Q9. §1–§11 giữ nguyên, chỉ thêm ghi chú | Bổ sung, Đề xuất |
+| 26/12/2026 | solution-architect | Bảng trạng thái, bảng đầu Phần B, tiêu đề §14.5–§14.7, §17–§24, Phần C §26–§33 (mới) | Theo quyết định Project Owner 26/12/2026: bản đầu là tem web/PDF. Phần C chấp nhận; các mục in trực tiếp của Phần B hoãn sang giai đoạn sau. Lược đồ bản đầu 5 bảng chỉ thêm, 15 trigger, migration `AddQrLabels`; chia lại TASK-043..047, TASK-048 (in trực tiếp) giai đoạn sau | Sửa, Chấp nhận (Phần C) |
+
+---
+
+# Phần C. Bản đầu: tem web/PDF (Chấp nhận, 26/12/2026)
+
+Căn cứ: quyết định Project Owner 26/12/2026; `SPEC-QR-PRINT` v1.1 (gọi tắt **[SPEC]**, Đã duyệt). Phần C là căn cứ triển khai TASK-043..047; khi khác Phần B thì Phần C thắng.
+
+## 26. Quyết định và phân lớp
+
+### 26.1 Quyết định
+
+1. Chế độ duy nhất của bản đầu: **tạo tem trên web**. Ứng dụng tạo bản ghi tem khi phê duyệt; người có `qr.print` mở trang tem để in bằng trình duyệt, hoặc tải PDF (khổ tem, A4) để in sau trên máy in bất kỳ. Ứng dụng **không** mở kết nối nào tới máy in.
+2. Không có outbox `PrintJobs`, worker `BackgroundService`, trạng thái gửi, tạm dừng hàng đợi, nhật ký in ngoài CSDL. Các mục đó hoãn (bảng đầu Phần B) và chỉ được thêm lại bằng migration **bổ sung** khi mở giai đoạn sau (TASK-048).
+3. Giữ nguyên: hướng A (§4); run bất biến (TASK-041); phê duyệt bốn mắt; tem bất biến; kiểm toán chỉ thêm; mọi bảng mới chỉ thêm, có trigger theo mẫu TASK-041/042.
+4. Không đổi CSDL: SQLite đủ. Mỗi lần phê duyệt ghi khoảng 5 dòng, mỗi lần mở tem 2 dòng; giao dịch ngắn qua cổng ghi; điều kiện đổi CSDL của ADR-003 §4.3 không bị kích hoạt.
+5. Thư viện mới duy nhất: `Net.Codecrete.QrCodeGenerator` (MIT, PO-QR-25), chỉ project Web tham chiếu. PDFsharp giữ 6.2.4.
+
+### 26.2 Phân lớp (thay §13 cho bản đầu)
+
+| Lớp | Thành phần |
+|---|---|
+| Core | `QrEligibilityService`, `QrCriteriaOptions`, `QrEligibilityResult`, `QrCriteriaFingerprint`, hằng mã quy tắc (như §13); quyền mới `qr.revoke` trong `Security/Permissions` + ánh xạ vai trò; kiểm mẫu mã tem `[A-Z2-7]{26}` (hàm thuần). Không tham chiếu EF, ASP.NET, thư viện QR |
+| Infrastructure | Entity + cấu hình EF 5 bảng §27; migration `AddQrLabels` + 15 trigger §28; `QrApprovalService` (đề nghị/rút/phê duyệt/từ chối/thu hồi phê duyệt, `QR-P-*`, bốn mắt); `LabelService` (tạo tem trong giao dịch phê duyệt, in lại, thu hồi tem, ghi lần mở/tải, đếm giới hạn); `LabelCodeGenerator` (`RandomNumberGenerator`, base32); `LabelContentBuilder` (bản chụp `ContentJson` theo [SPEC] §4.2 từ payload run và quyết định); kiểm cấu hình `Qr:*` lúc khởi động. Mọi ghi qua `AnalyzerDbContext` có interceptor cổng ghi; người thực hiện qua `ICurrentUser` |
+| Web | Khối "Tem QR" trên GR&R Kết quả; handler POST mở tem/tải PDF/in lại/thu hồi; trang tem; trang tra cứu `/q/{mã}`; `LabelQrRenderer` (ma trận QR → SVG và → hình vector PDF, dùng thư viện QR); `LabelPdfRenderer` (Reporting, PDFsharp 6.2.4, `Reports:FontPath`); stylesheet in (§30.2); tệp JS tĩnh nút In; khai báo quyền theo handler |
+
+## 27. Lược đồ bản đầu (chỉ thêm)
+
+Quy ước như §14: khóa `Guid` lưu TEXT; thời gian UTC; FK tới bảng cũ `ON DELETE RESTRICT`; cặp `GrrRunId`/`ArrRunId` với `CHECK ((GrrRunId IS NULL) <> (ArrRunId IS NULL))`. **Không thêm cột vào bảng cũ.** Cả 5 bảng đều chỉ thêm hoàn toàn (không có cột cập nhật được).
+
+### 27.1 Bốn bảng giữ từ §14 (có sửa)
+
+| Bảng | Như | Sửa cho bản đầu |
+|---|---|---|
+| `QrEligibilityDecisions` | §14.1 | `Stage` chỉ còn `Request`, `Approve`, `Reprint` (kết quả đánh giá lúc mở/tải tem ghi ở `LabelRenderEvents`, không ghi dòng quyết định) |
+| `QrApprovalEvents` | §14.2 | Không đổi |
+| `Labels` | §14.3 | `TemplateVersion` = `web-v1`. Thêm `QrPayload` (TEXT ≤ 200, URL đầy đủ chụp lúc tạo tem; QR mọi lần dựng lại dùng đúng chuỗi này, nên đổi `Qr:PublicBaseUrl` sau này không làm đổi QR của tem đã có). `ApprovalEventId` = lần phê duyệt đang hiệu lực (tem in lại cũng trỏ cùng lần phê duyệt). `ContentJson` theo [SPEC] §4.2, kết luận tiếng Việt có dấu |
+| `LabelRevocations` | §14.4 | Không đổi |
+
+### 27.2 Bảng mới `LabelRenderEvents` (chỉ thêm)
+
+| Cột | Ghi chú |
+|---|---|
+| `Id` | Guid |
+| `LabelId` | FK `Labels` RESTRICT |
+| `Format` | `Page` / `PdfLabel` / `PdfA4` (CHECK) |
+| `RenderedByUserId`, `RenderedByUserName` | Bản chụp tên như `AuditEvents` |
+| `RenderedAtUtc` | |
+| `EligibilityOutcome`, `CriteriaVersion`, `ConfigFingerprint` | Kết quả đánh giá lại lúc mở (chỉ `Eligible`/`RequiresConditionalApproval` vì bị từ chối thì không ghi) |
+| `LabelWidthMm`, `LabelHeightMm` | Kích thước dùng lúc dựng (cấu hình có thể đổi) |
+| `CorrelationId` | |
+
+Chỉ mục: `(LabelId)`; `(RenderedByUserId, RenderedAtUtc)` cho giới hạn 10 lần/giờ/người. Dùng đếm trên bảng (bền qua khởi động lại) thay bộ giới hạn trong bộ nhớ.
+
+### 27.3 Migration `AddQrLabels` (thay §21)
+
+- Một migration bổ sung (TASK-044): `CREATE TABLE` 5 bảng, chỉ mục §28, 15 trigger §28. **Không** `ALTER`, `DROP`, dựng lại bảng cũ, không UPDATE dữ liệu cũ. TASK-045/046 không cần migration; nếu phát sinh: migration bổ sung riêng, cột mới nullable.
+- Giai đoạn sau (TASK-048) thêm `PrintJobs`, `PrintAttempts`, `PrintQueueControlEvents` bằng migration bổ sung khác, FK tới `Labels`; không sửa 5 bảng này.
+- `Down` chỉ dùng trên bản sao. Nâng cấp tự chạy khi khởi động; sao lưu "trước triển khai" bắt buộc (ADR-004 §4.8). Test nâng cấp từ CSDL có dữ liệu ở bản nghiệm thu mới nhất (AC-QR-14).
+- Cập nhật `deployment.md` §6.5.1 (bảng migration, khóa `Qr:*`) và `backup-restore.md` §5 (tem sau khôi phục, [SPEC] §3.7): security-devops, TASK-047.
+
+## 28. Ràng buộc và trigger (thay §15, §16 cho bản đầu)
+
+| Bảng | Ràng buộc duy nhất / CHECK | Chống |
+|---|---|---|
+| `QrApprovalEvents` | `(GrrRunId, Sequence)` khi `GrrRunId` khác null; tương tự `ArrRunId` | Hai thao tác phê duyệt đồng thời trên cùng run |
+| `Labels` | `LookupCode`; `SupersedesLabelId` khi khác null; `ApprovalEventId` khi `SupersedesLabelId IS NULL` | Mã trùng; hai lần in lại song song cùng thay một tem; phê duyệt lặp sinh hai tem đầu (thay ràng buộc `PrintJobs` của §15) |
+| `LabelRevocations` | `LabelId` | Thu hồi hai lần |
+| `LabelRenderEvents` | `CHECK (Format IN ('Page','PdfLabel','PdfA4'))` | Giá trị lạ từ công cụ ngoài |
+| Bảng có cặp run | `CHECK ((GrrRunId IS NULL) <> (ArrRunId IS NULL))` | |
+
+Trigger: mỗi bảng trong `QrEligibilityDecisions`, `QrApprovalEvents`, `Labels`, `LabelRevocations`, `LabelRenderEvents` có `TR_<Bảng>_NoUpdate` (`BEFORE UPDATE` → luôn chặn), `TR_<Bảng>_NoDelete`, `TR_<Bảng>_NoReplace` (trùng `Id`, `NEW.rowid <> -1` và trùng rowid, hoặc trùng bất kỳ khóa duy nhất nào ở bảng trên, mô phỏng đúng collation và điều kiện lọc). Tổng **15 trigger**. Vì không có cột nào cập nhật được, `NoUpdate` chặn luôn `UPDATE OR REPLACE` (bài học QS-41-2). Test tập tên trigger sau migrate cập nhật **bằng đúng** danh sách mới (hiện 20 sau TASK-042, dự kiến 35; test là căn cứ, con số NOT VERIFIED tới khi developer làm).
+
+Bất biến "mỗi run tối đa một tem hiệu lực" ([SPEC] §3.2) kiểm trong giao dịch ghi (§29) và nhờ chỉ mục duy nhất trên `SupersedesLabelId`/`ApprovalEventId`; không viết bằng trigger.
+
+## 29. Giao dịch và cổng ghi (bản đầu)
+
+Áp nguyên §18.1 (ba pha; trong giao dịch ghi **cấm** gọi hàm quyết định Core, dựng nội dung, sinh QR, dựng HTML/PDF, I/O tệp, gọi mạng; so lại token phân tích, `IsArchived`, `Sequence`, thu hồi, dấu vân tay cấu hình ở pha 3). Mọi đường ghi mới có trong danh mục dây báo tĩnh (ADR-003 §4.5.8 mục 3).
+
+### 29.1 Phê duyệt (thay §18.2)
+
+Pha 1 đọc + đánh giá; pha 2 ngoài giao dịch: sinh `LookupCode`, `QrPayload`, `ContentJson`; pha 3 `BEGIN IMMEDIATE`: so lại, đếm số tem trong ngày cho `DisplayNumber`, ghi `QrEligibilityDecisions(Approve)` → `QrApprovalEvents(Approved)` → `Labels` → `AuditEvents` (`Qr.Approve`, `Label.Create`). Không có tín hiệu worker. Bốn mắt kiểm ở pha 1 và pha 3.
+
+### 29.2 Mở/tải tem
+
+POST (antiforgery, `qr.print`), theo `LabelId`.
+1. Pha 1: đọc tem, thu hồi, tem thay thế, sự kiện phê duyệt cuối, Study, payload run; đánh giá lại ([SPEC] §3.3). Không cho phép → trả lý do, không ghi.
+2. Pha 2 (ngoài giao dịch): dựng sẵn nội dung trong bộ nhớ: ma trận QR từ `QrPayload` → SVG (trang) hoặc byte PDF.
+3. Pha 3 giao dịch ngắn: so lại; đếm `LabelRenderEvents` của người này trong 60 phút; ≥ giới hạn → 429, không ghi; ghi `LabelRenderEvents` + `AuditEvents(Label.Render)`; commit.
+4. Trả nội dung đã dựng (`Cache-Control: no-store`). Dựng trước rồi mới ghi để lỗi dựng (ví dụ thiếu phông) không để lại sự kiện "đã mở" mà người dùng không nhận được tem.
+
+### 29.3 In lại và thu hồi
+
+- In lại: pha 3 kiểm tem cũ còn hiệu lực, số tem in lại của run trong 24 giờ < 3, của người này trong 60 phút < 10 (đếm trên `Labels`); ghi `QrEligibilityDecisions(Reprint)` → `Labels(SupersedesLabelId)` → `AuditEvents` (`Label.Reprint`, `Label.Create`).
+- Thu hồi tem: `LabelRevocations(Scope=Label)` + `Label.Revoke`. Thu hồi phê duyệt: `QrApprovalEvents(Revoked)` + `LabelRevocations(Scope=Approval)` cho mọi tem chưa thu hồi của lần phê duyệt + `Qr.ApprovalRevoke`, một giao dịch.
+
+### 29.4 Log có cấu trúc thay nhật ký in (thay §17.3)
+
+Sau commit tạo tem và mở/tải tem: một dòng Serilog mức Information (thư mục log ngoài CSDL, ADR-004 §4.5): sự kiện, `LabelId`, số tem, `LookupCode`, `RunId`, mã Study, dạng, thời điểm UTC. Không có giá trị đo. Chỉ dùng đối chiếu sau khôi phục ([SPEC] §3.7); không có cơ chế tự tạm dừng (không có hàng đợi). Log chỉ ghi sau commit, nên có thể thiếu dòng khi tiến trình dừng giữa commit và log: chấp nhận được vì mục đích là lập danh sách tem cần rà, không phải nguồn sự thật.
+
+## 30. Trang tem, PDF, QR (kỹ thuật)
+
+### 30.1 QR
+
+- Thư viện mã hóa `QrPayload` với mức sửa lỗi M, vùng trống 4 module. Trang tem: SVG đặt **trong** HTML của trang tem (không có endpoint ảnh QR riêng, để không có đường lấy QR mà không qua kiểm toán). SVG chỉ dùng thuộc tính trình bày (`fill`, `viewBox`, `d`…), không thuộc tính `style`; nếu đầu ra SVG có sẵn của thư viện chứa `style` thì tự dựng `<path>` từ `GetModule(x, y)`. PDF: mỗi module (hoặc mỗi đoạn module liền nhau) là một hình chữ nhật vector `XGraphics`.
+- Không sinh QR trong trình duyệt, không ghi ảnh lên đĩa, không gọi dịch vụ ngoài (AC-QR-43).
+
+### 30.2 Khổ in `@page` dưới CSP chặt
+
+- Khuyến nghị: stylesheet do máy chủ sinh (ví dụ `GET /labels/print.css`), nội dung `@page { size: <W>mm <H>mm; margin: 0 }` và các lớp bố cục tính từ `Qr:Label:*` đã kiểm lúc khởi động (chỉ số, `CultureInfo.InvariantCulture`), `Content-Type: text/css; charset=utf-8`, `X-Content-Type-Options: nosniff`, sau FallbackPolicy. Nạp bằng `<link rel="stylesheet">` từ cùng nguồn nên hợp `style-src 'self'`, không cần nới CSP.
+- Phương án thay thế chấp nhận được: danh sách khổ cố định trong CSS tĩnh. Developer chọn và ghi lý do trong báo cáo TASK-045.
+- `@page size` được Edge/Chrome hỗ trợ; Firefox và driver máy in tem: NOT VERIFIED. PDF khổ tem là đường dự phòng khi trình duyệt in sai khổ.
+
+### 30.3 Trang tem là kết quả POST
+
+- Trang tem trả về trực tiếp từ POST (không chuyển hướng sang GET có mã tem). Tải lại trang làm trình duyệt hỏi gửi lại biểu mẫu; gửi lại là một lần mở mới (kiểm toán, tính giới hạn). Ghi trong hướng dẫn người dùng (technical-writer).
+- PDF: `Content-Disposition: attachment`, tên tệp ASCII an toàn.
+
+## 31. Cấu hình (thay §20 cho bản đầu)
+
+Danh sách khóa và mặc định: [SPEC] §8. `Qr:Enabled=false` mặc định tới khi có `Qr:PublicBaseUrl` với tên DNS cố định của nhà máy (PO-QR-27, nay không còn chờ máy in). Kiểm lúc khởi động khi `Qr:Enabled=true`: `Qr:PublicBaseUrl`, `Qr:Label:*` và kích thước module QR ([SPEC] §4.4). **Không** thêm khóa `Printing:*` ở bản đầu.
+
+## 32. Rollback, rủi ro
+
+### 32.1 Rollback (thay §22)
+
+| Mức | Cách | Hệ quả |
+|---|---|---|
+| R1 | `Qr:Enabled=false` (biến môi trường App Pool, khởi động lại) | Tắt đề nghị/phê duyệt/mở tem/in lại/thu hồi; dữ liệu giữ nguyên; tra cứu tem đã có vẫn chạy |
+| R2 | Triển khai lại gói trước (ADR-004 §4.8) | 5 bảng mới bị bỏ qua (bản cũ không đọc); trigger mới không chạm bảng cũ; FK `RESTRICT` không ảnh hưởng vì bản cũ không xóa Study (và TASK-042 đã chặn `DELETE` Study). Tem đã dán tra cứu không được cho tới khi nâng lại (bản cũ không có `/q/`). Diễn tập trên bản sao (AC-QR-14) |
+| R3 | Khôi phục bản sao trước triển khai | Mất tem tạo sau thời điểm sao lưu; đối chiếu log §29.4 |
+
+### 32.2 Rủi ro bản đầu
+
+| Rủi ro | Mức | Giảm thiểu |
+|---|---|---|
+| Nhiều bản giấy cùng mã tem (mở/tải nhiều lần) | Trung bình | Mỗi lần mở ghi `LabelRenderEvents` + kiểm toán; giới hạn 10/giờ/người; trang tra cứu hiện số lần mở/tải; in lại tạo tem mới và đánh dấu tem cũ "Đã thay thế". Không chặn được bằng phần mềm |
+| In sai tỉ lệ làm QR khó quét | Trung bình | Cảnh báo trên trang tem; PDF đúng mm; kiểm module ≥ 0,5 mm lúc khởi động; AC-QR-40; máy in thật NOT VERIFIED (AC-QR-35) |
+| Tên DNS trong QR đổi làm tem cũ hỏng | Trung bình | `Qr:Enabled=false` tới khi có tên DNS cố định (alias); `QrPayload` chụp lúc tạo tem; giữ tên cũ như alias nếu buộc phải đổi |
+| Tem tạo sau bản sao lưu mất bản ghi | Thấp | Log §29.4, quy trình `backup-restore.md` §5 |
+| Thiết bị quét không tin CA nội bộ / không vào được mạng máy chủ | Trung bình | Kiểm ở TASK-047 trên staging; NOT VERIFIED tới lúc đó |
+| In tem "đạt" cho kết quả không còn đúng | Cao | Đánh giá lại ở mọi lần mở/tải và in lại (§29.2); so token ở pha 3 |
+| Sửa/xóa hồ sơ tem bằng công cụ ngoài | Thấp | 15 trigger §28; quyền NTFS (giới hạn đã biết như TASK-041) |
+
+## 33. Chia TASK triển khai (thay §23; Chấp nhận cùng [SPEC] v1.1, chờ giao)
+
+Mỗi TASK: một developer làm, một vòng QC; quy tắc chung CLAUDE.md. Chi tiết và thứ tự đề xuất: `docs/architecture/TASK-027-remaining-plan.md` §3 (TASK-043..048) và §4.
+
+| TASK | Phạm vi | AC ([SPEC] §9) | Phụ thuộc | Vai trò |
+|---|---|---|---|---|
+| TASK-043 | Core: hàm quyết định, tùy chọn tiêu chí, dấu vân tay, mã quy tắc, quyền `qr.revoke` (hằng + ánh xạ), test theo fixture [CRIT] §9. Không DB, không UI | 01–05 | [CRIT] được ghi APPROVED | developer; qc-tester (+ msa-statistician đối chiếu fixture) |
+| TASK-044 | Lược đồ + phê duyệt + tạo bản ghi tem: migration `AddQrLabels` (5 bảng, 15 trigger); `QrApprovalService`; `LabelCodeGenerator`, `LabelContentBuilder`; tạo tem trong giao dịch phê duyệt; `Qr:Enabled`, `Qr:PublicBaseUrl`, `Qr:Criteria:*`, `Qr:Approval:*` kiểm khởi động; khối "Tem QR" tối thiểu (đánh giá, trạng thái phê duyệt, nút Đề nghị/Rút/Phê duyệt/Từ chối, danh sách tem chỉ có số tem) | 06–14, 17 (phần phê duyệt), 22 (phần phê duyệt) | TASK-043 | developer; qc-tester |
+| TASK-045 | Tem hiển thị: thư viện QR (CPM, lock file, SCA); `LabelQrRenderer`, `LabelPdfRenderer`; trang tem, PDF khổ tem, PDF A4; stylesheet `@page`; JS nút In; POST mở/tải tem + `LabelRenderEvents` + giới hạn; `Qr:Label:*` kiểm khởi động; nút "Mở tem"/"Tải PDF" trên khối "Tem QR" | 17 (`Label.Render`), 22 (phần mở tem), 23, 31, 33, 39–43 | TASK-044 | developer; qc-tester (giải mã QR độc lập) |
+| TASK-046 | Tra cứu, in lại, thu hồi, hoàn thiện kiểm toán và giao diện: `/q/{mã}`; in lại; thu hồi tem và thu hồi phê duyệt (`qr.revoke`); khối "Tem QR" đầy đủ; bộ lọc nhật ký kiểm toán; E2E không cần máy in; hướng dẫn người dùng | 16, 17 (phần còn lại), 18, 22 (phần còn lại), 29, 32, 34 | TASK-045 | developer; qc-tester; technical-writer |
+| TASK-047 | Môi trường thật bản web: trên staging với tên DNS và chứng chỉ thật, in trên máy in có sẵn, quét bằng thiết bị xưởng; diễn tập khôi phục có tem; cập nhật `deployment.md` (khóa `Qr:*`, migration) và `backup-restore.md` §5 | 35, 38 | TASK-046; TASK-033 (staging); tên DNS cố định | security-devops (chủ trì); qc-tester |
+| TASK-048 (giai đoạn sau, **chưa giao**) | In trực tiếp: `PrintJobs`/`PrintAttempts`/`PrintQueueControlEvents` (migration bổ sung), worker, ZPL qua TCP 9100, `Uncertain`, tạm dừng, nhật ký in, trang Hàng đợi in, tường lửa, máy in thật. Rà lại Phần B §14.5–§14.7, §16–§18, §20 trước khi giao; có thể tách nhỏ như TASK-045/046/047 của bản 1.0 | 15, 19–21, 24–28, 30, 36, 37 (Phụ lục A [SPEC]) | TASK-047; máy in thật; 15 thông tin nhà máy; PO-QR-20/21/28 | developer; security-devops; qc-tester |
+
+Ngoài chuỗi trên, không đổi: SPEC-ARR-AGREEMENT (PO-QR-04, msa-statistician) khi Project Owner mở việc; N1 "nhận trách nhiệm run" không làm (PO-QR-09).
