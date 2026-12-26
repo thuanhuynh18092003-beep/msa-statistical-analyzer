@@ -1,7 +1,11 @@
-# Sao lưu và khôi phục CSDL SQLite (BẢN NHÁP)
+# Sao lưu và khôi phục CSDL SQLite
 
-> security-devops, TASK-027, 05/12/2026. Chưa được duyệt. Quy trình đã diễn tập trên CSDL cô lập ở máy phát triển;
-> **NOT VERIFIED** trên máy chủ nhà máy.
+> **Trạng thái: bản chính thức — chờ Project Owner duyệt** (security-devops, TASK-033, 27/12/2026). Thay bản nháp TASK-027.
+> TASK-033: tác vụ Task Scheduler tạo bằng `scripts\deploy\Register-MsaBackupTasks.ps1` (mục 3.1), kiểm sao lưu hằng ngày bằng
+> `Test-MsaBackupStatus.ps1` (mục 3.2), khôi phục kèm quay phiên bản bằng `Invoke-MsaRollback.ps1` (mục 5.1), kết quả diễn tập và RTO đo được (mục 6).
+> Máy chủ nhà máy, tài khoản dịch vụ, lịch chạy đủ 1 tuần, NAS: **NOT VERIFIED**.
+>
+> Lịch sử: security-devops, TASK-027, 05/12/2026 (bản nháp đầu, diễn tập trên CSDL cô lập ở máy phát triển).
 >
 > Cập nhật 21/12/2026 (developer, TASK-032, chờ Independent QC): công cụ chính thức `tools\MSA.Backup` (ADR-004 §4.7, PO-T7) thay cho
 > `sqlite3.exe`; lịch/giữ lại/RPO/RTO theo PO-T3 đã duyệt; mục 2–5 viết lại. Lịch Task Scheduler, NAS, giám sát: **NOT VERIFIED** (TASK-033).
@@ -94,6 +98,22 @@ Remove-Item 'D:\Apps\MSA\current\app_offline.htm'
 
 ### 3.1 Tạo tác vụ Task Scheduler (DEV-FIX-032A, SR-032-09; **NOT VERIFIED** trên máy chủ thật)
 
+**Cách chính (TASK-033):** `scripts\deploy\Register-MsaBackupTasks.ps1` tạo đủ 5 tác vụ dưới `\MSA\` từ XML, đúng các yêu cầu dưới đây:
+`Backup-Intraday` (10:00, 14:00, 18:00, 22:00, giữ 7 ngày), `Backup-Daily` (23:30, `--checkpoint`, 14 bản), `Backup-Weekly` (23:45 Chủ nhật, 8 bản),
+`Backup-Monthly` (23:50 ngày 1, 12 bản), `Backup-Verify` (06:30, `Test-MsaBackupStatus.ps1`, mục 3.2). Mỗi XML được kiểm bằng COM
+`Schedule.Service` trước khi đăng ký; `-ExportXmlPath <thư mục>` chỉ xuất XML (IT duyệt), `-WhatIf` in kế hoạch, `-Unregister` gỡ.
+Đường dẫn có dấu cách được đặt trong nháy kép. Mật khẩu tài khoản sao lưu chỉ hỏi lúc chạy (`Get-Credential`), không lưu.
+
+```powershell
+cd D:\Apps\MSA\ops
+.\Register-MsaBackupTasks.ps1 -Account 'MIEN\svc-msa-backup' -BackupToolPath D:\Apps\MSA\tools\MSA.Backup\MSA.Backup.exe `
+   -DatabasePath D:\MSAData\msa-analyzer.db -BackupDir E:\MSABackup -VerifyScriptPath D:\Apps\MSA\ops\Test-MsaBackupStatus.ps1
+```
+
+Diễn tập TASK-033: XML 5 tác vụ hợp lệ (`LogonType Password`, `RunLevel LeastPrivilege`, `MultipleInstancesPolicy IgnoreNew`,
+`ExecutionTimeLimit PT1H`, `StartWhenAvailable`); `-WhatIf` in 4 dòng "What if"; **không đăng ký** trên máy phát triển (thay đổi hệ thống), số tác vụ
+`\MSA\` trước và sau = 0. Cách tạo tay bằng `New-ScheduledTask*` bên dưới giữ để tham khảo.
+
 Yêu cầu chung cho mọi tác vụ:
 
 - Tài khoản dịch vụ sao lưu riêng (không dùng tài khoản cá nhân), có quyền **"Log on as a batch job"** (`secpol.msc` → Local Policies →
@@ -123,6 +143,13 @@ Start-ScheduledTask -TaskName 'MSA\Backup-Intraday'; Get-ScheduledTaskInfo -Task
 3 = lỗi khi chạy; 267014 = bị dừng vì quá 1 giờ). Bật "Enable All Tasks History" trong Task Scheduler, rồi cho công cụ giám sát theo dõi nhật ký
 `Microsoft-Windows-TaskScheduler/Operational`: Event ID **201** (Action completed) có trường `ResultCode` khác 0, ID **322** (không chạy vì tác vụ trước
 còn chạy), ID **329** (bị dừng vì quá thời gian). Song song, cảnh báo khi `backup-log.txt` có dòng `LOI` mới hoặc bản `OK` mới nhất cũ hơn 4 giờ trong ca.
+
+### 3.2 Kiểm sao lưu hằng ngày: `Test-MsaBackupStatus.ps1` (TASK-033)
+
+Tác vụ `Backup-Verify` 06:30 (hoặc chạy tay) đọc `backup-log.txt`, lấy bản `OK` mới nhất và kiểm: tuổi ≤ `-MaxAgeHours` (mặc định 24), SHA-256 của tệp
+khớp cả nhật ký và `.sha256`, `MSA.Backup verify` mã 0, không có dòng `LOI`/`CẢNH BÁO` trong `-LookbackHours`. Mã 0 đạt, 1 không đạt; với
+`-EventLogSource MSA.Monitor` ghi Event Log 3300/3301 ([monitoring.md](monitoring.md)). Diễn tập: dương tính mã 0; sửa `.sha256`, đặt ngưỡng tuổi
+0,001 giờ, ghi đè 40 KB giữa tệp bản sao → đều mã 1 với lý do đúng.
 
 ## 4. Kiểm tra mỗi bản sao (tự động trong `backup`, chạy tay bằng `verify`)
 
@@ -192,6 +219,18 @@ Số dòng không được giảm bất thường so với bản trước, vì �
 7. Ghi biên bản: lý do, bản sao dùng (tên, SHA-256), khoảng dữ liệu bị mất (từ thời điểm sao lưu tới sự cố), thời gian khôi phục (so với RTO 1 giờ),
    người thực hiện. Thư mục `_before_restore_*` giữ tới khi xác nhận không cần.
 
+- **BUG-045 (S4, OPEN):** nếu tài khoản chạy `restore` bị ACE Deny quyền xóa trong `D:\MSAData`, tệp tạm `msa-analyzer.db.restoring` có thể còn sót
+  (chứa toàn bộ dữ liệu). Sau mỗi lần khôi phục kiểm `Get-ChildItem D:\MSAData -Filter *.restoring`; có thì xóa bằng tài khoản Administrator.
+- Trên **IIS Express** (chỉ dùng cho diễn tập), đặt `app_offline.htm` làm `iisexpress.exe` tự thoát sau ~2 s (đã checkpoint WAL). Trên IIS thật, `app_offline.htm`
+  chỉ dừng ứng dụng, worker process/App Pool vẫn còn (NOT VERIFIED); `Invoke-MsaRollback.ps1`/`Deploy-MsaRelease.ps1` dừng hẳn App Pool.
+
+### 5.1 Khôi phục kèm quay phiên bản (TASK-033)
+
+Khi phải khôi phục bản `predeploy` vì bản mới làm hỏng dữ liệu: `scripts\deploy\Invoke-MsaRollback.ps1 -RestoreBackup <bản sao> -ConfirmDataLoss -ToVersion <bản trước>`
+làm bước 2–5 ở trên (dừng App Pool, `MSA.Backup restore` phải mã 0, đổi `current`, tạo `App_Data` rỗng, khởi động, `/healthz` 200, kiểm ứng dụng ghi đúng CSDL)
+và ghi `deploy-log.txt`. Thiếu `-ConfirmDataLoss` → từ chối, không đổi gì. Script **không** làm bước 4 (kiểm quyền NTFS của tệp CSDL sau khôi phục),
+bước 6 (kiểm chức năng ngoài `/healthz`) và bước 7 (biên bản): ba bước này vẫn làm tay (QS-33-7). Xem [runbook-trien-khai.md](runbook-trien-khai.md) §6.
+
 ## 6. Diễn tập khôi phục
 
 - Diễn tập hằng quý trên một máy hoặc thư mục cô lập, không bao giờ trên CSDL đang dùng.
@@ -205,3 +244,23 @@ Số dòng không được giảm bất thường so với bản trước, vì �
 - Kiểm chứng tự động của TASK-032 (máy phát triển, CSDL tạm cô lập): test `BackupRestoreEndToEndTests` chạy `MSA.Backup` như tiến trình riêng
   trong lúc ứng dụng nhận ghi qua HTTP → bản sao `integrity_check=ok`; khôi phục bị từ chối khi ứng dụng còn chạy; sau khi dừng, khôi phục và chạy
   lại ứng dụng trên bản khôi phục (`/healthz`, `/Studies`, `/Dashboard`, tạo Study mới đều đạt). Số liệu đo thời gian: báo cáo TASK-032.
+
+### 6.1 Diễn tập TASK-033 (27/12/2026, máy phát triển, IIS Express in-process HTTPS, bản `main` = `83cf76e`)
+
+CSDL diễn tập: bản sao CSDL QC-TASK-022 đã nâng cấp qua `accept/TASK-041` lên `main` (14 migration, 20 trigger, ~106 MB, chế độ WAL như CSDL thật),
+trong thư mục tạm. Bằng chứng: `Report_progress\TASK-033\Test_Evidence\backup\`.
+
+| Bước | Kết quả |
+|---|---|
+| B1 Sao lưu trực tuyến `daily --checkpoint` khi đang ghi (Kỹ sư MSA lưu + phân tích mỗi 1 s) | Mã 0, 1.619 ms công cụ / 1.752 ms toàn lệnh, 106.078.208 B, `integrity_check=ok`, `foreign_key_check=0`; `-wal` 1,1 MB → 0 sau checkpoint; tải ghi 29 lưu + 29 phân tích, 0 lỗi, max 67 ms (không bị chặn) |
+| B1a (lượt đầu) | Bộ tạo tải không giãn nhịp chạm giới hạn 300 yêu cầu/phút/người → 429; bản sao vẫn đạt (2.136 ms). Ghi nhận để biết giới hạn tần suất áp cả cho tải tự động |
+| B2 `verify` | Mã 0, "KẾT QUẢ: HỢP LỆ", SHA-256 khớp `.sha256` |
+| B3 `restore` khi ứng dụng chạy | Mã 3 "CSDL đang được mở bởi tiến trình khác … Dừng ứng dụng … rồi chạy lại", CSDL không đổi |
+| B4 Khôi phục có đo giờ (dừng → `restore` → khởi động → `/healthz` → kiểm chức năng hộp đen) | `restore` mã 0 (gồm kiểm tra, giữ CSDL cũ trong `_before_restore_*`); `/healthz` 200 sau 24,8 s; kiểm chức năng đạt sau **38,1 s** (RTO kỹ thuật, mục tiêu ≤ 1 giờ). Dữ liệu sau thời điểm sao lưu mất đúng như dự kiến (131 → 112 run GR&R) |
+| B5 Xoay vòng 1 tuần (tệp giả có dấu thời gian 10 ngày intraday × 4, 20 ngày daily) | Sau một lần `intraday --keep 7` và `daily --keep 14`: còn 25 intraday (6 ngày × 4 + bản mới), 14 daily, 0 `.sha256` mồ côi |
+| B6 `Test-MsaBackupStatus.ps1` | Mục 3.2 |
+| B7 XML tác vụ | Mục 3.1 |
+| Rollback B (khôi phục `predeploy` + bản trước) | 14 s, khôi phục 5,3 s; số dòng, migration (13), trigger (17) về đúng trạng thái trước triển khai; chế độ WAL giữ nguyên ([runbook-trien-khai.md](runbook-trien-khai.md) §6) |
+
+RTO đo trên máy phát triển với CSDL ~106 MB, không gồm thời gian quyết định khôi phục, tìm bản sao, chép từ NAS và kiểm bằng tay của người dùng.
+Trên máy chủ thật đo lại theo [go-live-checklist.md](go-live-checklist.md) mục D.

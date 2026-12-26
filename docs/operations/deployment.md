@@ -1,6 +1,16 @@
-# Triển khai MSA Statistical Analyzer (BẢN NHÁP)
+# Triển khai MSA Statistical Analyzer
 
-> security-devops, TASK-027, 05/12/2026. Chưa được duyệt. Mục **[Cần ADR]** chưa được phép triển khai.
+> **Trạng thái: bản chính thức — chờ Project Owner duyệt** (security-devops, TASK-033, 27/12/2026). Thay bản nháp TASK-027.
+> Phương án lưu trữ đã có ADR-004 (APPROVED 07/12/2026): IIS in-process, một App Pool một tiến trình; bỏ nhãn "Cần ADR" ở mục 7 và 9.
+> TASK-033 thêm bộ script `scripts\deploy` và sổ tay [runbook-trien-khai.md](runbook-trien-khai.md), [go-live-checklist.md](go-live-checklist.md),
+> [monitoring.md](monitoring.md), [thong-tin-can-nha-may.md](thong-tin-can-nha-may.md); §6.5.2 khớp ADR-004 §4.7 mục 9; §7.2 thêm `preloadEnabled`;
+> §7.3 thêm `App_Data` rỗng (F-033-01); §8.3 mới (Host rỗng/sai dạng, QS-3/QS-4 của QC-TASK-039); §10 thêm mục; §10a kết quả diễn tập và
+> đối chiếu ADR-004 §9. Phần cần máy chủ thật vẫn **NOT VERIFIED** (§10a).
+>
+> Cập nhật 27/12/2026 (security-devops, DEV-FIX-069, chờ Independent QC): §7.3 bỏ kế thừa ACL ở `D:\Apps\MSA` và đặt ACL tường minh
+> (BUG-070), ghi rõ cách né tạm BUG-067 bỏ được khi nào; §10 thêm mục kiểm ACL gói (H-35..H-37) và `.pdb` ở cả gói `MSA.Backup` (BUG-072).
+>
+> Lịch sử: security-devops, TASK-027, 05/12/2026 (bản nháp đầu).
 >
 > Cập nhật 06/12/2026 (developer, DEV-FIX-027A, chờ Independent QC): mục 2, 4, 6, 8, 10 được chỉnh cho khớp thay đổi mã
 > SP-03, SP-07, SP-09, SP-10, SP-14. Các phần khác giữ nguyên bản nháp của security-devops.
@@ -381,7 +391,8 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   - **Thông điệp lỗi không in giá trị** (DEV-FIX-057, BUG-058; ADR-004 §4.7 mục 4): thông điệp lỗi dòng lệnh chỉ nêu tên tham số hoặc khóa (phần trước `=`), không in
     giá trị (mật khẩu, chuỗi kết nối). Đối số không có tiền tố `--` được nêu theo vị trí và độ dài, ví dụ
     `Tham số không hợp lệ: đối số thứ 6 không có tiền tố -- (17 ký tự, không in nội dung vì có thể là mật khẩu).`; đối số dạng `tên=giá trị` thì chỉ in `tên=…`.
-    Giá trị trong thông điệp cấu hình sai được thay bằng `'…'`. Ứng dụng **không** nhận mật khẩu trên dòng lệnh (`--password` → mã 2).
+    Giá trị trong câu chính được thay bằng `'…'`; phần chi tiết có thể chứa đường dẫn hoặc giá trị không bí mật, không bao giờ chứa mật khẩu
+    (ADR-004 §4.7 mục 8–9, BUG-060: phần chi tiết .NET đặt sau câu chính, trong ngoặc). Ứng dụng **không** nhận mật khẩu trên dòng lệnh (`--password` → mã 2).
   - Khóa ứng dụng khác (`Authentication:*`, `RateLimiting:*`, `Kestrel:*`, `Reports:*`, `Hsts:*`, `Cookies:*`, `AllowedHosts`…) không ảnh hưởng tới lệnh nên không được nhận trên dòng lệnh của lệnh;
     nếu cần thì đặt qua biến môi trường.
   - **Ranh giới:** danh sách trắng chỉ áp cho lệnh một lần (`create-admin`, `recompute-study-status`). Khởi động ứng dụng web bình thường (không có tên lệnh) vẫn nhận mọi khóa cấu hình như trước.
@@ -409,7 +420,10 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   3. còn lại: lệnh hỏi "Mật khẩu:" và "Nhập lại mật khẩu:" trên console, không hiện ký tự. Hai lần khác nhau → mã 2.
 
   Mật khẩu theo chính sách ADR-002 §4.5: tối thiểu 10 ký tự, không trùng tên đăng nhập. Không ghi mật khẩu vào script, lịch sử lệnh hay biên bản.
-- **Mã thoát:** `0` đã tạo; `2` tham số, giá trị cấu hình (DEV-FIX-057) hoặc mật khẩu không hợp lệ, mật khẩu nhập lại không khớp, tên đăng nhập đã tồn tại; `1` lỗi khác (ví dụ không mở được CSDL; thông điệp "Không tạo được tài khoản Quản trị: …" kèm chi tiết .NET, ADR-004 §4.7).
+- **Mã thoát:** `0` đã tạo; `2` tham số, giá trị cấu hình (DEV-FIX-057) hoặc mật khẩu không hợp lệ, mật khẩu nhập lại không khớp, tên đăng nhập đã tồn tại; `1` lỗi khác (ví dụ không mở được CSDL; câu chính tiếng Việt "Không tạo được tài khoản Quản trị: …", sau đó là chi tiết .NET, ADR-004 §4.7).
+- **Script:** `Deploy-MsaRelease.ps1 -CreateAdminUserName … [-CreateAdminDisplayName …]` chạy lệnh này đúng lúc (App Pool đã dừng, sau khi đổi `current`), truyền
+  `--environment Production` và chuỗi kết nối, mật khẩu qua stdin (hỏi bằng `Read-Host -AsSecureString` hoặc tham số `SecureString`; không đặt
+  `MSA_ADMIN_PASSWORD`, che trong nhật ký) ([runbook-trien-khai.md](runbook-trien-khai.md) §5). Diễn tập TASK-033: mã 0 sau 2,1 s trên CSDL 105 MB bản 6 migration.
 - Thành công: lệnh in số Quản trị đang hoạt động. Còn một Quản trị thì in khuyến nghị tạo thêm ít nhất một tài khoản Quản trị (ADR-002 §6). Lệnh thoát ngay, không mở cổng HTTP.
 - **Tài khoản phải đổi mật khẩu ở lần đăng nhập đầu.** Trước khi đổi, mọi thao tác POST ngoài trang đổi mật khẩu bị từ chối (403).
 - Dùng lại khi quên mật khẩu Quản trị: tạo **thêm** một Quản trị với tên mới (lệnh không đặt lại mật khẩu của tài khoản có sẵn), đăng nhập, rồi xử lý tài khoản cũ trên trang Quản trị người dùng.
@@ -491,7 +505,11 @@ Trình tự:
    Kiểm dòng `CSDL:` và đường dẫn trong câu "Sẽ tính lại trạng thái … Study trong CSDL …" trùng bước 2, rồi gõ `CO` → mã 0, số Study "đã đổi" khớp bước 2.
 5. Khởi động App Pool, mở Dashboard và trang chi tiết các Study vừa đổi: trạng thái khớp bước 4, không còn cảnh báo "lỗi thời"; `/Audit` có sự kiện "Tính lại trạng thái nghiên cứu (công cụ)".
 
-## 7. Phương án lưu trữ ứng dụng **[Cần ADR]**
+## 7. Phương án lưu trữ ứng dụng (ADR-004: IIS in-process)
+
+> ADR-004 (APPROVED 07/12/2026, PO-T1) chọn **IIS in-process** trên một máy chủ Windows; không cho IIS thì Windows Service + Kestrel (phương án C).
+> Docker không dùng ở giai đoạn này. Bảng so sánh dưới đây giữ lại để tham khảo. Dựng máy chủ bằng `scripts\deploy\Install-MsaIisServer.ps1`
+> ([runbook-trien-khai.md](runbook-trien-khai.md) §4): script làm đúng các mục 7.1–7.3 và gắn chứng chỉ.
 
 | Tiêu chí | IIS (Windows Server) | Docker (Linux container) |
 |---|---|---|
@@ -513,7 +531,11 @@ Gói publish có `web.config` (nguồn: `src\MSA.Analyzer.Web\web.config`): ANCM
 `arguments=".\MSA.Analyzer.Web.dll"`, `stdoutLogEnabled="false"`; `requestFiltering removeServerHeader="true"` với
 `requestLimits maxAllowedContentLength="30000000"` (bằng trần cứng của ứng dụng); bỏ `X-Powered-By`. Không có header bảo mật (ứng dụng tự phát)
 và không có biến môi trường (đặt ở cấp App Pool/`applicationHost.config`, vì `web.config` bị thay mỗi lần chép gói).
-`removeServerHeader` cần IIS 10 trở lên. **NOT VERIFIED:** chưa chạy trên IIS thật (TASK-033).
+`removeServerHeader` cần IIS 10 trở lên. Kiểm tĩnh bằng `scripts\deploy\Test-MsaPublishPackage.ps1` (P-01..P-13; chạy tự động trong `Build-MsaRelease.ps1`
+và `Deploy-MsaRelease.ps1`; kiểm âm tính TASK-033: sửa `stdoutLogEnabled="true"` và `maxAllowedContentLength="100000000"` → P-05, P-09 FAIL).
+Đã chạy trên IIS Express 10 in-process (TASK-033): 31 MB bị Request Filtering chặn với **413.1** (IIS 10; ADR-004 §9 mục 4 ghi 404.13 là mã của IIS 7–8.5).
+Yêu cầu từ máy cục bộ thấy trang "IIS 10.0 Detailed Error" có đường dẫn vật lý; giữ mặc định `httpErrors errorMode="DetailedLocalOnly"` để máy khác chỉ thấy trang ngắn.
+**NOT VERIFIED:** IIS thật.
 Nếu tạm bật `stdoutLogEnabled` để chẩn đoán: thư mục `releases\<phiên bản>` chỉ có Read & Execute, nên đặt `stdoutLogFile="D:\MSALogs\stdout"`
 (App Pool có Modify) thay cho `.\logs\stdout`; chẩn đoán xong tắt lại và xóa tệp.
 
@@ -530,16 +552,28 @@ Nếu tạm bật `stdoutLogEnabled` để chẩn đoán: thư mục `releases\<
 | **Load User Profile** | **True** — bắt buộc cho DPAPI của khóa Data Protection (mục 6.2) |
 | Identity | ApplicationPoolIdentity (`IIS AppPool\MSA`) |
 | Start Mode | AlwaysRunning |
+| **Site: Preload Enabled** (ADR-004 §4.1, bổ sung 26/12/2026) | **True** (`applicationDefaults.preloadEnabled` của site và ứng dụng gốc), cùng tính năng **IIS Application Initialization** (`Web-AppInit`). `AlwaysRunning` chỉ khởi động worker process; thiếu preload thì ứng dụng .NET (và dịch vụ nền, ví dụ worker in QR sau này) chỉ chạy khi có request đầu tiên |
 
 ```powershell
+Install-WindowsFeature Web-AppInit            # một lần, IT (Windows 10/11: Enable-WindowsOptionalFeature -Online -FeatureName IIS-ApplicationInit)
 $appcmd = "$env:windir\System32\inetsrv\appcmd.exe"
 & $appcmd set apppool MSA /managedRuntimeVersion:"" /managedPipelineMode:Integrated /processModel.maxProcesses:1 `
   /recycling.disallowOverlappingRotation:true /recycling.periodicRestart.time:00:00:00 /processModel.idleTimeout:00:00:00 `
   /processModel.loadUserProfile:true /processModel.identityType:ApplicationPoolIdentity /startMode:AlwaysRunning
+& $appcmd set site "MSA" /applicationDefaults.preloadEnabled:true
 & $appcmd list apppool MSA /text:*    # đối chiếu từng giá trị với bảng trên
+& $appcmd list app "MSA/" /text:*     # preloadEnabled:true
 ```
 
-**NOT VERIFIED** trên IIS thật (TASK-033).
+`Install-MsaIisServer.ps1` làm các lệnh trên (lũy đẳng: chỉ đặt giá trị đang khác) và kiểm trước có `warmup.dll` (P-03). `Test-MsaPublishPackage.ps1
+-ApplicationHostConfig` kiểm H-01..H-10, H-22 (`preloadEnabled` hiệu lực), H-30 (module Application Initialization).
+Diễn tập TASK-033 trên IIS Express 10 (cùng lược đồ `applicationHost.config`): khởi động IIS Express, không gửi request nào → module Application
+Initialization tự gửi `GET http://localhost:80/` và ứng dụng khởi động trong ~2,6 s (tệp `.instance` được ghi). **NOT VERIFIED:** recycle App Pool trên IIS thật (ADR-004 §9 mục 12).
+
+> **Biến môi trường App Pool trên IIS Express (TASK-033):** IIS Express 10 **không** áp `applicationPools/add/environmentVariables` cho ứng dụng
+> in-process (ứng dụng khởi động với cảnh báo "Chưa cấu hình DataProtection:KeysPath" và tạo CSDL mặc định trong `App_Data` của gói). Trên IIS thật,
+> WAS áp các biến này (tài liệu IIS 10.0 bản 1709+) nhưng **NOT VERIFIED** trên máy chủ nhà máy. Vì vậy `Deploy-MsaRelease.ps1` sau khi khởi động kiểm
+> tệp `<tên CSDL>.instance` cạnh CSDL cấu hình vừa được ghi và `App_Data` trong gói không có tệp; sai → mã 1 và gợi ý rollback.
 
 ### 7.3 Quyền NTFS (`icacls`, DEV-FIX-032A SR-032-07)
 
@@ -555,14 +589,42 @@ icacls D:\MSAData\keys /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:
 icacls D:\MSALogs      /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "IIS AppPool\MSA:(OI)(CI)M"
 # Sao lưu: App Pool không có quyền; chỉ tài khoản sao lưu và Administrators (bản sao chứa toàn bộ dữ liệu đo).
 icacls E:\MSABackup    /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "MSA-SVC-BACKUP:(OI)(CI)M"
-# Gói ứng dụng: chỉ đọc/chạy.
-icacls D:\Apps\MSA     /grant "IIS AppPool\MSA:(OI)(CI)RX"
-icacls D:\MSAData; icacls D:\MSAData\keys; icacls D:\MSALogs; icacls E:\MSABackup   # đối chiếu
+# Gói ứng dụng, công cụ sao lưu, script vận hành (releases, tools, ops, deploy-logs): BỎ KẾ THỪA, App Pool và tài khoản sao lưu chỉ đọc/chạy.
+# (DEV-FIX-069, BUG-070: chỉ /grant thêm RX là chưa đủ — gói vẫn kế thừa ACE của gốc ổ, xem ghi chú dưới.)
+icacls D:\Apps\MSA     /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "IIS AppPool\MSA:(OI)(CI)RX" "MSA-SVC-BACKUP:(OI)(CI)RX"
+# Gỡ ACE tường minh của nhóm rộng nếu có (lặp cho cả 5 thư mục; "không tìm thấy" là bình thường):
+foreach ($g in '*S-1-5-32-545','*S-1-5-11','*S-1-1-0','*S-1-3-0','*S-1-5-32-568','*S-1-5-4') { icacls D:\Apps\MSA /remove:g $g }
+icacls D:\Apps\MSA; icacls D:\Apps\MSA\releases\<phiên bản>; icacls D:\MSAData; icacls D:\MSAData\keys; icacls D:\MSALogs; icacls E:\MSABackup   # đối chiếu
 ```
+
+- **Kế thừa ở `D:\Apps\MSA` (DEV-FIX-069, BUG-070).** ACL mặc định của gốc ổ dữ liệu thường cho `Authenticated Users: Modify` (máy phát triển: `D:\`
+  có `NT AUTHORITY\Authenticated Users:(OI)(CI)(IO)(M)`) hoặc `Users` tạo tệp/thư mục (Windows Server). `IIS AppPool\MSA` là tài khoản ảo đã xác thực,
+  thuộc `Authenticated Users`, `Users`, `IIS_IUSRS`, nên nếu chỉ thêm `RX` mà giữ kế thừa thì App Pool **vẫn ghi được** `releases\<phiên bản>`,
+  `web.config`, `tools\MSA.Backup` và `ops\*.ps1` (script do tác vụ sao lưu chạy). Vì vậy `D:\Apps\MSA` cũng bỏ kế thừa như bốn thư mục còn lại.
+  Sau khi đặt, mọi thư mục con hiện có nhận lại ACE kế thừa từ `D:\Apps\MSA` (ACE kế thừa cũ từ gốc ổ bị gỡ). Kết quả đúng của `icacls D:\Apps\MSA\releases\<phiên bản>`:
+  chỉ `Administrators`, `SYSTEM` `(I)(OI)(CI)(F)` và `IIS AppPool\MSA`, tài khoản sao lưu `(I)(OI)(CI)(RX)`.
+- `Install-MsaIisServer.ps1` bước 4 làm đúng các lệnh trên cho cả 5 thư mục, chỉ khi ACL hiện có khác mong muốn (so từng ACE; lần chạy lại không đổi gì,
+  `-WhatIf`/`-CheckOnly` không đổi gì), rồi kiểm lại: còn kế thừa, thiếu ACE, nhóm rộng có ACE, hoặc App Pool/nhóm rộng ghi được `releases\*`/`tools\*`
+  → mã 1. Tài khoản cụ thể khác có quyền ghi (ví dụ tài khoản triển khai IT tự thêm) chỉ báo WARN, không tự gỡ. Kiểm trước P-18 báo ACL hiện có;
+  kiểm tĩnh sau cài `Test-MsaPublishPackage.ps1 -AppRoot D:\Apps\MSA` có H-35 (đã bỏ kế thừa), H-36 (nhóm rộng không ghi được), H-37 (App Pool chỉ RX
+  trên `D:\Apps\MSA`, gói web, gói `MSA.Backup`).
 
 - Tệp `-wal`/`-shm` do tài khoản sao lưu tạo kế thừa ACL của `D:\MSAData`, nên App Pool vẫn ghi được.
 - Sau khi khôi phục (backup-restore.md §5), tệp CSDL mới kế thừa ACL thư mục; chạy lại `icacls D:\MSAData\msa-analyzer.db` để kiểm.
-- **NOT VERIFIED** trên máy chủ thật (TASK-033).
+- **F-033-01 (TASK-033): thư mục `App_Data` rỗng trong mỗi bản phát hành.** Ứng dụng luôn gọi `Directory.CreateDirectory(<content root>\App_Data)`
+  khi khởi động, kể cả khi CSDL ở `D:\MSAData` (`src\MSA.Analyzer.Web\Program.cs`). Với thư mục gói chỉ Read & Execute, ứng dụng **dừng ngay**:
+  `Unhandled exception. System.UnauthorizedAccessException: Access to the path '…\App_Data' is denied.` (diễn tập: ACE Deny "tạo thư mục con"
+  trên bản sao gói). Tạo sẵn `App_Data` rỗng thì chạy bình thường (`/healthz` 200, CSDL/`-wal`/`.instance`/khóa nằm ở thư mục dữ liệu).
+  `Deploy-MsaRelease.ps1` và `Invoke-MsaRollback.ps1` tạo sẵn thư mục này (quyền Administrator) trước khi khởi động; kiểm tĩnh P-29 cho phép
+  `App_Data` rỗng, không cho có tệp. Đã đề nghị `developer` chỉ tạo `App_Data` khi CSDL thật sự nằm trong đó (báo cáo TASK-033; BUG-067,
+  sửa ở DEV-FIX-067). **Cách né này là tạm:** sau khi DEV-FIX-067 vào `main` **và** mọi phiên bản còn giữ trong `releases\` để rollback đều đã có bản sửa,
+  có thể bỏ dòng tạo `App_Data` trong `Deploy-MsaRelease.ps1`/`Invoke-MsaRollback.ps1` (giữ P-29). Trước đó không bỏ: rollback về bản cũ sẽ dừng ngay.
+  Diễn tập DEV-FIX-069: `D:\Apps\MSA` bỏ kế thừa, tài khoản chạy ứng dụng chỉ RX trên gói, `App_Data` rỗng tạo sẵn → `/healthz` 200, `App_Data` vẫn rỗng.
+- `Install-MsaIisServer.ps1` đặt các ACL trên bằng SID (`*S-1-5-32-544` Administrators, `*S-1-5-18` SYSTEM) để chạy được trên Windows không phải tiếng Anh,
+  `/inheritance:r` và `/grant:r` (lũy đẳng). Diễn tập trên máy phát triển với tài khoản người dùng thay `IIS AppPool\MSA` (`-AppPoolAccount`):
+  lệnh `icacls` đạt. DEV-FIX-069 diễn tập thêm trên "gốc ổ" mô phỏng có `Authenticated Users: Modify` kế thừa: trước khi sửa, tài khoản thử (thay App Pool,
+  token không quản trị) ghi được gói, `web.config`, `tools`, `ops`; sau khi sửa: 6/6 vị trí đó bị từ chối, `D:\MSAData`, `keys`, `D:\MSALogs` vẫn ghi được.
+  **NOT VERIFIED** dưới danh tính `IIS AppPool\MSA` trên máy chủ thật (quyền hiệu lực: `AccessChk` hoặc thử ghi từ ứng dụng) và với ACL gốc ổ của máy chủ nhà máy.
 
 ## 8. HTTPS và header bảo mật
 
@@ -649,7 +711,24 @@ default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; f
   Nếu có vi phạm thì báo `developer`, vì đó là lỗi mã hoặc gói thiếu tệp. **Không** nới CSP.
 - **NOT VERIFIED:** IIS thật, reverse proxy, chứng chỉ thật (TASK-033); trình duyệt khác Edge (ADR-005 §11).
 
-## 9. Chưa có đăng nhập và phân quyền **[Cần ADR]**
+### 8.3 Host rỗng, sai dạng hoặc lặp (QS-3, QS-4 của QC-TASK-039; TASK-033)
+
+Đo bằng yêu cầu HTTP/1.1 thô qua TLS (`drill\js\rawhost.mjs`, bằng chứng `Report_progress\TASK-033\Test_Evidence\https\C-06-07-*`):
+
+| Yêu cầu | Kestrel trực tiếp (`AllowedHosts=msa-drill.test`) | IIS Express in-process (http.sys, binding có tên máy) |
+|---|---|---|
+| Host đúng | 200 | 200 |
+| `Host:` rỗng (QS-3) | **200** (trang đăng nhập; `AllowEmptyHosts` mặc định của ASP.NET Core là true) | 400 của http.sys |
+| Không có Host | 400 trần (Kestrel, thân rỗng) | 400 của http.sys |
+| Hai header Host, Host có `<`, `"` hoặc ký tự điều khiển (QS-4) | 400 trần (Kestrel từ chối trước middleware, không có trang tiếng Việt) | 400 của http.sys |
+| Host lạ `evil.example` | 400 trang tiếng Việt "Địa chỉ truy cập không hợp lệ" | 400 của http.sys (binding không khớp tên) |
+
+- Trên IIS với binding theo tên DNS (`Install-MsaIisServer.ps1` luôn đặt tên), http.sys chặn mọi trường hợp trên trước khi tới ứng dụng: trang 400 tiếng Anh
+  ngắn của Windows ("Bad Request - Invalid Hostname"), không lộ thông tin. Rủi ro QS-3/QS-4 chỉ còn ở phương án C (Kestrel trực tiếp).
+- QS-3 không cho truy cập gì thêm (vẫn phải đăng nhập; trình duyệt luôn gửi Host). Đề nghị `developer` đặt `HostFilteringOptions.AllowEmptyHosts=false`
+  để phương án C cũng trả 400 (báo cáo TASK-033). QS-4: trang 400 trần của Kestrel chấp nhận được (chỉ máy khách viết tay gửi được).
+
+## 9. Bản trước TASK-034: chưa có đăng nhập và phân quyền
 
 > Cập nhật 25/12/2026: mục này chỉ còn đúng với các bản **trước** `accept/TASK-034`. ADR-002 đã APPROVED; đăng nhập, phân quyền (TASK-034) và nhật ký kiểm toán (TASK-035) đã nghiệm thu, xem mục 6.5.
 > Giới hạn mạng bên dưới vẫn áp dụng cho tới go-live (ADR-002 PO-A7) và khi phải rollback về bản trước TASK-034.
@@ -669,11 +748,12 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] (TASK-034) `MSA_ADMIN_PASSWORD` không còn trong biến môi trường máy, người dùng hay App Pool; `Authentication__*`, `RateLimiting__*` (nếu đặt) hợp lệ, log khởi động không có lỗi cấu hình.
 - [ ] `dotnet list package --vulnerable --include-transitive` không có gói lỗ hổng.
 - [ ] Gói là bản `dotnet publish`; có `wwwroot\**\*.gz`/`*.br`; đã ghi SHA-256 của gói.
-- [ ] `ASPNETCORE_ENVIRONMENT=Production`; gói không có `appsettings.Development.json` và `.pdb` (xóa bản cũ còn sót trên máy chủ).
+- [ ] `ASPNETCORE_ENVIRONMENT=Production`; gói không có `appsettings.Development.json` và `.pdb` ở **cả** gói web và `tools\MSA.Backup-<phiên bản>` (P-20 quét cả hai từ DEV-FIX-069; xóa bản cũ còn sót trên máy chủ).
 - [ ] Chuỗi kết nối tuyệt đối tới thư mục CSDL ngoài thư mục ứng dụng; tài khoản dịch vụ có quyền Modify. Chuỗi kết nối có `;Default Timeout=30`.
 - [ ] Một tiến trình ghi CSDL: IIS Maximum Worker Processes = 1, Disable Overlapped Recycle = True (hoặc Docker một replica); không đặt `Database__WriteGate__Guard` (mục 6.1).
 - [ ] (DEV-FIX-032A) App Pool đúng bảng mục 7.2, gồm **Load User Profile = True**, Idle Time-out = 0, Start Mode = AlwaysRunning.
 - [ ] (DEV-FIX-032A) Quyền NTFS đặt theo mục 7.3 (`icacls` cho `D:\MSAData`, `D:\MSAData\keys`, `D:\MSALogs`, `E:\MSABackup`); biến môi trường ở cấp App Pool, không trong `web.config` (mục 6).
+- [ ] (DEV-FIX-069) `D:\Apps\MSA` đã bỏ kế thừa: `icacls D:\Apps\MSA\releases\<phiên bản>` chỉ có Administrators, SYSTEM (F), `IIS AppPool\MSA` và tài khoản sao lưu (RX), không có `Users`/`Authenticated Users`/`Everyone`; `Test-MsaPublishPackage.ps1 -AppRoot D:\Apps\MSA` H-35..H-37 PASS.
 - [ ] (DEV-FIX-032A) Chỉ dùng 443 và HTTP → HTTPS đã chạy: đặt `Cookies__SecurePolicy=Always`, recycle, kiểm cookie antiforgery có `Secure` (mục 6).
 - [ ] Biến `AllowedHosts` liệt kê đủ tên máy chủ/IP người dùng dùng (mặc định chỉ localhost); Host lạ trả 400 (trang tiếng Việt "Địa chỉ truy cập không hợp lệ"); nhật ký EF Core ở mức Warning.
 - [ ] Phông PDF tồn tại (xuất thử một báo cáo PDF sau khi triển khai).
@@ -692,3 +772,34 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] (TASK-032) `web.config` trong thư mục site là bản của gói (`maxAllowedContentLength=30000000`, `removeServerHeader`); biến môi trường đặt ở cấp App Pool.
 - [ ] (TASK-032) Sao lưu "trước triển khai": `MSA.Backup backup --kind predeploy …` mã thoát 0 ([backup-restore.md](backup-restore.md) §2–3).
 - [ ] Không có công cụ ngoài nào ghi trực tiếp vào CSDL khi ứng dụng chạy (mục 6.1).
+- [ ] (TASK-033) Máy chủ có tính năng **Application Initialization** (`Web-AppInit`); site `MSA` có `preloadEnabled=true` (mục 7.2); recycle App Pool, không mở trang: log khởi động xuất hiện trong ≤ 1 phút.
+- [ ] (TASK-033) `Install-MsaIisServer.ps1 -CheckOnly` 0 FAIL; chạy thật hai lần, lần 2 không đổi gì; `Test-MsaPublishPackage.ps1 -ApplicationHostConfig …` 0 FAIL.
+- [ ] (TASK-033) `releases\<phiên bản>\App_Data` có nhưng rỗng (F-033-01, mục 7.3); log khởi động không có "Chưa cấu hình …" (biến môi trường App Pool đã áp).
+- [ ] (TASK-033) Tác vụ `\MSA\Backup-*` đã đăng ký, `Backup-Verify` mã 0; `Test-MsaHealth.ps1` mã 0 ([monitoring.md](monitoring.md)).
+- [ ] (TASK-033) `Qr__Enabled=false` ở App Pool tới khi có tên DNS cố định (ADR-007 Phần C).
+- [ ] (TASK-033) Danh mục đầy đủ có chỗ ký: [go-live-checklist.md](go-live-checklist.md).
+
+## 10a. Diễn tập TASK-033 và đối chiếu ADR-004 §9 (27/12/2026)
+
+Môi trường: máy phát triển Windows 11 Pro 10.0.26300, 12 nhân, **không có IIS** (W3SVC), không quyền Administrator. Thay thế: IIS Express 10
+(ANCM V2 in-process, `applicationHost.config` riêng trong thư mục tạm, chứng chỉ phát triển của IIS Express đã gắn sẵn ở http.sys 44300–44399) và
+Kestrel với chứng chỉ do CA diễn tập cấp (tệp PFX, **không** cài vào kho chứng chỉ; tên `msa-drill.test` qua `curl --resolve`, không sửa `hosts`).
+CSDL: bản sao CSDL QC-TASK-022 (105 MB, 6 migration) trong thư mục tạm; không đụng `App_Data` thật. Gói: `main` = `83cf76e` và `accept/TASK-041`.
+
+| ADR-004 §9 | Kết quả cục bộ | Cần máy chủ thật |
+|---|---|---|
+| 3. Recycle khi form đang mở → gửi form thành công | **Đạt cục bộ (Kestrel):** đăng nhập, mở form Tạo Study, dừng và khởi động lại tiến trình, POST token cũ → 302 tạo được; khóa Data Protection bảo vệ DPAPI, giữ nguyên tệp | Recycle App Pool IIS thật |
+| 4. 9 MiB / 29 MB → 413 tiếng Việt; 31 MB → lỗi IIS; tệp hợp lệ 1,9 MB nhập được | **Đạt cục bộ (IIS Express in-process):** 9 MiB 413 tiếng Việt (424 ms), 29 MB 413 tiếng Việt (525 ms), 31 MB **413.1** của IIS (không phải 404.13), tệp 1.950.007 B → xem trước 10.000/10.000 dòng hợp lệ. Kestrel: 9 MiB, 29 MB, 31 MB đều 413 tiếng Việt | IIS thật từ máy khách |
+| 5. HTTPS hợp lệ trên Edge/Chrome máy khác; HTTP → 443; HSTS; cookie `Secure` | **Đạt một phần:** chuỗi chứng chỉ CA diễn tập xác thực bằng curl (`--cacert`, cần `--ssl-no-revoke` vì CA không có CRL) và Node (TLS 1.3, `authorized=true`); HTTP → 307 HTTPS (Kestrel và IIS Express); `Strict-Transport-Security: max-age=86400` chỉ qua HTTPS; cookie `secure; samesite=strict; httponly`; mỗi header bảo mật đúng một lần | Chứng chỉ CA nội bộ, Edge/Chrome trên máy khác |
+| 6. `AllowedHosts`: tên đúng 200, `evil.example` 400 | **Đạt cục bộ:** Kestrel `msa-drill.test` 200, `evil.example`/`127.0.0.1`/`localhost` 400 trang tiếng Việt; IIS Express: http.sys 400 (mục 8.3) | Tên DNS thật |
+| 7. `/healthz` 200; 503 khi đổi tên CSDL hoặc khóa ghi thư mục log | **Đạt một phần:** 200 bình thường; Deny (W,AD) trên thư mục log → 503, gỡ → 200. Đổi tên CSDL khi ứng dụng chạy **không làm được** trên Windows (tệp đang mở, "Device or resource busy"); trường hợp thiếu tệp CSDL do test tự động TASK-032 phủ | Như cục bộ |
+| 8. Sao lưu tự động 1 tuần; mỗi bản `integrity_check=ok`, SHA-256; RTO ≤ 1 giờ | **Đạt một phần:** sao lưu trực tuyến khi có tải ghi (29 lưu + 29 phân tích trong 30 s, 0 lỗi, ghi max 67 ms) 1,6–2,0 s cho 106 MB, `integrity_check=ok`, SHA-256 trong nhật ký; xoay vòng mô phỏng 10 ngày intraday + 20 ngày daily → còn 7 ngày / 14 bản, không còn `.sha256` mồ côi; XML 5 tác vụ hợp lệ (COM `Schedule.Service`), **không đăng ký**; RTO kỹ thuật **38 s** (dừng → khôi phục → khởi động → kiểm chức năng đạt) | Task Scheduler chạy đủ 1 tuần bằng tài khoản dịch vụ, NAS |
+| 9. Rollback: bản trước chạy trên CSDL sau migration của bản mới | **Đạt cục bộ:** `accept/TASK-041` chạy trên CSDL đã migrate bởi `main` (14 migration, 20 trigger), kiểm chức năng đạt; rollback có khôi phục `predeploy` cũng đạt | IIS thật |
+| 10. PDF trên máy chủ đúng dấu tiếng Việt | **Đạt cục bộ:** PDF nhúng phông Arial (tập con), bảng ToUnicode có 31 ký tự tiếng Việt có dấu (`đưảầậằếể…`) | Máy chủ thật, kiểm bằng mắt |
+| (11) restore bị từ chối khi ứng dụng nhàn rỗi; cảnh báo nhiều tiến trình | **Đạt một phần:** `restore` khi ứng dụng chạy → mã 3 "CSDL đang được mở bởi tiến trình khác"; tiến trình thứ hai cùng CSDL → Warning "Phát hiện nhiều tiến trình cùng dùng CSDL" | ApplicationPoolIdentity, tài khoản sao lưu riêng, `Database__WriteGate__Enabled=false` |
+| (12) `preloadEnabled`: recycle không request → log khởi động ≤ 1 phút | **Đạt cục bộ (IIS Express):** khởi động không có request → ứng dụng chạy sau ~2,6 s (Application Initialization gửi `GET /`) | Recycle App Pool IIS thật |
+
+PERF-05 (ADR-003 §9 mục 2) qua IIS Express in-process HTTPS, máy khách cùng máy, 60 s mỗi mức, mọi VU chung tài khoản `drill.eng` (nới
+`RateLimiting__GlobalPermitsPerMinute`, `RateLimiting__LoginPermitLimit`, `RateLimiting__AnalysisConcurrencyPerUser` cho phép đo):
+10 VU 12.660 thao tác 0 lỗi, ghi p95 248 ms / max 391 ms; 25 VU 14.026 thao tác 0 lỗi, ghi p95 346 ms / max 801 ms (ngưỡng ≤ 1 s đạt);
+50 VU 12.454 thao tác 0 lỗi, ghi p95 788 ms / max 1.651 ms (ngưỡng p95 ≤ 2 s, max ≤ 5 s đạt); 0 "database is locked". **NOT VERIFIED:** LAN, nhiều máy khách, máy chủ thật.
