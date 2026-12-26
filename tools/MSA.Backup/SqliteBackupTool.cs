@@ -324,20 +324,47 @@ public static partial class SqliteBackupTool
             return new(false, null, sha, null, refused, warning);
         // TASK-040 (AC-7): mọi đường thoát sau khi bắt đầu tạo bản chép tạm — kể cả ngoại lệ không mong đợi — đều xóa .restoring
         // (bản chép toàn bộ dữ liệu không được nằm lại ngoài thư mục sao lưu). Khi thành công, .restoring đã được chuyển thành CSDL đích.
+        RestoreResult result;
         try
         {
-            return RestoreFromStaging(backup, target, directory, staging, sha, warning, time);
+            result = RestoreFromStaging(backup, target, directory, staging, sha, warning, time);
         }
         finally
         {
             TryDeleteStaging(staging);
             DeleteSidecars(staging);
         }
+        return WithLeftoverStagingWarning(result, staging, directory);
     }
 
     /// <summary>
+    /// DEV-FIX-067 (BUG-045 mục 1): nếu sau mọi đường thoát vẫn không xóa được tệp tạm (<c>.restoring</c> là bản chép toàn bộ dữ liệu, cùng
+    /// <c>-wal</c>/<c>-shm</c>/<c>-journal</c> của nó) thì kết quả nêu rõ tệp còn lại, nơi nằm và cách xử lý; "Có thể khởi động lại ứng dụng" không
+    /// đứng một mình mà kèm điều kiện xóa tệp tạm trước.
+    /// </summary>
+    private static RestoreResult WithLeftoverStagingWarning(RestoreResult result, string staging, string directory)
+    {
+        var left = new[] { staging, staging + "-wal", staging + "-shm", staging + "-journal" }.Where(File.Exists).Select(f => Path.GetFileName(f)).ToList();
+        if (left.Count == 0) return result;
+        var notice = LeftoverStagingMessage(directory, left);
+        return result.Success
+            ? result with { Warning = Join(result.Warning, notice) }
+            : result with { Error = (result.Error ?? "").Replace(RestartAllowed, RestartAfterCleanup, StringComparison.Ordinal) + " " + notice };
+    }
+
+    private const string RestartAllowed = "Có thể khởi động lại ứng dụng.";
+    private const string RestartAfterCleanup = "Có thể khởi động lại ứng dụng sau khi xóa tay tệp tạm nêu dưới đây.";
+
+    /// <summary>DEV-FIX-067 (BUG-045): tệp tạm không xóa được (thiếu quyền xóa trong thư mục CSDL).</summary>
+    private static string LeftoverStagingMessage(string directory, IReadOnlyList<string> files) =>
+        $"CẢNH BÁO: còn tệp tạm {string.Join(", ", files)} trong thư mục CSDL {directory} (bản chép toàn bộ dữ liệu của bản sao) vì công cụ không xóa được " +
+        "(tài khoản đang chạy công cụ không có quyền xóa tệp trong thư mục này). Cấp quyền Modify cho tài khoản này trên thư mục đó, xóa tay các tệp tạm này " +
+        "rồi mới khởi động lại ứng dụng (backup-restore.md §5).";
+
+    /// <summary>
     /// DEV-FIX-040A (BUG-044): tạo thư mục CSDL nếu chưa có và tạo sẵn tệp tạm <c>.restoring</c> (rỗng) để kiểm quyền tạo tệp trong thư mục CSDL
-    /// trước khi chép. Tệp tạm còn sót từ lần trước (kể cả ReadOnly — BUG-042) được xóa trước. Trả về thông điệp tiếng Việt nếu thiếu quyền, ngược lại null.
+    /// trước khi chép. Tệp tạm còn sót từ lần trước (kể cả ReadOnly — BUG-042) được xóa trước. DEV-FIX-067 (BUG-045): sau đó xóa chính tệp rỗng vừa tạo
+    /// để kiểm quyền xóa (tệp tạm được tạo lại khi chép). Trả về thông điệp tiếng Việt nếu thiếu quyền, ngược lại null.
     /// </summary>
     private static string? PrepareStaging(string directory, string staging, string target)
     {
@@ -346,12 +373,31 @@ public static partial class SqliteBackupTool
             Directory.CreateDirectory(directory);
             TryDeleteStaging(staging);
             using var _ = new FileStream(staging, FileMode.Create, FileAccess.Write, FileShare.None);
-            return null;
         }
         catch (UnauthorizedAccessException)
         {
             TryDeleteStaging(staging);
             return DirectoryNotWritableMessage(directory, target, "; chưa thay đổi gì");
+        }
+        // DEV-FIX-067 (BUG-045 mục 3): kiểm cả quyền XÓA tệp mới tạo trong thư mục CSDL (ACE Deny DE/DC, kế thừa hoặc không) trước khi chép bản sao.
+        // Thiếu quyền này thì sau khi chép, bản chép toàn bộ dữ liệu không xóa được và không thay được tệp CSDL → từ chối ngay; chỉ còn tệp rỗng.
+        try
+        {
+            File.Delete(staging);
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            var left = File.Exists(staging)
+                ? $" Còn tệp tạm rỗng {Path.GetFileName(staging)} (0 byte, không chứa dữ liệu) trong thư mục này: xóa tay sau khi cấp quyền."
+                : "";
+            return DirectoryNotDeletableMessage(directory, target, "; chưa thay đổi gì") + left;
+        }
+        catch (IOException)
+        {
+            // Tệp tạm đang bị tiến trình khác (ví dụ trình quét virus) giữ tạm: không kết luận được về quyền; đi tiếp như trước DEV-FIX-067
+            // (File.Copy ghi đè tệp tạm; mọi đường thoát vẫn dọn và báo nếu còn sót).
+            return null;
         }
     }
 
@@ -399,6 +445,7 @@ public static partial class SqliteBackupTool
         string? previous = null;
         var movedSidecars = new List<(string Original, string Kept)>();
         var placedWithoutPrevious = false;
+        var creatingKeptDirectory = false;
         try
         {
             try
@@ -407,7 +454,9 @@ public static partial class SqliteBackupTool
                 {
                     previous = UniqueDirectory(Path.Combine(directory,
                         "_before_restore_" + time.GetLocalNow().ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)));
+                    creatingKeptDirectory = true;
                     Directory.CreateDirectory(previous);
+                    creatingKeptDirectory = false;
                 }
                 foreach (var file in existing.Where(f => f != target))
                 {
@@ -465,9 +514,12 @@ public static partial class SqliteBackupTool
         catch (UnauthorizedAccessException)
         {
             // DEV-FIX-040A (BUG-044): thiếu quyền khi tạo _before_restore_* hoặc chuyển tệp — thông điệp tiếng Việt, không in thông điệp .NET tiếng Anh.
+            // DEV-FIX-067 (BUG-045 mục 2): tách nguyên nhân — không tạo được thư mục giữ lại (quyền ghi/tạo) khác với không chuyển/thay được tệp (quyền xóa).
             var undo = Rollback(target, previous, movedSidecars, placedWithoutPrevious);
-            return new(false, undo.Kept ? previous : null, sha, verification,
-                $"Khôi phục thất bại khi chuyển tệp: {DirectoryNotWritableMessage(directory, target, "")} {undo.Message}", warning);
+            var cause = creatingKeptDirectory
+                ? DirectoryNotWritableMessage(directory, target, "")
+                : DirectoryNotDeletableMessage(directory, target, "");
+            return new(false, undo.Kept ? previous : null, sha, verification, $"Khôi phục thất bại khi chuyển tệp: {cause} {undo.Message}", warning);
         }
         catch (Exception e)
         {
@@ -609,6 +661,12 @@ public static partial class SqliteBackupTool
     private static string DirectoryNotWritableMessage(string directory, string target, string state) =>
         $"Tài khoản đang chạy công cụ không có quyền ghi trong thư mục CSDL {directory} (không tạo được tệp tạm/thư mục giữ lại cạnh tệp CSDL đích " +
         $"{Path.GetFileName(target)}) nên không khôi phục được{state}. Cấp quyền Modify cho tài khoản này trên thư mục {directory} " +
+        "(backup-restore.md §2, deployment.md §7.3) rồi chạy lại.";
+
+    /// <summary>DEV-FIX-067 (BUG-045): thiếu quyền xóa/đổi tên/thay tệp trong thư mục CSDL (ACE Deny DE/DC), dù vẫn tạo được tệp.</summary>
+    private static string DirectoryNotDeletableMessage(string directory, string target, string state) =>
+        $"Tài khoản đang chạy công cụ không có quyền xóa/thay tệp trong thư mục CSDL {directory} (không xóa được tệp tạm, không chuyển hay thay được tệp " +
+        $"CSDL đích {Path.GetFileName(target)}) nên không khôi phục được{state}. Cấp quyền Modify (gồm quyền xóa) cho tài khoản này trên thư mục {directory} " +
         "(backup-restore.md §2, deployment.md §7.3) rồi chạy lại.";
 
     private static string NotWritableMessage(string file) =>

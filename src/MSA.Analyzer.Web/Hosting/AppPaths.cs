@@ -65,4 +65,30 @@ public static class AppPaths
             builder.DataSource == ":memory:" || !Path.IsPathRooted(builder.DataSource)) return null;
         return Path.GetDirectoryName(builder.DataSource);
     }
+
+    /// <summary>
+    /// DEV-FIX-067 (BUG-067, ADR-004 §4.1): tạo thư mục chứa tệp CSDL nếu chưa có — và <b>chỉ</b> thư mục đó. Trước đây Program.cs luôn tạo
+    /// <c>&lt;content root&gt;\App_Data</c>, kể cả khi CSDL nằm ở thư mục khác (<c>D:\MSAData</c>), nên gói chỉ có quyền Read &amp; Execute làm ứng dụng
+    /// dừng ngay với <see cref="UnauthorizedAccessException"/>. Nay <c>App_Data</c> chỉ được tạo khi CSDL nằm trong đó (chuỗi kết nối mặc định
+    /// hoặc tương đối). Thư mục đã có thì không gọi tạo. Không tạo được → thông điệp tiếng Việt (nêu thư mục, nguyên nhân, cách xử lý); ngược lại null.
+    /// </summary>
+    public static string? EnsureDatabaseDirectory(string connectionString)
+    {
+        if (DatabaseDirectory(connectionString) is not { Length: > 0 } directory || Directory.Exists(directory)) return null;
+        try
+        {
+            Directory.CreateDirectory(directory);
+            return null;
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+        {
+            return DatabaseDirectoryFailure(directory, e);
+        }
+    }
+
+    /// <summary>DEV-FIX-067 (BUG-067): thông điệp khi không tạo được thư mục CSDL (một dòng, tiếng Việt; tên loại ngoại lệ để người vận hành báo lại).</summary>
+    public static string DatabaseDirectoryFailure(string directory, Exception e) =>
+        $"Không tạo được thư mục CSDL {directory} ({(e is UnauthorizedAccessException ? "tài khoản chạy ứng dụng không có quyền tạo thư mục ở đó" : "lỗi tệp hệ thống")}, " +
+        $"{e.GetType().Name}) nên ứng dụng dừng; chưa mở hay tạo tệp CSDL. Tạo sẵn thư mục này và cấp quyền Modify cho tài khoản chạy ứng dụng, " +
+        "hoặc đặt biến môi trường ConnectionStrings__AnalyzerDatabase trỏ tới thư mục dữ liệu có quyền ghi (deployment.md §7.3, ADR-004 §4.1).";
 }

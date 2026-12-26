@@ -40,7 +40,14 @@ public static class InvalidHostPage
     /// <summary>Gọi trong Program.cs trước <c>builder.Build()</c>.</summary>
     public static IServiceCollection AddInvalidHostPage(this IServiceCollection services)
     {
-        services.Configure<HostFilteringOptions>(options => options.IncludeFailureMessage = false);
+        services.Configure<HostFilteringOptions>(options =>
+        {
+            options.IncludeFailureMessage = false;
+            // DEV-FIX-067 (BUG-068, F-033-03): mặc định của framework cho qua Host rỗng (HTTP/1.1 "Host:" rỗng hoặc toàn khoảng trắng — Kestrel cắt
+            // khoảng trắng — và HTTP/1.0 không có Host), bỏ qua AllowedHosts khi chạy Kestrel trực tiếp. Nay Host rỗng bị Host Filtering từ chối
+            // như Host lạ: 400 với trang tĩnh tiếng Việt bên dưới. Host đúng và HTTP/2 (:authority) không đổi.
+            options.AllowEmptyHosts = false;
+        });
         // Startup filter đăng ký trước thì bọc ngoài (WebHost áp theo thứ tự ngược). Host Filtering được WebApplicationBuilder đăng ký
         // khi dựng builder, nên chèn ở đầu danh sách để đứng ngoài nó; dấu đăng ký ở cuối để đứng trong nó.
         services.Insert(0, ServiceDescriptor.Transient<IStartupFilter, OuterFilter>());

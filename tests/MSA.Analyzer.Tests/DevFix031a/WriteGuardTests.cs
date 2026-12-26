@@ -187,6 +187,9 @@ public sealed class WriteGuardTests
         // BeginWriteTransactionAsync (đánh dấu luồng → Database.BeginTransactionAsync) và hai override SaveChanges* (đánh dấu luồng).
         ["MSA.Analyzer.Infrastructure/Data/AnalyzerDbContext.cs"] =
             "BeginTransactionAsync(×1, BeginWriteTransactionAsync(×1, SaveChanges(×2, SaveChangesAsync(×2",
+        // DEV-FIX-067 (BUG-071, review 27/12/2026): kết nối thô Pooling=false, chỉ PRAGMA journal_mode (đọc; đặt WAL khi khác WAL) — gọi một lần lúc
+        // khởi động sau MigrateAsync, trước khi mở cổng HTTP (chưa có yêu cầu nào giữ cổng); không ghi dữ liệu; tiến trình khác giữ khóa → Warning.
+        ["MSA.Analyzer.Infrastructure/Data/SqliteJournalMode.cs"] = "new SqliteConnection(×1",
         // Interceptor: BEGIN thật trên SqliteConnection sau khi có cổng (async + nhánh đồng bộ), tài liệu nhắc giao dịch trì hoãn.
         ["MSA.Analyzer.Infrastructure/Data/WriteGate/SqliteWriteGateInterceptor.cs"] =
             "BeginTransaction(×1, BeginTransaction(deferred×1, BeginTransactionAsync(×1",

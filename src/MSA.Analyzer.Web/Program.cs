@@ -162,15 +162,25 @@ if (AdminCommand.IsRequested(args))
     adminRequest = request;
 }
 
-Directory.CreateDirectory(Path.Combine(app.Environment.ContentRootPath, "App_Data"));
-if (AppPaths.DatabaseDirectory(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "") is string databaseDirectory)
-    Directory.CreateDirectory(databaseDirectory);
+// DEV-FIX-067 (BUG-067, ADR-004 §4.1): chỉ tạo thư mục chứa tệp CSDL (App_Data khi CSDL mặc định/tương đối nằm trong đó), không tạo App_Data
+// vô điều kiện — gói phát hành chỉ có quyền Read & Execute. Không tạo được → một dòng tiếng Việt (stderr và log Critical), mã 1.
+if (AppPaths.EnsureDatabaseDirectory(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "") is { } directoryFailure)
+{
+    Console.Error.WriteLine(directoryFailure);
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(DeploymentLogCategory).LogCritical("{Message}", directoryFailure);
+    await app.DisposeAsync(); // đẩy log tệp/Event Log trước khi thoát
+    return 1;
+}
 
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<AnalyzerDbContext>();
     await dbContext.Database.MigrateAsync();
 }
+
+// DEV-FIX-067 (BUG-071, ADR-003): CSDL có sẵn ở chế độ journal khác WAL (bản sao VACUUM INTO, tệp cũ) → chuyển sang WAL; không đổi dữ liệu.
+SqliteJournalMode.EnsureWal(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "",
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(SqliteJournalMode.LoggerCategory));
 
 // TASK-034 (ADR-002 §4.5): lệnh một lần tạo tài khoản Quản trị; chạy xong thì thoát, không mở cổng HTTP.
 if (adminRequest is not null)

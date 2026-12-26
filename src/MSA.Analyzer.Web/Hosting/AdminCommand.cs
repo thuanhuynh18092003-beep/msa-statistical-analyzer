@@ -17,6 +17,8 @@ public static class AdminCommand
     public const string Name = "create-admin";
     public const string PasswordVariable = "MSA_ADMIN_PASSWORD";
     public const string DefaultDisplayName = "Quản trị hệ thống";
+    /// <summary>DEV-FIX-067 (BUG-066): mã nội bộ của kiểm phòng thủ trong <see cref="PrepareAsync"/> (khác thông điệp của bộ tách đối số).</summary>
+    public const string InternalGuardCode = "Lỗi nội bộ ADM-ARGS";
 
     public static bool IsRequested(string[] args) => args.Length > 0 && string.Equals(args[0], Name, StringComparison.OrdinalIgnoreCase);
 
@@ -69,9 +71,12 @@ public static class AdminCommand
             ? null
             : RecomputeStatusCommand.DatabaseDisplayPath(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource);
         if (databasePath is not null) output.WriteLine($"CSDL: {databasePath} ({RecomputeStatusCommand.DatabaseSource(parsed)})");
-        if (string.IsNullOrWhiteSpace(userName))
+        // DEV-FIX-067 (BUG-066, QS-063-1): kiểm phòng thủ. Khi args[0] là create-admin, bộ tách đối số đã bảo đảm --username có và khác rỗng
+        // ("Thiếu --username." / "Giá trị của --username trống." ở trên), nên nhánh này chỉ chạy tới khi PrepareAsync bị gọi với dòng lệnh không phải
+        // của create-admin (lỗi lập trình). Thông điệp khác chữ với bộ tách đối số để test biết lớp nào từ chối; vẫn mã 2, không dựng gì thêm.
+        if (!string.Equals(parsed.Command?.Name, Name, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(userName))
         {
-            error.WriteLine($"Thiếu --username. Cú pháp: {Syntax}");
+            error.WriteLine($"{InternalGuardCode}: PrepareAsync chỉ dùng cho dòng lệnh {Name} đã tách (đối số đầu là {Name}, có --username). Cú pháp: {Syntax}");
             return (null, 2);
         }
 
