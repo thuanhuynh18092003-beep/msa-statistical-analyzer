@@ -92,11 +92,13 @@ if ($PSCmdlet.ShouldProcess($target, 'Giải nén và kiểm publish-manifest'))
     }
     if ($bad) { throw "$bad/$n tệp không khớp publish-manifest.txt" }
     Write-MsaLog -Level PASS -Message "$n tệp khớp publish-manifest.txt"
-    $r = Invoke-MsaProcess -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Test-MsaPublishPackage.ps1'), '-PackagePath', (Join-Path $incoming 'MSA.Analyzer.Web'))
+    $r = Invoke-MsaProcess -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Test-MsaPublishPackage.ps1'), '-PackagePath', (Join-Path $incoming 'MSA.Analyzer.Web'), '-BackupPackagePath', (Join-Path $incoming 'MSA.Backup'))
     if ($r.ExitCode -ne 0) { throw 'Kiểm tĩnh gói có FAIL' }
     Move-Item -LiteralPath (Join-Path $incoming 'MSA.Analyzer.Web') -Destination $target
-    # F-033-01 (TASK-033): ứng dụng luôn tạo <content root>\App_Data khi khởi động, kể cả khi CSDL ở thư mục khác. Thư mục gói chỉ có
+    # F-033-01 / BUG-067 (TASK-033): ứng dụng luôn tạo <content root>\App_Data khi khởi động, kể cả khi CSDL ở thư mục khác. Thư mục gói chỉ có
     # Read & Execute cho App Pool (deployment.md §7.3) nên tạo sẵn thư mục rỗng ở đây (quyền quản trị) để ứng dụng không dừng vì UnauthorizedAccessException.
+    # Cách né tạm: sau khi DEV-FIX-067 (Program.cs chỉ tạo App_Data khi CSDL nằm trong đó) vào main và mọi bản còn giữ để rollback đều có bản sửa,
+    # có thể bỏ dòng này (và dòng tương ứng ở Invoke-MsaRollback.ps1); P-29 vẫn chặn App_Data có tệp.
     New-Item -ItemType Directory -Force -Path (Join-Path $target 'App_Data') | Out-Null
     if (Test-Path -LiteralPath $toolTarget) { throw "Đã có $toolTarget" }
     Move-Item -LiteralPath (Join-Path $incoming 'MSA.Backup') -Destination $toolTarget
@@ -120,7 +122,16 @@ elseif ($PSCmdlet.ShouldProcess($DatabasePath, 'Sao lưu predeploy')) {
     Write-MsaLog -Level PASS -Message "Bản sao predeploy: $($entry.BackupFile) ($($entry.BackupSha256))"
 }
 
-$rollbackHint = { Write-MsaLog -Level WARN -Message ("Rollback: .\Invoke-MsaRollback.ps1 -AppRoot '{0}' -ToVersion '{1}' -DatabasePath '{2}' -HealthUrl '{3}' -HostingMode {4}{5}" -f $AppRoot, $entry.Previous, $DatabasePath, $HealthUrl, $HostingMode, $(if ($entry.BackupFile) { " [-RestoreBackup '$($entry.BackupFile)']" } else { '' })) }
+$rollbackHint = {
+    # QS-33-3: lần triển khai đầu không có bản trước để quay về (Invoke-MsaRollback từ chối _placeholder vì không có MSA.Analyzer.Web.dll).
+    if (-not $entry.Previous -or $entry.Previous -eq '_placeholder') {
+        Write-MsaLog -Level WARN -Message (("Lần triển khai đầu: không có phiên bản trước để rollback. Đưa site về trang giữ chỗ: dừng App Pool, " +
+            "đặt lại junction '{0}' tới '{1}' (runbook-trien-khai.md §5, mục 'Triển khai đầu lỗi'), sửa nguyên nhân rồi triển khai lại với -Version mới. " +
+            "CSDL: {2}{3}") -f $current, (Join-Path $releases '_placeholder'), $DatabasePath, $(if ($entry.BackupFile) { " (bản predeploy: $($entry.BackupFile))" } else { '' }))
+        return
+    }
+    Write-MsaLog -Level WARN -Message ("Rollback: .\Invoke-MsaRollback.ps1 -AppRoot '{0}' -ToVersion '{1}' -DatabasePath '{2}' -HealthUrl '{3}' -HostingMode {4}{5}" -f $AppRoot, $entry.Previous, $DatabasePath, $HealthUrl, $HostingMode, $(if ($entry.BackupFile) { " [-RestoreBackup '$($entry.BackupFile)']" } else { '' }))
+}
 try {
     # 5–6. dừng, đổi junction
     if ($PSCmdlet.ShouldProcess($current, "Dừng ứng dụng và trỏ sang $target")) {
@@ -190,6 +201,9 @@ $keep = @((Split-Path -Leaf $target), $entry.Previous, '_placeholder')
 $old = @(Get-ChildItem -LiteralPath $releases -Directory | Where-Object { $keep -notcontains $_.Name -and $_.Name -notlike '.incoming-*' } | Sort-Object CreationTime -Descending)
 $removeCount = [Math]::Max(0, $old.Count - [Math]::Max(0, $KeepReleases - 2))
 foreach ($d in ($old | Select-Object -Last $removeCount)) {
+    # QS-33-1: App_Data của bản cũ có tệp (ví dụ CSDL mặc định lạc do biến môi trường App Pool chưa áp) → không xóa, để quản trị xem.
+    $stray = @(Get-ChildItem -LiteralPath (Join-Path $d.FullName 'App_Data') -Recurse -File -Force -ErrorAction SilentlyContinue)
+    if ($stray.Count) { Write-MsaLog -Level WARN -Message ("Không xóa phiên bản cũ {0}: App_Data có {1} tệp ({2}). Kiểm tra tay rồi xóa (deployment.md §7.3)." -f $d.Name, $stray.Count, (($stray | Select-Object -First 3 | ForEach-Object { $_.Name }) -join ', ')); continue }
     if ($PSCmdlet.ShouldProcess($d.FullName, 'Xóa phiên bản cũ (giữ ' + $KeepReleases + ' bản)')) {
         Remove-Item -LiteralPath $d.FullName -Recurse -Force
         $t = Join-Path $AppRoot "tools\MSA.Backup-$($d.Name)"

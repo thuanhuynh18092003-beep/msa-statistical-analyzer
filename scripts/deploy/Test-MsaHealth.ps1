@@ -11,7 +11,11 @@
     M-05  Bản sao OK mới nhất trong backup-log.txt không cũ hơn -BackupMaxAgeHours (4 giờ trong ca).
     M-06  Event Log Application trong -EventLookbackMinutes: số sự kiện Error/Warning từ "IIS AspNetCore Module V2", ".NET Runtime"
           (logger EventLog của ứng dụng), "MSA.Monitor" (3301). WARN nếu có Error.
-    M-07  (tùy chọn) Tệp log ứng dụng hôm nay có dòng "Phát hiện nhiều tiến trình cùng dùng CSDL" / "database is locked" → WARN.
+    M-07  (tùy chọn) Tệp log ứng dụng hôm nay (msa-yyyyMMdd.log và các tệp xoay theo cỡ msa-yyyyMMdd_NNN.log) có dòng
+          "Phát hiện nhiều tiến trình cùng dùng CSDL" / "database is locked" → WARN. Đọc ở chế độ chia sẻ (FileShare ReadWrite, Delete)
+          vì ứng dụng đang giữ tệp mở để ghi (DEV-FIX-069, BUG-069).
+  Mỗi mục chạy riêng: lỗi đọc tệp/Event Log của một mục thành WARN của mục đó (M-01 lỗi thành FAIL), script luôn chạy tới dòng "Tổng",
+  luôn ghi Event Log khi có FAIL và luôn trả mã thoát 0/1 như trên.
   -EventLogSource MSA.Monitor: khi có FAIL ghi Event Log Error 3310 (để công cụ giám sát của IT bắt).
 
 .EXAMPLE
@@ -39,73 +43,96 @@ Import-Module (Join-Path $PSScriptRoot 'MsaDeploy.Common.psm1') -Force
 if ($LogFile) { Start-MsaLog -Path $LogFile }
 $res = New-Object System.Collections.Generic.List[object]
 function Add-Result([string]$Id, [string]$Level, [string]$Detail) { $res.Add([pscustomobject]@{ Id = $Id; Level = $Level; Detail = $Detail }); Write-MsaLog -Level $Level -Message "$Id $Detail" }
+# BUG-069: [IO.File]::ReadAllText mở tệp với FileShare.Read nên lỗi IOException khi ứng dụng (Serilog) đang giữ log mở để ghi.
+# Mở chia sẻ ReadWrite + Delete: không chặn ứng dụng ghi, xoay hoặc xóa tệp; chỉ đọc.
+function Read-MsaSharedText([string]$Path) {
+    $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { $sr = New-Object IO.StreamReader($fs, (New-Object Text.UTF8Encoding($false)), $true); try { $sr.ReadToEnd() } finally { $sr.Dispose() } }
+    finally { $fs.Dispose() }
+}
+# Mỗi mục chạy trong khối riêng: ngoại lệ không lường trước thành kết quả $OnError của mục đó, không dừng script (BUG-069 mục 2).
+function Invoke-Check([string]$Id, [string]$OnError, [scriptblock]$Body) {
+    try { & $Body } catch { Add-Result $Id $OnError ("Lỗi khi kiểm: {0}: {1}" -f $_.Exception.GetType().Name, $_.Exception.Message) }
+}
 $BaseUrl = $BaseUrl.TrimEnd('/')
 $uri = [Uri]$BaseUrl
 $curl = Join-Path $env:windir 'System32\curl.exe'
 
-# M-01
-$a = @('-sS', '--max-time', '15', '-o', '-', '-w', "`n%{http_code}")
-if ($CaCertFile) { $a += @('--cacert', $CaCertFile) }
-foreach ($x in $Resolve) { $a += @('--resolve', $x) }
-# PS 5.1: với ErrorActionPreference=Stop, stderr của lệnh ngoài qua 2>&1 thành lỗi dừng script; tạm dùng Continue cho curl.
-$eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-$out = ((& $curl @a "$BaseUrl/healthz" 2>&1) | ForEach-Object { "$_" }) -join "`n"
-$ErrorActionPreference = $eap
-$code = ($out -split "`n")[-1]; $body = (($out -split "`n") | Select-Object -SkipLast 1) -join ''
-if ($code -eq '200' -and $body -match 'Healthy') { Add-Result 'M-01' 'PASS' "/healthz 200 $body" } else { Add-Result 'M-01' 'FAIL' "/healthz trả '$code' '$body'" }
+# M-01 (lỗi không lường trước của chính bước kiểm = FAIL: không chứng minh được ứng dụng sống)
+Invoke-Check 'M-01' 'FAIL' {
+    $a = @('-sS', '--max-time', '15', '-o', '-', '-w', "`n%{http_code}")
+    if ($CaCertFile) { $a += @('--cacert', $CaCertFile) }
+    foreach ($x in $Resolve) { $a += @('--resolve', $x) }
+    # PS 5.1: với ErrorActionPreference=Stop, stderr của lệnh ngoài qua 2>&1 thành lỗi dừng script; tạm dùng Continue cho curl.
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = ((& $curl @a "$BaseUrl/healthz" 2>&1) | ForEach-Object { "$_" }) -join "`n" } finally { $ErrorActionPreference = $eap }
+    $code = ($out -split "`n")[-1]; $body = (($out -split "`n") | Select-Object -SkipLast 1) -join ''
+    if ($code -eq '200' -and $body -match 'Healthy') { Add-Result 'M-01' 'PASS' "/healthz 200 $body" } else { Add-Result 'M-01' 'FAIL' "/healthz trả '$code' '$body'" }
+}
 
 # M-02
-if ($uri.Scheme -eq 'https') {
-    try {
-        $ip = $uri.Host
-        foreach ($x in $Resolve) { $p = $x -split ':'; if ($p[0] -eq $uri.Host) { $ip = $p[-1] } }
-        $tcp = New-Object Net.Sockets.TcpClient($ip, $uri.Port)
-        $ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false, ({ $true } -as [Net.Security.RemoteCertificateValidationCallback]))
-        $ssl.AuthenticateAsClient($uri.Host)
-        $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2($ssl.RemoteCertificate)
-        $ssl.Dispose(); $tcp.Dispose()
-        $days = [int]($cert.NotAfter - (Get-Date)).TotalDays
-        $lvl = if ($days -lt 0) { 'FAIL' } elseif ($days -lt $CertWarnDays) { 'WARN' } else { 'PASS' }
-        Add-Result 'M-02' $lvl ("Chứng chỉ {0} hết hạn {1:yyyy-MM-dd} (còn {2} ngày), thumbprint {3}" -f $cert.Subject, $cert.NotAfter, $days, $cert.Thumbprint)
-    } catch { Add-Result 'M-02' 'FAIL' "Không đọc được chứng chỉ TLS: $($_.Exception.Message)" }
-} else { Add-Result 'M-02' 'WARN' "BaseUrl không dùng https ($BaseUrl)" }
+Invoke-Check 'M-02' 'FAIL' {
+    if ($uri.Scheme -eq 'https') {
+        try {
+            $ip = $uri.Host
+            foreach ($x in $Resolve) { $p = $x -split ':'; if ($p[0] -eq $uri.Host) { $ip = $p[-1] } }
+            $tcp = New-Object Net.Sockets.TcpClient($ip, $uri.Port)
+            $ssl = New-Object Net.Security.SslStream($tcp.GetStream(), $false, ({ $true } -as [Net.Security.RemoteCertificateValidationCallback]))
+            $ssl.AuthenticateAsClient($uri.Host)
+            $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2($ssl.RemoteCertificate)
+            $ssl.Dispose(); $tcp.Dispose()
+            $days = [int]($cert.NotAfter - (Get-Date)).TotalDays
+            $lvl = if ($days -lt 0) { 'FAIL' } elseif ($days -lt $CertWarnDays) { 'WARN' } else { 'PASS' }
+            Add-Result 'M-02' $lvl ("Chứng chỉ {0} hết hạn {1:yyyy-MM-dd} (còn {2} ngày), thumbprint {3}" -f $cert.Subject, $cert.NotAfter, $days, $cert.Thumbprint)
+        } catch { Add-Result 'M-02' 'FAIL' "Không đọc được chứng chỉ TLS: $($_.Exception.Message)" }
+    } else { Add-Result 'M-02' 'WARN' "BaseUrl không dùng https ($BaseUrl)" }
+}
 
 # M-03
 $seen = @{}
 foreach ($p in @($DatabasePath, $LogDir, $BackupDir) | Where-Object { $_ }) {
-    $root = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($p))
-    if ($seen.ContainsKey($root)) { continue }; $seen[$root] = 1
-    try {
-        $d = New-Object IO.DriveInfo($root)
-        $pct = [Math]::Round(100.0 * $d.AvailableFreeSpace / $d.TotalSize, 1)
-        Add-Result 'M-03' $(if ($pct -lt $DiskFreeWarnPercent) { 'WARN' } else { 'PASS' }) ("Ổ {0}: trống {1}% ({2:N1} GB / {3:N1} GB)" -f $root, $pct, ($d.AvailableFreeSpace / 1GB), ($d.TotalSize / 1GB))
-    } catch { Add-Result 'M-03' 'WARN' "Không đọc được dung lượng $root" }
+    Invoke-Check 'M-03' 'WARN' {
+        $root = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($p))
+        if (-not $seen.ContainsKey($root)) {
+            $seen[$root] = 1
+            try {
+                $d = New-Object IO.DriveInfo($root)
+                $pct = [Math]::Round(100.0 * $d.AvailableFreeSpace / $d.TotalSize, 1)
+                Add-Result 'M-03' $(if ($pct -lt $DiskFreeWarnPercent) { 'WARN' } else { 'PASS' }) ("Ổ {0}: trống {1}% ({2:N1} GB / {3:N1} GB)" -f $root, $pct, ($d.AvailableFreeSpace / 1GB), ($d.TotalSize / 1GB))
+            } catch { Add-Result 'M-03' 'WARN' "Không đọc được dung lượng $root" }
+        }
+    }
 }
 
 # M-04
 if ($DatabasePath) {
-    $wal = "$DatabasePath-wal"
-    if (Test-Path -LiteralPath $wal) {
-        $mb = [Math]::Round((Get-Item -LiteralPath $wal).Length / 1MB, 1)
-        Add-Result 'M-04' $(if ($mb -gt $WalWarnMB) { 'WARN' } else { 'PASS' }) "Kích thước -wal $mb MB (ngưỡng $WalWarnMB MB)"
-    } else { Add-Result 'M-04' 'PASS' 'Không có tệp -wal (đã checkpoint hoặc ứng dụng dừng)' }
+    Invoke-Check 'M-04' 'WARN' {
+        $wal = "$DatabasePath-wal"
+        if (Test-Path -LiteralPath $wal) {
+            $mb = [Math]::Round((Get-Item -LiteralPath $wal).Length / 1MB, 1)
+            Add-Result 'M-04' $(if ($mb -gt $WalWarnMB) { 'WARN' } else { 'PASS' }) "Kích thước -wal $mb MB (ngưỡng $WalWarnMB MB)"
+        } else { Add-Result 'M-04' 'PASS' 'Không có tệp -wal (đã checkpoint hoặc ứng dụng dừng)' }
+    }
 }
 
 # M-05
 if ($BackupDir) {
-    $journal = Join-Path $BackupDir 'backup-log.txt'
-    if (Test-Path -LiteralPath $journal) {
-        $last = Get-Content -LiteralPath $journal -Encoding UTF8 | Where-Object { $_ -and -not $_.StartsWith('#') -and ($_ -split "`t")[1] -eq 'OK' } | Select-Object -Last 1
-        if ($last) {
-            $t = [DateTimeOffset]::Parse(($last -split "`t")[0], [Globalization.CultureInfo]::InvariantCulture)
-            $h = ([DateTimeOffset]::Now - $t).TotalHours
-            Add-Result 'M-05' $(if ($h -gt $BackupMaxAgeHours) { 'WARN' } else { 'PASS' }) ("Bản sao OK mới nhất {0:N1} giờ trước ({1})" -f $h, ($last -split "`t")[3])
-        } else { Add-Result 'M-05' 'FAIL' 'Nhật ký sao lưu chưa có bản OK' }
-    } else { Add-Result 'M-05' 'WARN' "Không đọc được $journal (tài khoản chạy kiểm cần quyền đọc thư mục sao lưu)" }
+    Invoke-Check 'M-05' 'WARN' {
+        $journal = Join-Path $BackupDir 'backup-log.txt'
+        if (Test-Path -LiteralPath $journal) {
+            # Đọc chia sẻ: tác vụ sao lưu có thể đang ghi nhật ký đúng lúc này.
+            $last = (Read-MsaSharedText $journal) -split "`r?`n" | Where-Object { $_ -and -not $_.StartsWith('#') -and ($_ -split "`t")[1] -eq 'OK' } | Select-Object -Last 1
+            if ($last) {
+                $t = [DateTimeOffset]::Parse(($last -split "`t")[0], [Globalization.CultureInfo]::InvariantCulture)
+                $h = ([DateTimeOffset]::Now - $t).TotalHours
+                Add-Result 'M-05' $(if ($h -gt $BackupMaxAgeHours) { 'WARN' } else { 'PASS' }) ("Bản sao OK mới nhất {0:N1} giờ trước ({1})" -f $h, ($last -split "`t")[3])
+            } else { Add-Result 'M-05' 'FAIL' 'Nhật ký sao lưu chưa có bản OK' }
+        } else { Add-Result 'M-05' 'WARN' "Không đọc được $journal (tài khoản chạy kiểm cần quyền đọc thư mục sao lưu)" }
+    }
 }
 
 # M-06
-try {
+Invoke-Check 'M-06' 'WARN' {
     $since = (Get-Date).AddMinutes(-$EventLookbackMinutes)
     $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = @('IIS AspNetCore Module V2', '.NET Runtime', 'MSA.Monitor'); Level = @(2, 3); StartTime = $since } -ErrorAction SilentlyContinue)
     # .NET Runtime ghi sự kiện của mọi ứng dụng .NET trên máy. Sự kiện 1026 (ngoại lệ không xử lý) có dòng "Application: <exe>": chỉ tính
@@ -115,18 +142,32 @@ try {
     $err = @($ev | Where-Object { $_.Level -eq 2 })
     Add-Result 'M-06' $(if ($err.Count) { 'WARN' } else { 'PASS' }) ("Event Log {0} phút: {1} Error, {2} Warning (IIS AspNetCore Module V2, .NET Runtime, MSA.Monitor)" -f $EventLookbackMinutes, $err.Count, ($ev.Count - $err.Count))
     foreach ($e in ($err | Select-Object -First 3)) { Write-MsaLog -Level INFO -Message ("  {0:yyyy-MM-dd HH:mm:ss} {1} {2}: {3}" -f $e.TimeCreated, $e.ProviderName, $e.Id, (($e.Message -split "`r?`n")[0])) }
-} catch { Add-Result 'M-06' 'WARN' "Không đọc được Event Log: $($_.Exception.Message)" }
+}
 
 # M-07
 if ($LogDir) {
-    $today = Join-Path $LogDir ("msa-{0:yyyyMMdd}.log" -f (Get-Date))
-    if (Test-Path -LiteralPath $today) {
-        $txt = [IO.File]::ReadAllText($today, [Text.Encoding]::UTF8)
-        $multi = ([regex]::Matches($txt, 'Phát hiện nhiều tiến trình cùng dùng CSDL')).Count
-        $locked = ([regex]::Matches($txt, 'database is locked')).Count
-        $gate = ([regex]::Matches($txt, 'Hết thời gian chờ cổng ghi')).Count
-        Add-Result 'M-07' $(if ($multi -or $locked) { 'WARN' } else { 'PASS' }) "Log hôm nay: 'nhiều tiến trình' $multi, 'database is locked' $locked, 'hết thời gian chờ cổng ghi' $gate"
-    } else { Add-Result 'M-07' 'WARN' "Chưa có $today (tài khoản chạy kiểm cần quyền đọc thư mục log, hoặc ứng dụng chưa ghi log hôm nay)" }
+    Invoke-Check 'M-07' 'WARN' {
+        $stamp = '{0:yyyyMMdd}' -f (Get-Date)
+        # Serilog xoay theo ngày và theo cỡ (FileSizeLimitBytes, rollOnFileSizeLimit): msa-yyyyMMdd.log, msa-yyyyMMdd_001.log, …
+        $files = @(Get-ChildItem -LiteralPath $LogDir -File -Filter "msa-$stamp*.log" -ErrorAction Stop | Where-Object { $_.Name -match "^msa-$stamp(_\d+)?\.log$" } | Sort-Object Name)
+        if ($files.Count -eq 0) {
+            Add-Result 'M-07' 'WARN' ("Chưa có {0} (tài khoản chạy kiểm cần quyền đọc thư mục log, hoặc ứng dụng chưa ghi log hôm nay)" -f (Join-Path $LogDir "msa-$stamp.log"))
+        } else {
+            $multi = 0; $locked = 0; $gate = 0; $unread = @()
+            foreach ($f in $files) {
+                try {
+                    $txt = Read-MsaSharedText $f.FullName
+                    $multi += ([regex]::Matches($txt, 'Phát hiện nhiều tiến trình cùng dùng CSDL')).Count
+                    $locked += ([regex]::Matches($txt, 'database is locked')).Count
+                    $gate += ([regex]::Matches($txt, 'Hết thời gian chờ cổng ghi')).Count
+                    $txt = $null
+                } catch { $unread += ("{0} ({1})" -f $f.Name, $_.Exception.Message) }
+            }
+            $detail = "Log hôm nay ({0} tệp): 'nhiều tiến trình' {1}, 'database is locked' {2}, 'hết thời gian chờ cổng ghi' {3}" -f $files.Count, $multi, $locked, $gate
+            if ($unread.Count) { Add-Result 'M-07' 'WARN' ("{0}; không đọc được: {1}" -f $detail, ($unread -join '; ')) }
+            else { Add-Result 'M-07' $(if ($multi -or $locked) { 'WARN' } else { 'PASS' }) $detail }
+        }
+    }
 }
 
 $fails = @($res | Where-Object { $_.Level -eq 'FAIL' }); $warns = @($res | Where-Object { $_.Level -eq 'WARN' })

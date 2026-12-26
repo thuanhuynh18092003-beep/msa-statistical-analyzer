@@ -122,7 +122,7 @@ $r = Invoke-MsaProcess -FilePath $Dotnet -ArgumentList @('publish', (Join-Path $
 Write-MsaLog -Level PASS -Message "Đã publish $webOut và $bakOut"
 
 Write-MsaLog -Level STEP -Message '5. Kiểm tĩnh gói, publish-manifest, nén'
-$r = Invoke-MsaProcess -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Test-MsaPublishPackage.ps1'), '-PackagePath', $webOut)
+$r = Invoke-MsaProcess -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Test-MsaPublishPackage.ps1'), '-PackagePath', $webOut, '-BackupPackagePath', $bakOut)
 [IO.File]::WriteAllText((Join-Path $outDir 'package-check.log'), $r.StdOut, (New-Object Text.UTF8Encoding($false)))
 Assert-Exit $r 'Kiểm tĩnh gói'
 $lines = foreach ($root in @($webOut, $bakOut)) {

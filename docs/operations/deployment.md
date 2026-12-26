@@ -7,6 +7,9 @@
 > §7.3 thêm `App_Data` rỗng (F-033-01); §8.3 mới (Host rỗng/sai dạng, QS-3/QS-4 của QC-TASK-039); §10 thêm mục; §10a kết quả diễn tập và
 > đối chiếu ADR-004 §9. Phần cần máy chủ thật vẫn **NOT VERIFIED** (§10a).
 >
+> Cập nhật 27/12/2026 (security-devops, DEV-FIX-069, chờ Independent QC): §7.3 bỏ kế thừa ACL ở `D:\Apps\MSA` và đặt ACL tường minh
+> (BUG-070), ghi rõ cách né tạm BUG-067 bỏ được khi nào; §10 thêm mục kiểm ACL gói (H-35..H-37) và `.pdb` ở cả gói `MSA.Backup` (BUG-072).
+>
 > Lịch sử: security-devops, TASK-027, 05/12/2026 (bản nháp đầu).
 >
 > Cập nhật 06/12/2026 (developer, DEV-FIX-027A, chờ Independent QC): mục 2, 4, 6, 8, 10 được chỉnh cho khớp thay đổi mã
@@ -586,10 +589,25 @@ icacls D:\MSAData\keys /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:
 icacls D:\MSALogs      /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "IIS AppPool\MSA:(OI)(CI)M"
 # Sao lưu: App Pool không có quyền; chỉ tài khoản sao lưu và Administrators (bản sao chứa toàn bộ dữ liệu đo).
 icacls E:\MSABackup    /inheritance:r /grant "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "MSA-SVC-BACKUP:(OI)(CI)M"
-# Gói ứng dụng: chỉ đọc/chạy.
-icacls D:\Apps\MSA     /grant "IIS AppPool\MSA:(OI)(CI)RX"
-icacls D:\MSAData; icacls D:\MSAData\keys; icacls D:\MSALogs; icacls E:\MSABackup   # đối chiếu
+# Gói ứng dụng, công cụ sao lưu, script vận hành (releases, tools, ops, deploy-logs): BỎ KẾ THỪA, App Pool và tài khoản sao lưu chỉ đọc/chạy.
+# (DEV-FIX-069, BUG-070: chỉ /grant thêm RX là chưa đủ — gói vẫn kế thừa ACE của gốc ổ, xem ghi chú dưới.)
+icacls D:\Apps\MSA     /inheritance:r /grant:r "Administrators:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "IIS AppPool\MSA:(OI)(CI)RX" "MSA-SVC-BACKUP:(OI)(CI)RX"
+# Gỡ ACE tường minh của nhóm rộng nếu có (lặp cho cả 5 thư mục; "không tìm thấy" là bình thường):
+foreach ($g in '*S-1-5-32-545','*S-1-5-11','*S-1-1-0','*S-1-3-0','*S-1-5-32-568','*S-1-5-4') { icacls D:\Apps\MSA /remove:g $g }
+icacls D:\Apps\MSA; icacls D:\Apps\MSA\releases\<phiên bản>; icacls D:\MSAData; icacls D:\MSAData\keys; icacls D:\MSALogs; icacls E:\MSABackup   # đối chiếu
 ```
+
+- **Kế thừa ở `D:\Apps\MSA` (DEV-FIX-069, BUG-070).** ACL mặc định của gốc ổ dữ liệu thường cho `Authenticated Users: Modify` (máy phát triển: `D:\`
+  có `NT AUTHORITY\Authenticated Users:(OI)(CI)(IO)(M)`) hoặc `Users` tạo tệp/thư mục (Windows Server). `IIS AppPool\MSA` là tài khoản ảo đã xác thực,
+  thuộc `Authenticated Users`, `Users`, `IIS_IUSRS`, nên nếu chỉ thêm `RX` mà giữ kế thừa thì App Pool **vẫn ghi được** `releases\<phiên bản>`,
+  `web.config`, `tools\MSA.Backup` và `ops\*.ps1` (script do tác vụ sao lưu chạy). Vì vậy `D:\Apps\MSA` cũng bỏ kế thừa như bốn thư mục còn lại.
+  Sau khi đặt, mọi thư mục con hiện có nhận lại ACE kế thừa từ `D:\Apps\MSA` (ACE kế thừa cũ từ gốc ổ bị gỡ). Kết quả đúng của `icacls D:\Apps\MSA\releases\<phiên bản>`:
+  chỉ `Administrators`, `SYSTEM` `(I)(OI)(CI)(F)` và `IIS AppPool\MSA`, tài khoản sao lưu `(I)(OI)(CI)(RX)`.
+- `Install-MsaIisServer.ps1` bước 4 làm đúng các lệnh trên cho cả 5 thư mục, chỉ khi ACL hiện có khác mong muốn (so từng ACE; lần chạy lại không đổi gì,
+  `-WhatIf`/`-CheckOnly` không đổi gì), rồi kiểm lại: còn kế thừa, thiếu ACE, nhóm rộng có ACE, hoặc App Pool/nhóm rộng ghi được `releases\*`/`tools\*`
+  → mã 1. Tài khoản cụ thể khác có quyền ghi (ví dụ tài khoản triển khai IT tự thêm) chỉ báo WARN, không tự gỡ. Kiểm trước P-18 báo ACL hiện có;
+  kiểm tĩnh sau cài `Test-MsaPublishPackage.ps1 -AppRoot D:\Apps\MSA` có H-35 (đã bỏ kế thừa), H-36 (nhóm rộng không ghi được), H-37 (App Pool chỉ RX
+  trên `D:\Apps\MSA`, gói web, gói `MSA.Backup`).
 
 - Tệp `-wal`/`-shm` do tài khoản sao lưu tạo kế thừa ACL của `D:\MSAData`, nên App Pool vẫn ghi được.
 - Sau khi khôi phục (backup-restore.md §5), tệp CSDL mới kế thừa ACL thư mục; chạy lại `icacls D:\MSAData\msa-analyzer.db` để kiểm.
@@ -598,10 +616,15 @@ icacls D:\MSAData; icacls D:\MSAData\keys; icacls D:\MSALogs; icacls E:\MSABacku
   `Unhandled exception. System.UnauthorizedAccessException: Access to the path '…\App_Data' is denied.` (diễn tập: ACE Deny "tạo thư mục con"
   trên bản sao gói). Tạo sẵn `App_Data` rỗng thì chạy bình thường (`/healthz` 200, CSDL/`-wal`/`.instance`/khóa nằm ở thư mục dữ liệu).
   `Deploy-MsaRelease.ps1` và `Invoke-MsaRollback.ps1` tạo sẵn thư mục này (quyền Administrator) trước khi khởi động; kiểm tĩnh P-29 cho phép
-  `App_Data` rỗng, không cho có tệp. Đã đề nghị `developer` chỉ tạo `App_Data` khi CSDL thật sự nằm trong đó (báo cáo TASK-033).
+  `App_Data` rỗng, không cho có tệp. Đã đề nghị `developer` chỉ tạo `App_Data` khi CSDL thật sự nằm trong đó (báo cáo TASK-033; BUG-067,
+  sửa ở DEV-FIX-067). **Cách né này là tạm:** sau khi DEV-FIX-067 vào `main` **và** mọi phiên bản còn giữ trong `releases\` để rollback đều đã có bản sửa,
+  có thể bỏ dòng tạo `App_Data` trong `Deploy-MsaRelease.ps1`/`Invoke-MsaRollback.ps1` (giữ P-29). Trước đó không bỏ: rollback về bản cũ sẽ dừng ngay.
+  Diễn tập DEV-FIX-069: `D:\Apps\MSA` bỏ kế thừa, tài khoản chạy ứng dụng chỉ RX trên gói, `App_Data` rỗng tạo sẵn → `/healthz` 200, `App_Data` vẫn rỗng.
 - `Install-MsaIisServer.ps1` đặt các ACL trên bằng SID (`*S-1-5-32-544` Administrators, `*S-1-5-18` SYSTEM) để chạy được trên Windows không phải tiếng Anh,
   `/inheritance:r` và `/grant:r` (lũy đẳng). Diễn tập trên máy phát triển với tài khoản người dùng thay `IIS AppPool\MSA` (`-AppPoolAccount`):
-  lệnh `icacls` đạt. **NOT VERIFIED** dưới danh tính `IIS AppPool\MSA` trên máy chủ thật.
+  lệnh `icacls` đạt. DEV-FIX-069 diễn tập thêm trên "gốc ổ" mô phỏng có `Authenticated Users: Modify` kế thừa: trước khi sửa, tài khoản thử (thay App Pool,
+  token không quản trị) ghi được gói, `web.config`, `tools`, `ops`; sau khi sửa: 6/6 vị trí đó bị từ chối, `D:\MSAData`, `keys`, `D:\MSALogs` vẫn ghi được.
+  **NOT VERIFIED** dưới danh tính `IIS AppPool\MSA` trên máy chủ thật (quyền hiệu lực: `AccessChk` hoặc thử ghi từ ứng dụng) và với ACL gốc ổ của máy chủ nhà máy.
 
 ## 8. HTTPS và header bảo mật
 
@@ -725,11 +748,12 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] (TASK-034) `MSA_ADMIN_PASSWORD` không còn trong biến môi trường máy, người dùng hay App Pool; `Authentication__*`, `RateLimiting__*` (nếu đặt) hợp lệ, log khởi động không có lỗi cấu hình.
 - [ ] `dotnet list package --vulnerable --include-transitive` không có gói lỗ hổng.
 - [ ] Gói là bản `dotnet publish`; có `wwwroot\**\*.gz`/`*.br`; đã ghi SHA-256 của gói.
-- [ ] `ASPNETCORE_ENVIRONMENT=Production`; gói không có `appsettings.Development.json` và `.pdb` (xóa bản cũ còn sót trên máy chủ).
+- [ ] `ASPNETCORE_ENVIRONMENT=Production`; gói không có `appsettings.Development.json` và `.pdb` ở **cả** gói web và `tools\MSA.Backup-<phiên bản>` (P-20 quét cả hai từ DEV-FIX-069; xóa bản cũ còn sót trên máy chủ).
 - [ ] Chuỗi kết nối tuyệt đối tới thư mục CSDL ngoài thư mục ứng dụng; tài khoản dịch vụ có quyền Modify. Chuỗi kết nối có `;Default Timeout=30`.
 - [ ] Một tiến trình ghi CSDL: IIS Maximum Worker Processes = 1, Disable Overlapped Recycle = True (hoặc Docker một replica); không đặt `Database__WriteGate__Guard` (mục 6.1).
 - [ ] (DEV-FIX-032A) App Pool đúng bảng mục 7.2, gồm **Load User Profile = True**, Idle Time-out = 0, Start Mode = AlwaysRunning.
 - [ ] (DEV-FIX-032A) Quyền NTFS đặt theo mục 7.3 (`icacls` cho `D:\MSAData`, `D:\MSAData\keys`, `D:\MSALogs`, `E:\MSABackup`); biến môi trường ở cấp App Pool, không trong `web.config` (mục 6).
+- [ ] (DEV-FIX-069) `D:\Apps\MSA` đã bỏ kế thừa: `icacls D:\Apps\MSA\releases\<phiên bản>` chỉ có Administrators, SYSTEM (F), `IIS AppPool\MSA` và tài khoản sao lưu (RX), không có `Users`/`Authenticated Users`/`Everyone`; `Test-MsaPublishPackage.ps1 -AppRoot D:\Apps\MSA` H-35..H-37 PASS.
 - [ ] (DEV-FIX-032A) Chỉ dùng 443 và HTTP → HTTPS đã chạy: đặt `Cookies__SecurePolicy=Always`, recycle, kiểm cookie antiforgery có `Secure` (mục 6).
 - [ ] Biến `AllowedHosts` liệt kê đủ tên máy chủ/IP người dùng dùng (mặc định chỉ localhost); Host lạ trả 400 (trang tiếng Việt "Địa chỉ truy cập không hợp lệ"); nhật ký EF Core ở mức Warning.
 - [ ] Phông PDF tồn tại (xuất thử một báo cáo PDF sau khi triển khai).

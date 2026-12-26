@@ -9,7 +9,9 @@
     - web.config: ANCM V2 in-process, stdoutLogEnabled=false, requestLimits maxAllowedContentLength=30000000 (ADR-004 §4.2),
       removeServerHeader=true, customHeaders chỉ có <remove name="X-Powered-By" />, không có environmentVariables (SR-032-06),
       không có header bảo mật ở IIS (deployment.md §8.2).
-    - không có *.pdb, appsettings.Development.json; có bản nén .gz/.br của site.css/site.js (deployment.md §2–3);
+    - không có *.pdb ở gói web VÀ gói công cụ MSA.Backup đi kèm (P-20, DEV-FIX-069 BUG-072): -BackupPackagePath, hoặc tự tìm
+      <thư mục cha>\MSA.Backup (bố cục gói build/.incoming) và <AppRoot>\tools\MSA.Backup-<phiên bản> (bố cục releases\<phiên bản>);
+    - không có appsettings.Development.json; có bản nén .gz/.br của site.css/site.js (deployment.md §2–3);
     - appsettings.Production.json không đặt AllowedHosts = "*".
 
   applicationHost.config (-ApplicationHostConfig, tùy chọn; trên máy chủ: %windir%\System32\inetsrv\config\applicationHost.config):
@@ -20,6 +22,11 @@
     - biến môi trường bắt buộc ở cấp App Pool (-RequiredEnvironment), không có MSA_ADMIN_PASSWORD;
     - cấp máy chủ: không có customHeaders trùng header của ứng dụng; requestLimits không thấp hơn 30000000 nếu bị khóa;
     - module ApplicationInitializationModule có mặt trong globalModules (tính năng Web-AppInit).
+
+  Quyền NTFS (-AppRoot, tùy chọn; DEV-FIX-069 BUG-070, ADR-004 §4.1):
+    - H-35 <AppRoot> đã bỏ kế thừa ACL; H-36 nhóm rộng (Users, Authenticated Users, Everyone, IIS_IUSRS…) không có ACE ghi trên
+      <AppRoot>, thư mục gói web và gói MSA.Backup; H-37 App Pool (-AppPoolAccount, mặc định IIS AppPool\<AppPoolName>) không ghi được
+      các thư mục đó (gói chỉ Read & Execute).
 
 .EXAMPLE
   .\Test-MsaPublishPackage.ps1 -PackagePath D:\Apps\MSA\releases\2026.12.27-1
@@ -38,7 +45,14 @@ param(
     [string[]]$RequiredEnvironment = @(
         'ASPNETCORE_ENVIRONMENT', 'AllowedHosts', 'ConnectionStrings__AnalyzerDatabase', 'DataProtection__KeysPath',
         'Logging__File__Path', 'Reports__FontPath', 'ASPNETCORE_HTTPS_PORT', 'Cookies__SecurePolicy',
-        'Authentication__IdleTimeoutMinutes', 'Authentication__AbsoluteTimeoutHours'),
+        'Authentication__IdleTimeoutMinutes', 'Authentication__AbsoluteTimeoutHours',
+        # QS-33-5: Install đặt hai khóa này; Qr__Enabled=false phải tường minh tới khi có tên DNS (ADR-007 Phần C).
+        'Hsts__MaxAgeDays', 'Qr__Enabled'),
+    # Gói công cụ sao lưu đi kèm để kiểm P-20 (.pdb). Không truyền: tự tìm theo bố cục (xem .DESCRIPTION).
+    [string]$BackupPackagePath,
+    # Kiểm ACL H-35..H-37 khi có -AppRoot.
+    [string]$AppRoot,
+    [string]$AppPoolAccount,
     # Cho phép App Pool chạy bằng danh tính khác ApplicationPoolIdentity (ví dụ diễn tập IIS Express chạy bằng người dùng hiện tại).
     [switch]$AllowNonApplicationPoolIdentity,
     [string]$LogFile
@@ -91,8 +105,22 @@ if (Test-Path -LiteralPath $wcPath) {
 }
 
 # ---------- nội dung gói ----------
-$pdb = @(Get-ChildItem -LiteralPath $pkg -Recurse -File -Filter *.pdb -ErrorAction SilentlyContinue)
-Check 'P-20' ($pdb.Count -eq 0) ("không có tệp .pdb (thấy {0})" -f $pdb.Count)
+# P-20 (DEV-FIX-069, BUG-072): quét .pdb ở MỌI gói của bản phát hành: gói web và gói MSA.Backup đi kèm.
+$pkgReal = $pkg; $jt = Get-MsaJunctionTarget $pkg; if ($jt) { $pkgReal = $jt }
+$pdbRoots = @($pkgReal)
+if ($BackupPackagePath) {
+    if (Test-Path -LiteralPath $BackupPackagePath -PathType Container) { $pdbRoots += (Resolve-Path -LiteralPath $BackupPackagePath).Path; Check 'P-19' $true "gói MSA.Backup: $BackupPackagePath" }
+    else { Check 'P-19' $false "không thấy gói MSA.Backup -BackupPackagePath $BackupPackagePath" }
+} else {
+    $parent = Split-Path -Parent $pkgReal
+    $cands = @((Join-Path $parent 'MSA.Backup'))
+    if ((Split-Path -Leaf $parent) -eq 'releases') { $cands += (Join-Path (Split-Path -Parent $parent) ('tools\MSA.Backup-' + (Split-Path -Leaf $pkgReal))) }
+    $found = @($cands | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'MSA.Backup.dll') })
+    $pdbRoots += $found
+    Check 'P-19' ($found.Count -gt 0) ("gói MSA.Backup đi kèm để kiểm P-20 (tìm: {0}; thấy: {1})" -f ($cands -join ', '), $(if ($found.Count) { $found -join ', ' } else { 'không' })) -WarnOnly
+}
+$pdb = @(foreach ($root in $pdbRoots) { Get-ChildItem -LiteralPath $root -Recurse -File -Filter *.pdb -ErrorAction SilentlyContinue })
+Check 'P-20' ($pdb.Count -eq 0) ("không có tệp .pdb trong {0} gói (thấy {1}{2})" -f $pdbRoots.Count, $pdb.Count, $(if ($pdb.Count) { ': ' + (($pdb | ForEach-Object { $_.FullName }) -join ', ') } else { '' }))
 Check 'P-21' (-not (Test-Path -LiteralPath (Join-Path $pkg 'appsettings.Development.json'))) 'không có appsettings.Development.json'
 foreach ($asset in 'css\site.css', 'js\site.js') {
     $base = Join-Path (Join-Path $pkg 'wwwroot') $asset
@@ -210,6 +238,30 @@ if ($ApplicationHostConfig) {
     $loc = $ah.SelectSingleNode("/configuration/location[@path='$SiteName']/system.webServer/security/requestFiltering/requestLimits")
     if ($loc -and $loc.HasAttribute('maxAllowedContentLength')) {
         Check 'H-34' ($loc.maxAllowedContentLength -eq '30000000') ("<location path='$SiteName'> maxAllowedContentLength=30000000 (thấy {0})" -f $loc.maxAllowedContentLength)
+    }
+}
+
+# ---------- quyền NTFS (DEV-FIX-069, BUG-070) ----------
+if ($AppRoot) {
+    Write-MsaLog -Level STEP -Message "Kiểm quyền NTFS: $AppRoot"
+    if (-not (Test-Path -LiteralPath $AppRoot -PathType Container)) { Check 'H-35' $false "không thấy -AppRoot $AppRoot" }
+    else {
+        $rootAcl = Get-Acl -LiteralPath $AppRoot
+        Check 'H-35' $rootAcl.AreAccessRulesProtected "<AppRoot> $AppRoot đã bỏ kế thừa ACL (ADR-004 §4.1, deployment.md §7.3)"
+        $targets = @($AppRoot) + $pdbRoots
+        foreach ($t in $targets) {
+            $w = @(Get-MsaWriteAce -Path $t -Sid @(Get-MsaBroadSid))
+            Check 'H-36' ($w.Count -eq 0) ("nhóm rộng không có quyền ghi trên {0}{1}" -f $t, $(if ($w.Count) { ' (thấy: ' + ($w -join '; ') + ')' } else { '' }))
+        }
+        if (-not $AppPoolAccount) { $AppPoolAccount = "IIS AppPool\$AppPoolName" }
+        $poolSid = (ConvertFrom-MsaIcaclsGrant "${AppPoolAccount}:(OI)(CI)RX").Sid
+        if (-not $poolSid) { Check 'H-37' $false "không phân giải được tài khoản App Pool '$AppPoolAccount'" -WarnOnly }
+        else {
+            foreach ($t in $targets) {
+                $w = @(Get-MsaWriteAce -Path $t -Sid @($poolSid))
+                Check 'H-37' ($w.Count -eq 0) ("App Pool '{0}' chỉ Read & Execute trên {1}{2}" -f $AppPoolAccount, $t, $(if ($w.Count) { ' (thấy: ' + ($w -join '; ') + ')' } else { '' }))
+            }
+        }
     }
 }
 

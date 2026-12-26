@@ -17,7 +17,9 @@
     2. App Pool: No Managed Code, Integrated, 1 worker, Disable Overlapped Recycle, không recycle định kỳ, Idle Time-out 0,
        Load User Profile, ApplicationPoolIdentity, AlwaysRunning (ADR-004 §4.1).
     3. Biến môi trường ở cấp App Pool (applicationHost.config), gồm Authentication:* và Qr:Enabled=false; không đặt trong web.config.
-    4. Quyền NTFS theo ADR-004 §4.1 / deployment.md §7.3 (icacls, bỏ kế thừa ở thư mục dữ liệu/khóa/log/sao lưu).
+    4. Quyền NTFS theo ADR-004 §4.1 / deployment.md §7.3: bỏ kế thừa và đặt ACL tường minh ở MỌI thư mục, gồm <AppRoot>
+       (Administrators, SYSTEM: F; App Pool, tài khoản sao lưu: RX) và thư mục dữ liệu/khóa/log/sao lưu; gỡ ACE của nhóm rộng; kiểm lại
+       sau khi đặt. Chỉ đổi khi ACL hiện có khác mong muốn (lũy đẳng; -WhatIf/-CheckOnly không đổi gì). Kiểm trước P-18 báo ACL hiện có.
     5. Site: trỏ <AppRoot>\current, dùng App Pool, preloadEnabled=true (applicationDefaults và ứng dụng gốc), binding https SNI cho
        từng tên DNS, (tùy chọn) binding http chỉ để ứng dụng chuyển hướng sang https, limits maxConnections, serverAutoStart.
     6. Gắn chứng chỉ cho từng hostnameport bằng netsh http (SNI), thay khi thumbprint khác.
@@ -122,6 +124,29 @@ foreach ($k in @($desiredEnv.Keys)) {
     if (-not $desiredEnv[$k]) { throw "Giá trị của $k rỗng." }
 }
 
+# ---------------------------------------------------------------- ACL mong muốn (ADR-004 §4.1, deployment.md §7.3; DEV-FIX-069 BUG-070)
+# Mọi thư mục đều bỏ kế thừa và chỉ có các ACE dưới đây. <AppRoot> đặt trước để thư mục con (releases, tools, ops, deploy-logs) kế thừa
+# đúng ACL chỉ đọc; thư mục dữ liệu/khóa/log/sao lưu đặt sau với ACL riêng (không kế thừa).
+$aclPlan = @(
+    @{ Path = $AppRoot; Note = 'gói ứng dụng, công cụ sao lưu, script: App Pool và tài khoản sao lưu chỉ Read & Execute'
+       Grants = @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${AppPoolAccount}:(OI)(CI)RX", "${BackupAccount}:(OI)(CI)RX") },
+    @{ Path = $DataDir; Note = 'CSDL: App Pool và tài khoản sao lưu Modify'
+       Grants = @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${AppPoolAccount}:(OI)(CI)M", "${BackupAccount}:(OI)(CI)M") },
+    @{ Path = $KeysDir; Note = 'khóa Data Protection: chỉ App Pool Modify'
+       Grants = @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${AppPoolAccount}:(OI)(CI)M") },
+    @{ Path = $LogDir; Note = 'log: chỉ App Pool Modify'
+       Grants = @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${AppPoolAccount}:(OI)(CI)M") },
+    @{ Path = $BackupDir; Note = 'sao lưu: chỉ tài khoản sao lưu Modify, App Pool không có quyền'
+       Grants = @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${BackupAccount}:(OI)(CI)M") }
+)
+foreach ($a in $aclPlan) {
+    foreach ($b in $aclPlan) {
+        if ($a.Path -ne $b.Path -and $b.Path.StartsWith($a.Path + '\', [StringComparison]::OrdinalIgnoreCase) -and $a.Path -eq $AppRoot) {
+            throw "Thư mục $($b.Path) nằm trong <AppRoot> ${AppRoot}: đặt CSDL, khóa, log, sao lưu ngoài thư mục ứng dụng (ADR-004 §4.1, deployment.md §4)."
+        }
+    }
+}
+
 # ---------------------------------------------------------------- kiểm tra trước
 $pre = New-Object System.Collections.Generic.List[object]
 function Pre([string]$Id, [string]$Level, [string]$Detail) {
@@ -175,6 +200,15 @@ if (-not $SkipPrecheck) {
     else { Pre 'P-16' 'PASS' 'Không có MSA_ADMIN_PASSWORD cố định ở cấp máy/người dùng' }
     if ($HttpRedirectPort -eq 0 -and $CookieSecurePolicy -ne 'Always') { Pre 'P-17' 'WARN' 'Không có binding http nhưng Cookies__SecurePolicy chưa là Always (deployment.md §6)' }
     if ($HttpRedirectPort -ne 0) { Pre 'P-17' 'INFO' "Binding http :$HttpRedirectPort chỉ để chuyển hướng; sau khi kiểm 307 sang https, chạy lại với -CookieSecurePolicy Always" }
+    # P-18 (DEV-FIX-069, BUG-070): ACL hiện có của thư mục đã tồn tại. Chỉ đọc; bước 4 sẽ sửa, nên là WARN, trừ -SkipAcl (không ai sửa) là FAIL.
+    if (-not $SkipAcl) {
+        foreach ($a in $aclPlan) {
+            if (-not (Test-Path -LiteralPath $a.Path)) { Pre 'P-18' 'INFO' "$($a.Path) chưa có; bước 1 tạo, bước 4 đặt ACL tường minh"; continue }
+            $probs = @(Get-MsaAclProblem -Path $a.Path -Grants $a.Grants)
+            if (-not $probs.Count) { Pre 'P-18' 'PASS' "ACL $($a.Path) đúng ADR-004 §4.1 (không kế thừa)" }
+            foreach ($p in $probs) { Pre 'P-18' 'WARN' ("ACL {0}: {1}{2}" -f $a.Path, $p.Detail, $(if ($p.Level -eq 'FAIL') { ' — bước 4 sẽ sửa' } else { '' })) }
+        }
+    } else { Pre 'P-18' 'WARN' '-SkipAcl: không kiểm, không đặt ACL (chỉ dùng khi diễn tập)' }
 }
 $fails = @($pre | Where-Object { $_.Level -eq 'FAIL' })
 if ($CheckOnly) {
@@ -260,27 +294,41 @@ foreach ($k in @($curEnv.Keys | Where-Object { -not $desiredEnv.Contains($_) }))
 Write-MsaLog -Level STEP -Message '4. Quyền NTFS (ADR-004 §4.1, deployment.md §7.3)'
 if ($SkipAcl) { Write-MsaLog -Level WARN -Message 'Bỏ qua bước ACL (-SkipAcl)' }
 else {
-    $acl = @(
-        @{ Path = $DataDir;   Grants = @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${AppPoolAccount}:(OI)(CI)M", "${BackupAccount}:(OI)(CI)M") },
-        @{ Path = $KeysDir;   Grants = @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${AppPoolAccount}:(OI)(CI)M") },
-        @{ Path = $LogDir;    Grants = @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${AppPoolAccount}:(OI)(CI)M") },
-        @{ Path = $BackupDir; Grants = @('*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', "${BackupAccount}:(OI)(CI)M") }
-    )
-    foreach ($a in $acl) {
-        Invoke-Step $a.Path ('icacls /inheritance:r /grant:r ' + ($a.Grants -join ' ')) {
-            $args2 = @($a.Path, '/inheritance:r', '/grant:r') + $a.Grants
-            $r = Invoke-MsaProcess -FilePath icacls.exe -ArgumentList $args2
+    $broadArgs = @(Get-MsaBroadSid | ForEach-Object { "*$_" })
+    foreach ($a in $aclPlan) {
+        $probs = @(Get-MsaAclProblem -Path $a.Path -Grants $a.Grants)
+        $hard = @($probs | Where-Object { $_.Level -eq 'FAIL' })
+        foreach ($p in @($probs | Where-Object { $_.Level -eq 'WARN' })) { Write-MsaLog -Level WARN -Message "$($a.Path): $($p.Detail)" }
+        if (-not $hard.Count) { Write-MsaLog -Level PASS -Message ("ACL {0} đã đúng ({1})" -f $a.Path, $a.Note); continue }
+        foreach ($p in $hard) { Write-MsaLog -Level INFO -Message "$($a.Path) cần sửa: $($p.Detail)" }
+        Invoke-Step $a.Path ('icacls /inheritance:r /grant:r ' + ($a.Grants -join ' ') + ' ; /remove:g nhóm rộng') {
+            # BUG-070: bỏ kế thừa ở MỌI thư mục, kể cả <AppRoot> (trước DEV-FIX-069 <AppRoot> chỉ được /grant thêm RX nên vẫn kế thừa,
+            # ví dụ "Authenticated Users: Modify" của gốc ổ dữ liệu → App Pool ghi được gói phát hành và web.config).
+            $r = Invoke-MsaProcess -FilePath icacls.exe -ArgumentList (@($a.Path, '/inheritance:r', '/grant:r') + $a.Grants)
             if ($r.ExitCode -ne 0) { throw "icacls thất bại cho $($a.Path)" }
-            # Bỏ ACE rộng còn sót (không kế thừa) nếu có.
-            foreach ($broad in '*S-1-5-32-545', '*S-1-5-11', '*S-1-1-0', '*S-1-3-0') { [void](Invoke-MsaProcess -FilePath icacls.exe -ArgumentList @($a.Path, '/remove:g', $broad) -Quiet) }
+            # Gỡ ACE tường minh của nhóm rộng nếu có (ACE kế thừa đã bỏ ở lệnh trên).
+            foreach ($broad in $broadArgs) { [void](Invoke-MsaProcess -FilePath icacls.exe -ArgumentList @($a.Path, '/remove:g', $broad) -Quiet) }
+            $after = @(Get-MsaAclProblem -Path $a.Path -Grants $a.Grants | Where-Object { $_.Level -eq 'FAIL' })
+            if ($after.Count) { throw ("ACL {0} vẫn sai sau icacls: {1}" -f $a.Path, (($after | ForEach-Object { $_.Detail }) -join ' | ')) }
+            Write-MsaLog -Level PASS -Message ("ACL {0} đã đặt ({1})" -f $a.Path, $a.Note)
         }
     }
-    Invoke-Step $AppRoot "icacls /grant ${AppPoolAccount}:(OI)(CI)RX (gói ứng dụng chỉ đọc/chạy)" {
-        $r = Invoke-MsaProcess -FilePath icacls.exe -ArgumentList @($AppRoot, '/grant', "${AppPoolAccount}:(OI)(CI)RX")
-        if ($r.ExitCode -ne 0) { throw "icacls thất bại cho $AppRoot" }
-    }
-    foreach ($p in @($DataDir, $KeysDir, $LogDir, $BackupDir)) {
-        if (Test-Path -LiteralPath $p) { [void](Invoke-MsaProcess -FilePath icacls.exe -ArgumentList @($p)) }
+    if (-not $whatIf) {
+        # Thư mục con đã có (releases\<phiên bản>, tools\MSA.Backup-<phiên bản>) nhận lại ACE kế thừa từ <AppRoot> khi đặt ACL ở trên. Kiểm lại
+        # để chắc không thư mục con nào còn ACL tường minh cho phép App Pool hoặc nhóm rộng ghi (ví dụ chép tay có giữ ACL cũ).
+        $poolSid = (ConvertFrom-MsaIcaclsGrant "${AppPoolAccount}:(OI)(CI)RX").Sid
+        $sids = @(Get-MsaBroadSid) + @($poolSid | Where-Object { $_ })
+        foreach ($sub in @((Join-Path $AppRoot 'releases'), (Join-Path $AppRoot 'tools'))) {
+            if (-not (Test-Path -LiteralPath $sub)) { continue }
+            $dirs = @(Get-Item -LiteralPath $sub) + @(Get-ChildItem -LiteralPath $sub -Directory -Force | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
+            foreach ($d in $dirs) {
+                $w = @(Get-MsaWriteAce -Path $d.FullName -Sid $sids)
+                if ($w.Count) { Write-MsaLog -Level FAIL -Message ("{0}: App Pool/nhóm rộng ghi được: {1}" -f $d.FullName, ($w -join '; ')); throw "Gói ứng dụng ghi được bởi App Pool hoặc nhóm rộng ($($d.FullName)); đặt lại ACL tay (deployment.md §7.3)." }
+            }
+        }
+        foreach ($p in @($AppRoot, $DataDir, $KeysDir, $LogDir, $BackupDir)) {
+            if (Test-Path -LiteralPath $p) { [void](Invoke-MsaProcess -FilePath icacls.exe -ArgumentList @($p)) }
+        }
     }
 }
 
@@ -298,7 +346,8 @@ if (-not $siteXml) {
         Appcmd @('add', 'site', "/name:$SiteName", "/physicalPath:$current", "/bindings:$($first.Protocol)/$($first.Info)") | Out-Null
         Appcmd @('set', 'site', "/site.name:$SiteName", "/bindings.[protocol='$($first.Protocol)',bindingInformation='$($first.Info)'].sslFlags:$($first.Ssl)") | Out-Null
     }
-    $have = @($first)
+    # QS-33-2: dưới -WhatIf site chưa được tạo; không coi binding đầu là "đã có" để kế hoạch in đúng.
+    $have = if ($whatIf) { @() } else { @($first) }
 } else {
     $have = @($siteXml.SelectNodes('//binding') | ForEach-Object { [pscustomobject]@{ Protocol = $_.protocol; Info = $_.bindingInformation; Ssl = $(if ($_.HasAttribute('sslFlags')) { [int]$_.sslFlags } else { 0 }) } })
 }
@@ -364,8 +413,11 @@ if (-not $whatIf) {
     $pkgPath = Get-MsaJunctionTarget $current
     if ($pkgPath -and (Test-Path -LiteralPath (Join-Path $pkgPath 'web.config')) -and (Test-Path -LiteralPath $ahc)) {
         Write-MsaLog -Level STEP -Message 'Kiểm tĩnh cấu hình sau khi cài'
-        $r = Invoke-MsaProcess -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Test-MsaPublishPackage.ps1'),
+        $tpArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Test-MsaPublishPackage.ps1'),
             '-PackagePath', $pkgPath, '-ApplicationHostConfig', $ahc, '-SiteName', $SiteName, '-AppPoolName', $AppPoolName, '-HostName', $HostName, '-HttpsPort', $HttpsPort, '-MaxConnections', $MaxConnections)
+        # H-35..H-37 (BUG-070): kiểm ACL gói chỉ đọc; bỏ qua khi -SkipAcl (diễn tập không đặt ACL).
+        if (-not $SkipAcl) { $tpArgs += @('-AppRoot', $AppRoot, '-AppPoolAccount', $AppPoolAccount) }
+        $r = Invoke-MsaProcess -FilePath powershell.exe -ArgumentList $tpArgs
         if ($r.ExitCode -ne 0) { Write-MsaLog -Level FAIL -Message 'Kiểm tĩnh sau khi cài có FAIL'; exit 1 }
     } else { Write-MsaLog -Level INFO -Message "Chưa có gói ứng dụng trong $current (bản giữ chỗ): kiểm tĩnh đầy đủ sau Deploy-MsaRelease.ps1." }
 }

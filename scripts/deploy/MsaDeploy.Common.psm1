@@ -276,4 +276,84 @@ function Invoke-MsaBackupTool {
     Invoke-MsaProcess -FilePath $ToolPath -ArgumentList $ArgumentList -WorkingDirectory (Split-Path -Parent $ToolPath)
 }
 
+# ---------------------------------------------------------------- ACL NTFS (DEV-FIX-069, BUG-070; ADR-004 §4.1, deployment.md §7.3)
+# Nhóm rộng không được có ACE cho phép trên thư mục MSA: Users, Authenticated Users, Everyone, CREATOR OWNER, IIS_IUSRS, INTERACTIVE,
+# Guests, ANONYMOUS LOGON, This Organization, LOCAL. Danh tính ảo "IIS AppPool\<tên>" nằm trong Authenticated Users, Users, IIS_IUSRS,
+# nên một ACE kế thừa từ gốc ổ (ví dụ D:\ có Authenticated Users: Modify) đủ để App Pool ghi được gói phát hành.
+$script:MsaBroadSids = @('S-1-5-32-545', 'S-1-5-11', 'S-1-1-0', 'S-1-3-0', 'S-1-5-32-568', 'S-1-5-4', 'S-1-5-32-546', 'S-1-5-7', 'S-1-5-15', 'S-1-2-0')
+# Bit ghi: WriteData 0x2, AppendData 0x4, WriteExtendedAttributes 0x10, DeleteSubdirectoriesAndFiles 0x40, WriteAttributes 0x100,
+# Delete 0x10000, ChangePermissions 0x40000, TakeOwnership 0x80000, GENERIC_ALL 0x10000000, GENERIC_WRITE 0x40000000.
+$script:MsaWriteMask = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000
+
+function Get-MsaBroadSid { <# SID các nhóm rộng (dạng chuỗi, không có '*'). #> $script:MsaBroadSids }
+
+function Format-MsaSid {
+    param([Parameter(Mandatory = $true)][string]$Sid)
+    try { '{0} ({1})' -f (New-Object Security.Principal.SecurityIdentifier($Sid)).Translate([Security.Principal.NTAccount]).Value, $Sid } catch { $Sid }
+}
+
+function ConvertFrom-MsaIcaclsGrant {
+    <# 'tài khoản:(OI)(CI)RX' hoặc '*S-1-5-18:(OI)(CI)F' → tài khoản, SID (null nếu chưa phân giải được), quyền, có (OI)(CI) không. #>
+    param([Parameter(Mandatory = $true)][string]$Grant)
+    $m = [regex]::Match($Grant, '^(?<who>.+?):(?<inh>(?:\((?:OI|CI)\))*)(?<r>F|M|RX|R)$')
+    if (-not $m.Success) { throw "Không hiểu quyền icacls '$Grant'" }
+    $who = $m.Groups['who'].Value
+    $sid = $null
+    try {
+        if ($who.StartsWith('*')) { $sid = (New-Object Security.Principal.SecurityIdentifier($who.Substring(1))).Value }
+        else { $sid = (New-Object Security.Principal.NTAccount($who)).Translate([Security.Principal.SecurityIdentifier]).Value }
+    } catch { $sid = $null }
+    $rights = switch ($m.Groups['r'].Value) { 'F' { 0x1F01FF } 'M' { 0x1301BF } 'RX' { 0x1200A9 } 'R' { 0x120089 } }
+    $inh = $m.Groups['inh'].Value
+    [pscustomobject]@{ Grant = $Grant; Account = $who; Sid = $sid; Rights = $rights; Inherit = ($inh -match 'OI' -and $inh -match 'CI') }
+}
+
+function Get-MsaAclProblem {
+    <# So DACL của một thư mục với ACL tường minh mong muốn (danh sách dạng icacls). Chỉ đọc, không đổi gì.
+       Trả về các mục @{ Level; Detail }, rỗng = đúng:
+         FAIL: thư mục chưa có; kế thừa còn bật hoặc còn ACE kế thừa; thiếu/sai ACE mong muốn; nhóm rộng có ACE cho phép.
+         WARN: tài khoản cụ thể khác có quyền ghi (script không tự gỡ; IT xác nhận hoặc gỡ tay). #>
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string[]]$Grants)
+    $out = New-Object System.Collections.Generic.List[object]
+    if (-not (Test-Path -LiteralPath $Path -PathType Container)) { $out.Add([pscustomobject]@{ Level = 'FAIL'; Detail = 'chưa có thư mục' }); return $out.ToArray() }
+    $acl = Get-Acl -LiteralPath $Path
+    if (-not $acl.AreAccessRulesProtected) { $out.Add([pscustomobject]@{ Level = 'FAIL'; Detail = 'kế thừa ACL từ thư mục cha còn bật (cần /inheritance:r)' }) }
+    $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+    $inherited = @($rules | Where-Object { $_.IsInherited })
+    if ($inherited.Count) {
+        $out.Add([pscustomobject]@{ Level = 'FAIL'; Detail = ('còn {0} ACE kế thừa: {1}' -f $inherited.Count, (($inherited | ForEach-Object { '{0} {1} {2}' -f (Format-MsaSid $_.IdentityReference.Value), $_.AccessControlType, $_.FileSystemRights }) -join '; ')) })
+    }
+    $explicitAllow = @($rules | Where-Object { -not $_.IsInherited -and $_.AccessControlType -eq 'Allow' })
+    $want = @($Grants | ForEach-Object { ConvertFrom-MsaIcaclsGrant $_ })
+    $sync = 0x100000
+    foreach ($w in $want) {
+        if (-not $w.Sid) { $out.Add([pscustomobject]@{ Level = 'FAIL'; Detail = "không phân giải được tài khoản '$($w.Account)' (App Pool hoặc tài khoản chưa tạo?)" }); continue }
+        $mine = @($explicitAllow | Where-Object { $_.IdentityReference.Value -eq $w.Sid })
+        $union = 0; foreach ($r in $mine) { $union = $union -bor ([int]$r.FileSystemRights) }
+        $exact = @($mine | Where-Object { (([int]$_.InheritanceFlags) -band 3) -eq 3 -and ([int]$_.PropagationFlags) -eq 0 -and ((([int]$_.FileSystemRights) -bor $sync) -eq ($w.Rights -bor $sync)) })
+        if (-not $mine.Count) { $out.Add([pscustomobject]@{ Level = 'FAIL'; Detail = "thiếu ACE $($w.Grant)" }) }
+        elseif ((($union -bor $sync) -ne ($w.Rights -bor $sync)) -or -not $exact.Count) {
+            $out.Add([pscustomobject]@{ Level = 'FAIL'; Detail = ('ACE của {0} khác mong muốn {1} (thấy: {2})' -f $w.Account, $w.Grant, (($mine | ForEach-Object { '{0} [{1}]' -f $_.FileSystemRights, $_.InheritanceFlags }) -join '; ')) })
+        }
+    }
+    $wantSids = @($want | ForEach-Object { $_.Sid } | Where-Object { $_ })
+    foreach ($r in $explicitAllow) {
+        $sid = $r.IdentityReference.Value
+        if ($wantSids -contains $sid) { continue }
+        if ($script:MsaBroadSids -contains $sid) { $out.Add([pscustomobject]@{ Level = 'FAIL'; Detail = ('nhóm rộng {0} có ACE cho phép {1}' -f (Format-MsaSid $sid), $r.FileSystemRights) }) }
+        elseif ((([int]$r.FileSystemRights) -band $script:MsaWriteMask) -ne 0) { $out.Add([pscustomobject]@{ Level = 'WARN'; Detail = ('tài khoản khác {0} có quyền ghi {1} (script không tự gỡ; IT xác nhận)' -f (Format-MsaSid $sid), $r.FileSystemRights) }) }
+    }
+    $out.ToArray()
+}
+
+function Get-MsaWriteAce {
+    <# Các ACE cho phép có bit ghi (kể cả kế thừa) của những SID cho trước trên một đường dẫn (junction: đọc ACL của thư mục đích). Chỉ đọc. #>
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string[]]$Sid)
+    $p = $Path; $j = Get-MsaJunctionTarget $Path; if ($j) { $p = $j }
+    $acl = Get-Acl -LiteralPath $p
+    @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object {
+            $_.AccessControlType -eq 'Allow' -and ($Sid -contains $_.IdentityReference.Value) -and ((([int]$_.FileSystemRights) -band $script:MsaWriteMask) -ne 0) } |
+        ForEach-Object { '{0}: {1}{2}' -f (Format-MsaSid $_.IdentityReference.Value), $_.FileSystemRights, $(if ($_.IsInherited) { ' (kế thừa)' } else { '' }) })
+}
+
 Export-ModuleMember -Function *-Msa*

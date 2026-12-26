@@ -79,7 +79,9 @@ try {
             if ($r.ExitCode -ne 0) { throw "MSA.Backup restore mã $($r.ExitCode). Đọc thông báo (Đã hoàn tác / HOÀN TÁC CHƯA TRỌN) trước khi khởi động (backup-restore.md §5)." }
             Write-MsaLog -Level PASS -Message "Khôi phục xong trong $($sw.ElapsedMilliseconds) ms"
         }
-        New-Item -ItemType Directory -Force -Path (Join-Path $target 'App_Data') | Out-Null   # F-033-01
+        # F-033-01 / BUG-067: cách né tạm (gói chỉ Read & Execute cho App Pool). Bỏ được khi DEV-FIX-067 đã vào main và mọi bản còn giữ để
+        # rollback đều có bản sửa (xem Deploy-MsaRelease.ps1, deployment.md §7.3).
+        New-Item -ItemType Directory -Force -Path (Join-Path $target 'App_Data') | Out-Null
         Set-MsaJunction -Path $current -Target $target
         if (Test-Path -LiteralPath $toolTarget) { Set-MsaJunction -Path $toolLink -Target $toolTarget }
         Write-MsaLog -Level PASS -Message "current -> $target"

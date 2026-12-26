@@ -11,7 +11,9 @@ Máy chủ: ______________ Tên DNS: ______________ Phiên bản (`release-info.
 - [ ] Thông tin nhà máy đã đủ ([thong-tin-can-nha-may.md](thong-tin-can-nha-may.md)): tên DNS, chứng chỉ CA nội bộ, tài khoản sao lưu, ổ sao lưu, NAS, công cụ giám sát.
 - [ ] Gói build bằng `Build-MsaRelease.ps1` từ tag nghiệm thu: manifest khớp, build 0/0, test toàn bộ PASS (ghi số), 0 gói lỗ hổng, kiểm tĩnh 0 FAIL.
 - [ ] `Install-MsaIisServer.ps1 -CheckOnly` 0 FAIL; WARN đã được IT xác nhận.
-- [ ] `Install-MsaIisServer.ps1` chạy hai lần: lần 2 không đổi gì. `Test-MsaPublishPackage.ps1 -ApplicationHostConfig C:\Windows\System32\inetsrv\config\applicationHost.config …` 0 FAIL.
+- [ ] `Install-MsaIisServer.ps1` chạy hai lần: lần 2 không đổi gì. `Test-MsaPublishPackage.ps1 -ApplicationHostConfig C:\Windows\System32\inetsrv\config\applicationHost.config -AppRoot D:\Apps\MSA …` 0 FAIL (gồm H-35..H-37).
+- [ ] `icacls D:\Apps\MSA` và `icacls D:\Apps\MSA\releases\<phiên bản>`: không còn kế thừa từ ổ; chỉ Administrators, SYSTEM (F), `IIS AppPool\MSA` và tài khoản sao lưu (RX); không có `Users`, `Authenticated Users`, `Everyone` ([deployment.md](deployment.md) §7.3, BUG-070).
+- [ ] Gói không có `.pdb` ở `releases\<phiên bản>` và `tools\MSA.Backup-<phiên bản>` (P-20).
 - [ ] Biến `MSA_ADMIN_PASSWORD` không có ở cấp máy, người dùng, App Pool.
 
 ## B. Triển khai

@@ -228,7 +228,8 @@ Số dòng không được giảm bất thường so với bản trước, vì �
 
 Khi phải khôi phục bản `predeploy` vì bản mới làm hỏng dữ liệu: `scripts\deploy\Invoke-MsaRollback.ps1 -RestoreBackup <bản sao> -ConfirmDataLoss -ToVersion <bản trước>`
 làm bước 2–5 ở trên (dừng App Pool, `MSA.Backup restore` phải mã 0, đổi `current`, tạo `App_Data` rỗng, khởi động, `/healthz` 200, kiểm ứng dụng ghi đúng CSDL)
-và ghi `deploy-log.txt`. Thiếu `-ConfirmDataLoss` → từ chối, không đổi gì. Bước 6–7 vẫn làm tay. Xem [runbook-trien-khai.md](runbook-trien-khai.md) §6.
+và ghi `deploy-log.txt`. Thiếu `-ConfirmDataLoss` → từ chối, không đổi gì. Script **không** làm bước 4 (kiểm quyền NTFS của tệp CSDL sau khôi phục),
+bước 6 (kiểm chức năng ngoài `/healthz`) và bước 7 (biên bản): ba bước này vẫn làm tay (QS-33-7). Xem [runbook-trien-khai.md](runbook-trien-khai.md) §6.
 
 ## 6. Diễn tập khôi phục
 
