@@ -95,8 +95,9 @@ public sealed class MigrationTests
 
         await using (var db = l.Database.Context())
         {
-            Assert.Equal([Task039Migration], await db.Database.GetPendingMigrationsAsync());
-            await db.Database.MigrateAsync();
+            // TASK-041: migration bổ sung sau (AnalysisRunAppendOnlyGuard) cũng đang chờ; kiểm riêng migration TASK-039.
+            Assert.Equal(Task039Migration, (await db.Database.GetPendingMigrationsAsync()).First());
+            await db.GetService<IMigrator>().MigrateAsync(Task039Migration);
         }
         Assert.Equal(before, await DumpAsync(l.Connection, Unchanged));
         Assert.Equal(studiesBefore, await StudiesWithoutNewColumnsAsync(l.Connection));
@@ -281,7 +282,8 @@ public sealed class MigrationTests
         Assert.Equal(3, await TriggersAsync("AuditEvents"));
         Assert.Equal(6, await TriggersAsync("ReportRecords") + await TriggersAsync("ReportRecordContents"));
 
-        await using (var db = database.Context()) await db.Database.MigrateAsync();
+        // TASK-041: migrate đúng tới migration TASK-039 (migration sau chỉ thêm trigger, kiểm ở Task041).
+        await using (var db = database.Context()) await db.GetService<IMigrator>().MigrateAsync(Task039Migration);
         var tableAfter = await TableAsync();
         Assert.Equal(tableBefore.Root, tableAfter.Root);
         Assert.StartsWith(tableBefore.Sql.TrimEnd(')', ' ', '\n', '\r', '\t'), tableAfter.Sql, StringComparison.Ordinal);

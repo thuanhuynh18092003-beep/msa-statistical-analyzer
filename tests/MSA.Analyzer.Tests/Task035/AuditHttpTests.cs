@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Core.Auditing;
 using MSA.Analyzer.Core.Security;
 using MSA.Analyzer.Infrastructure.Entities;
+using MSA.Analyzer.Infrastructure.Migrations;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Tests.Http;
 using MSA.Analyzer.Tests.Task026;
@@ -81,7 +82,11 @@ public sealed class AuditHttpTests
         // Dữ liệu "trước khi có đăng nhập": run và Study không có người thực hiện.
         await using (var db = app.CreateDbContext())
         {
+            // TASK-041: run chỉ thêm (trigger chặn UPDATE). Dựng run kiểu cũ bằng cách tạm gỡ trigger UPDATE rồi dựng lại ngay (chỉ trong test).
+            var noUpdate = AnalysisRunTriggers.NoUpdateName("GrrAnalysisRuns");
+            await db.ExecuteSqlRawInWriteTransactionAsync($"DROP TRIGGER \"{noUpdate}\"");
             await db.ExecuteSqlRawInWriteTransactionAsync("UPDATE GrrAnalysisRuns SET ExecutedByUserId = NULL WHERE StudyId = {0}", legacy);
+            await db.ExecuteSqlRawInWriteTransactionAsync(AnalysisRunTriggers.CreateRunNoUpdate("GrrAnalysisRuns"));
             await db.ExecuteSqlRawInWriteTransactionAsync("UPDATE AnalysisStudies SET CreatedByUserId = NULL, UpdatedByUserId = NULL WHERE Id = {0}", legacy);
         }
         using var engineer = app.CreateClient(TestUser.Engineer);

@@ -261,8 +261,12 @@ Từ TASK-032 (BUG-038), cảnh báo "Hết thời gian chờ cổng ghi" nêu �
 
 **Khuyến cáo: không ghi trực tiếp vào CSDL bằng công cụ ngoài khi ứng dụng đang chạy** (DB Browser for SQLite, `sqlite3.exe`, script, Excel/ODBC…).
 Cổng ghi chỉ xếp hàng các lệnh ghi **của ứng dụng**; công cụ ngoài giữ khóa ghi SQLite thì mọi thao tác lưu của người dùng phải chờ
-(tới `Default Timeout` 30 s rồi báo bận), log Warning "tác nhân ngoài cổng ghi", và sửa tay có thể làm sai token đồng thời, bản ghi chỉ-thêm
-của báo cáo (trigger chặn) hoặc tính bất biến của run phân tích. Cần sửa dữ liệu thì dừng ứng dụng, sao lưu trước
+(tới `Default Timeout` 30 s rồi báo bận), log Warning "tác nhân ngoài cổng ghi", và sửa tay có thể làm sai token đồng thời.
+Các bảng chỉ thêm có trigger chặn ở CSDL (lệnh bị từ chối với thông điệp tiếng Việt): `AuditEvents`, `ReportRecords`/`ReportRecordContents`,
+và từ TASK-041 hai bảng run `GrrAnalysisRuns`/`ArrAnalysisRuns` (chặn `UPDATE`, `DELETE`, `REPLACE`/`INSERT OR REPLACE`/UPSERT trùng khóa).
+`AnalysisStudies` có trigger chặn chèn đè (`REPLACE` cùng Id từng xóa dây chuyền run và dữ liệu đo); sửa Study bằng `UPDATE` không bị chặn,
+còn xóa Study đã có run bị trigger của run từ chối khi `foreign_keys` bật. Trigger không chống được người có quyền ghi tệp (`DROP TRIGGER`):
+quyền NTFS ở mục 7.3. Cần sửa dữ liệu thì dừng ứng dụng, sao lưu trước
 ([backup-restore.md](backup-restore.md)), sửa trên bản sao đã kiểm, rồi khôi phục. Chỉ hai thao tác ngoài được phép khi ứng dụng chạy:
 sao lưu trực tuyến bằng `tools\MSA.Backup` (chỉ đọc) và `--checkpoint` sau bản sao đêm (ADR-004 §4.7). Đọc chỉ-đọc để báo cáo thì mở
 `Mode=ReadOnly` và không giữ giao dịch đọc lâu (chặn checkpoint, WAL lớn dần).
@@ -319,6 +323,7 @@ Từ `accept/TASK-034` mọi trang (trừ trang đăng nhập, `/healthz`, tệp
 | `20261224233123_AddAuditTrail` | TASK-035 | Bảng `AuditEvents` + trigger chặn UPDATE/DELETE; cột nullable `CreatedByUserId`/`UpdatedByUserId` (Study), `ExecutedByUserId` (run); ghi một sự kiện mốc `System.AuthEnabled` |
 | `20261225103000_AuditEventsInsertGuard` | DEV-FIX-035A | Trigger chặn `REPLACE`/`INSERT OR REPLACE` ghi đè `AuditEvents` |
 | `20261225150000_ReportVersionInsertGuard` | DEV-FIX-053 | Trigger chặn `REPLACE` ghi đè/xóa bản ghi và nội dung báo cáo đã phát hành |
+| `20261226090000_AnalysisRunAppendOnlyGuard` | TASK-041 | Trigger chỉ thêm cho `GrrAnalysisRuns`/`ArrAnalysisRuns` (chặn UPDATE, DELETE, chèn trùng khóa); trigger chống chèn đè `AnalysisStudies` (trùng Id/rowid, trùng mã của Study khác); dựng lại `TR_AuditEvents_NoReplace` với điều kiện rowid `<> -1`. Không đổi bảng, cột, chỉ mục, dữ liệu |
 
 - **Bắt buộc** sao lưu `predeploy` ngay trước lần chạy đầu ([backup-restore.md](backup-restore.md); ADR-004 §4.8 bước 2). Migration không xóa hay sửa dữ liệu cũ, nhưng không có đường lùi bằng `Down` trên Production.
 - Dữ liệu cũ có người thực hiện null, hiển thị "Không xác định (trước khi có đăng nhập)" (ADR-002 §4.6). Không backfill.
