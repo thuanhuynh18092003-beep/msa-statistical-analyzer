@@ -36,8 +36,24 @@ public static class AdminCommand
         return errors.Count == 0 ? null : string.Join(" ", errors);
     }
 
+    /// <summary>DEV-FIX-057 (QS-10): yêu cầu tạo Quản trị đã kiểm xong phần không cần CSDL (tham số, mật khẩu theo chính sách).</summary>
+    public sealed record Request(string UserName, string? DisplayName, string Password, string? DatabasePath);
+
     /// <param name="connectionString">Chuỗi kết nối host đã dùng (QS-6: in tệp CSDL ở dòng đầu); <c>null</c> thì không in.</param>
     public static async Task<int> RunAsync(IServiceProvider services, string[] args, Func<string, string?> environment,
+        TextReader input, bool inputRedirected, TextWriter output, TextWriter error, string? connectionString = null)
+    {
+        var (request, exitCode) = await PrepareAsync(services, args, environment, input, inputRedirected, output, error, connectionString);
+        return request is null ? exitCode : await ExecuteAsync(services, request, output, error);
+    }
+
+    /// <summary>
+    /// DEV-FIX-057 (QS-10): phần của lệnh không cần CSDL — tách tham số, in dòng "CSDL:", lấy mật khẩu (biến môi trường, stdin hoặc hỏi trên console)
+    /// và kiểm mật khẩu theo chính sách Identity đã cấu hình (<see cref="UserAdministrationService.ValidateNewAccountPasswordAsync"/>).
+    /// Program.cs gọi <b>trước</b> khi tạo thư mục, tạo hay migrate tệp CSDL: mật khẩu không đạt → mã 2, không tạo tệp CSDL nào
+    /// (trước đây CSDL mới được tạo và migrate rồi mới báo lỗi). Trả <c>Request</c> khi được phép tạo tài khoản, ngược lại mã thoát.
+    /// </summary>
+    public static async Task<(Request? Request, int ExitCode)> PrepareAsync(IServiceProvider services, string[] args, Func<string, string?> environment,
         TextReader input, bool inputRedirected, TextWriter output, TextWriter error, string? connectionString = null)
     {
         // DEV-FIX-039A (BUG-054, rà cùng lớp lỗi): cùng bộ tách đối số với Program.cs; tham số sai đã bị từ chối trước khi dựng host.
@@ -45,7 +61,7 @@ public static class AdminCommand
         if (parsed.Error is not null)
         {
             error.WriteLine(parsed.Error);
-            return 2;
+            return (null, 2);
         }
         var userName = parsed.Option("username");
         var displayName = parsed.Option("display-name");
@@ -56,7 +72,7 @@ public static class AdminCommand
         if (string.IsNullOrWhiteSpace(userName))
         {
             error.WriteLine($"Thiếu --username. Cú pháp: {Syntax}");
-            return 2;
+            return (null, 2);
         }
 
         var password = environment(PasswordVariable);
@@ -70,16 +86,35 @@ public static class AdminCommand
                 if (!string.Equals(password, again, StringComparison.Ordinal))
                 {
                     error.WriteLine("Mật khẩu nhập lại không khớp.");
-                    return 2;
+                    return (null, 2);
                 }
             }
         }
         if (string.IsNullOrEmpty(password))
         {
             error.WriteLine($"Chưa có mật khẩu: đặt biến môi trường {PasswordVariable} (xóa ngay sau khi chạy) hoặc nhập khi được hỏi.");
-            return 2;
+            return (null, 2);
         }
 
+        // DEV-FIX-057 (QS-10): chính sách mật khẩu kiểm được mà không cần CSDL (bộ kiểm chỉ đọc IdentityOptions và tên đăng nhập).
+        await using (var scope = services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<MSA.Analyzer.Infrastructure.Entities.ApplicationUser>>();
+            var errors = await UserAdministrationService.ValidateNewAccountPasswordAsync(users, userName, password);
+            if (errors.Count > 0)
+            {
+                foreach (var message in errors) error.WriteLine(message);
+                error.WriteLine("Mật khẩu không đạt chính sách: chưa tạo hay mở tệp CSDL nào, không tạo tài khoản.");
+                return (null, 2);
+            }
+        }
+        return (new Request(userName, displayName, password, databasePath), 0);
+    }
+
+    /// <summary>DEV-FIX-057 (QS-10): phần cần CSDL (đã migrate) — tạo tài khoản; tên trùng chỉ kiểm được ở đây.</summary>
+    public static async Task<int> ExecuteAsync(IServiceProvider services, Request request, TextWriter output, TextWriter error)
+    {
+        var (userName, displayName, password, databasePath) = request;
         try
         {
             await using var scope = services.CreateAsyncScope();

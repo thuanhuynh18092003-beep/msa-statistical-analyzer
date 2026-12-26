@@ -80,6 +80,24 @@ public sealed class UserAdministrationService(AnalyzerDbContext db, AnalyzerUser
         return errors;
     }
 
+    /// <summary>
+    /// DEV-FIX-057 (QS-10): kiểm mật khẩu của tài khoản mới theo các bộ kiểm mật khẩu đã đăng ký (<see cref="UserManager{TUser}.PasswordValidators"/>,
+    /// chính sách <see cref="IdentityOptions.Password"/> và <see cref="PasswordNotUserNameValidator"/>) mà không truy vấn CSDL: các bộ kiểm này chỉ
+    /// đọc <c>IdentityOptions</c> và tên đăng nhập. Cùng bộ kiểm, cùng thông điệp với <see cref="CreateAsync"/> (Identity kiểm mật khẩu trước khi
+    /// kiểm tên trùng). <c>create-admin</c> gọi trước khi tạo hay migrate tệp CSDL.
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> ValidateNewAccountPasswordAsync(UserManager<ApplicationUser> users, string userName, string password)
+    {
+        var user = new ApplicationUser { UserName = (userName ?? "").Trim() };
+        var errors = new List<string>();
+        foreach (var validator in users.PasswordValidators)
+        {
+            var result = await validator.ValidateAsync(users, user, password ?? "");
+            if (!result.Succeeded) errors.AddRange(result.Errors.Select(e => e.Description));
+        }
+        return errors;
+    }
+
     /// <summary>Tạo tài khoản với mật khẩu tạm (phải đổi ở lần đăng nhập đầu khi <paramref name="mustChangePassword"/>).</summary>
     public async Task<string> CreateAsync(string userName, string displayName, IReadOnlyCollection<string> roles, string password,
         bool mustChangePassword = true, CancellationToken ct = default)

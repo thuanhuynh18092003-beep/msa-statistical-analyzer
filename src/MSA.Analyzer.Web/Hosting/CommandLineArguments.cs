@@ -66,16 +66,25 @@ public static class CommandLineArguments
     /// Gồm khóa host của .NET đã nhận từ DEV-FIX-039A (<see cref="HostKeys"/>) và khóa ứng dụng mà đường chạy của lệnh thật sự đọc
     /// (chuỗi kết nối, cổng ghi, Data Protection, log tệp). Khóa ứng dụng khác (Authentication, RateLimiting, Kestrel, Reports, Hsts, Cookies,
     /// AllowedHosts…) không ảnh hưởng tới lệnh; cần thì đặt qua biến môi trường. Ngoài ra nhận <c>Logging:LogLevel:&lt;hạng mục&gt;</c>.
+    /// DEV-FIX-057 (BUG-057): bỏ <c>ASPNETCORE_ENVIRONMENT</c>, <c>DOTNET_ENVIRONMENT</c>. .NET chỉ bỏ tiền tố <c>ASPNETCORE_</c>/<c>DOTNET_</c> với biến môi
+    /// trường; trên dòng lệnh hai khóa này tạo khóa cấu hình riêng, không đổi môi trường host (trước đây được nhận im lặng mà không có hiệu lực).
+    /// Nay bị từ chối mã 2, thông điệp gợi ý <c>--environment</c> hoặc biến môi trường (<see cref="EnvironmentVariableKeys"/>).
     /// </summary>
     public static IReadOnlyList<string> CommandHostKeys { get; } =
     [
-        DatabaseKey, "environment", "contentRoot", "urls", "webroot", "applicationName", "ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT",
+        DatabaseKey, "environment", "contentRoot", "urls", "webroot", "applicationName",
         "Database:WriteGate:Enabled", "Database:WriteGate:TimeoutSeconds", "Database:WriteGate:HoldWarningMilliseconds", "Database:WriteGate:Guard",
         "DataProtection:KeysPath", "DataProtection:ProtectKeysWithDpapi",
         "Logging:File:Path", "Logging:File:FileSizeLimitBytes", "Logging:File:RetainedDays"
     ];
 
     private const string LogLevelPrefix = "Logging:LogLevel:";
+
+    /// <summary>DEV-FIX-057 (BUG-057): khóa chỉ có hiệu lực khi là biến môi trường; trên dòng lệnh của lệnh một lần bị từ chối, gợi ý <c>--environment</c>.</summary>
+    public static IReadOnlyList<string> EnvironmentVariableKeys { get; } = ["ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT"];
+
+    /// <summary>DEV-FIX-057 (BUG-059): tên gói của ứng dụng, giá trị duy nhất <c>--applicationName</c> nhận được với lệnh một lần.</summary>
+    public const string ApplicationName = "MSA.Analyzer.Web";
 
     /// <summary>DEV-FIX-055: khóa (không có <c>--</c>) thuộc danh sách trắng của lệnh một lần. Không cắt khoảng trắng: khóa có khoảng trắng đầu/cuối bị từ chối.</summary>
     public static bool IsAcceptedCommandHostKey(string name)
@@ -90,6 +99,9 @@ public static class CommandLineArguments
     public static string SuggestKey(string name)
     {
         var trimmed = name.Trim();
+        if (EnvironmentVariableKeys.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+            return $" Trên dòng lệnh, --{trimmed} không đổi môi trường của lệnh (.NET chỉ đọc tên này từ biến môi trường); " +
+                $"dùng --environment <tên>, ví dụ --environment Production, hoặc đặt biến môi trường {trimmed.ToUpperInvariant()} trước khi chạy.";
         if (trimmed.Length != name.Length && IsAcceptedCommandHostKey(trimmed))
         {
             var exact = CommandHostKeys.FirstOrDefault(k => string.Equals(k, trimmed, StringComparison.OrdinalIgnoreCase)) ?? trimmed;
@@ -110,6 +122,34 @@ public static class CommandLineArguments
     public static bool IsHostSetting(string argument) =>
         argument.StartsWith("--", StringComparison.Ordinal) && argument.Length > 2 &&
         (argument.Split('=')[0].Contains(':', StringComparison.Ordinal) || HostKeys.Contains(argument.Split('=')[0][2..]));
+
+    /// <summary>
+    /// DEV-FIX-057 (BUG-058, ADR-004 §4.7 mục 4): mô tả đối số không hợp lệ mà không in giá trị có thể là bí mật. Đối số trông như tên tham số
+    /// (bắt đầu bằng gạch nối, gạch dài, dấu trừ hoặc '/') chỉ in phần trước '='; đối số vị trí khác chỉ nêu vị trí (đếm từ 1, tên lệnh là
+    /// đối số thứ 1), độ dài hoặc tên khóa trước '='.
+    /// </summary>
+    public static string DescribeArgument(string argument, int index)
+    {
+        var separator = argument.IndexOf('=', StringComparison.Ordinal);
+        var head = separator < 0 ? argument : argument[..separator];
+        // Phần trước '=' chỉ được in khi trông như tên tham số/khóa (chữ, số, khoảng trắng, _ : . -; tối đa 64 ký tự). Ví dụ mật khẩu
+        // "-P@ss!" bắt đầu bằng '-' nhưng có ký tự khác: không in.
+        var nameLike = head.Length is > 0 and <= 64 &&
+            head.SkipWhile(IsDashLike).All(c => char.IsLetterOrDigit(c) || c is ' ' or '_' or ':' or '.' or '-');
+        if (nameLike && IsDashLike(head[0]) && !head.Contains(' ', StringComparison.Ordinal)) return NamePart(argument);
+        if (nameLike && separator > 0) return $"đối số thứ {index + 1} '{head}=…' không có tiền tố -- (không in giá trị)";
+        return $"đối số thứ {index + 1} không có tiền tố -- ({argument.Length} ký tự, không in nội dung vì có thể là mật khẩu)";
+    }
+
+    /// <summary>DEV-FIX-057 (BUG-058): phần trước '=' của một đối số (tên tham số); phần giá trị thay bằng '…'.</summary>
+    public static string NamePart(string argument)
+    {
+        var separator = argument.IndexOf('=', StringComparison.Ordinal);
+        return separator < 0 ? argument : argument[..separator] + "=…";
+    }
+
+    private static bool IsDashLike(char c) =>
+        c is '/' or '\u2212' || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.DashPunctuation;
 
     public static ParsedCommandLine Parse(string[] args)
     {
@@ -137,14 +177,14 @@ public static class CommandLineArguments
         {
             var argument = args[i];
             if (!argument.StartsWith("--", StringComparison.Ordinal) || argument.Length == 2)
-                return new() { Command = command, Error = Fail($"Tham số không hợp lệ: {argument}.") };
+                return new() { Command = command, Error = Fail($"Tham số không hợp lệ: {DescribeArgument(argument, i)}.") };
             var separator = argument.IndexOf('=', StringComparison.Ordinal);
             var name = separator < 0 ? argument[2..] : argument[2..separator];
             var isFlag = command.Flags.Contains(name, StringComparer.OrdinalIgnoreCase);
             var isOption = command.ValueOptions.Contains(name, StringComparer.OrdinalIgnoreCase);
             var isHost = !isFlag && !isOption && IsHostSetting(argument);
             if (!isFlag && !isOption && !isHost)
-                return new() { Command = command, Error = Fail($"Tham số không hợp lệ: {argument}.{SuggestKey(name)}") };
+                return new() { Command = command, Error = Fail($"Tham số không hợp lệ: --{name}.{SuggestKey(name)}") };
             // DEV-FIX-055 (BUG-055): khóa cấu hình host ngoài danh sách trắng (gõ sai, lạ, có khoảng trắng) → mã 2 thay vì bị host bỏ qua im lặng.
             if (isHost && !IsAcceptedCommandHostKey(name))
                 return new()
@@ -168,7 +208,8 @@ public static class CommandLineArguments
             else if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) value = args[++i];
             else
             {
-                var next = i + 1 < args.Length ? $"đối số kế tiếp là '{args[i + 1]}'" : "không có đối số kế tiếp";
+                // DEV-FIX-057 (BUG-058): chỉ nêu tên của đối số kế tiếp (phần trước '='), không in giá trị (có thể là chuỗi kết nối có mật khẩu).
+                var next = i + 1 < args.Length ? $"đối số kế tiếp là '{NamePart(args[i + 1])}'" : "không có đối số kế tiếp";
                 return new() { Command = command, Error = Fail($"Thiếu giá trị cho --{name} ({next}).") };
             }
 
@@ -184,6 +225,14 @@ public static class CommandLineArguments
                     return new() { Command = command, Error = Fail($"Giá trị của --{name} trống.") };
                 if (!hostSettings.TryAdd(name, value))
                     return new() { Command = command, Error = Fail($"Tham số --{name} lặp lại.") };
+                // DEV-FIX-057 (BUG-059): tên ứng dụng khác tên gói làm host ném FileNotFoundException khi nạp assembly; lệnh không dùng khóa này.
+                if (string.Equals(name, "applicationName", StringComparison.OrdinalIgnoreCase) && !string.Equals(value, ApplicationName, StringComparison.Ordinal))
+                    return new()
+                    {
+                        Command = command,
+                        Error = Fail($"Giá trị của --{name} không hợp lệ: chỉ nhận đúng tên gói {ApplicationName} (lệnh không dùng khóa này, nên bỏ đi). " +
+                            "Không mở hay ghi tệp nào.")
+                    };
                 hostArgs.Add($"--{name}={value}");
             }
         }

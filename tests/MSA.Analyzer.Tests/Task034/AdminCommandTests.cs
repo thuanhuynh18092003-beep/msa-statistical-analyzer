@@ -96,8 +96,11 @@ public sealed class AdminCommandTests
     }
 
     [Theory]
+    // DEV-FIX-057 (QS-10): mật khẩu thiếu hoặc không đạt chính sách bị từ chối trước khi tạo/migrate tệp CSDL (trước đây CSDL mới được tạo rồi mới báo lỗi);
+    // dòng "CSDL:" vẫn được in vì host đã dựng.
     [InlineData(null, "", new[] { "create-admin", "--username", "qt" }, "Chưa có mật khẩu", false)]
     [InlineData("ngan", null, new[] { "create-admin", "--username", "qt" }, "Mật khẩu phải có ít nhất 10 ký tự.", false)]
+    [InlineData("QT-Ten-Dai-01", null, new[] { "create-admin", "--username", "qt-ten-dai-01" }, "Mật khẩu không được trùng tên đăng nhập.", false)]
     // DEV-FIX-039A: lỗi tham số bị từ chối trước khi dựng host, nên chưa có tệp CSDL nào được tạo/áp migration.
     [InlineData("Mat-khau-du-dai", null, new[] { "create-admin" }, "Thiếu --username", true)]
     [InlineData("Mat-khau-du-dai", null, new[] { "create-admin", "--user", "qt" }, "Tham số không hợp lệ: --user", true)]
@@ -110,18 +113,15 @@ public sealed class AdminCommandTests
             var result = await RunAsync(database, variable, stdin, args);
             Assert.True(result.ExitCode == 2, $"{result.ExitCode}: {result.Output}{result.Error}");
             Assert.Contains(message, result.Error);
+            Assert.False(File.Exists(database));
+            Assert.Empty(Directory.GetFiles(work, "admin.db*"));
             if (rejectedBeforeHost)
             {
-                Assert.False(File.Exists(database));
                 Assert.DoesNotContain("CSDL:", result.Output);
                 return;
             }
             Assert.Contains($"CSDL: {database} (theo --ConnectionStrings:AnalyzerDatabase trên dòng lệnh)", result.Output);
-            await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={database};Mode=ReadOnly;Pooling=False");
-            await connection.OpenAsync();
-            await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT COUNT(*) FROM AspNetUsers";
-            Assert.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
+            if (variable is not null) Assert.DoesNotContain(variable, result.Output + result.Error);
         }
         finally
         {

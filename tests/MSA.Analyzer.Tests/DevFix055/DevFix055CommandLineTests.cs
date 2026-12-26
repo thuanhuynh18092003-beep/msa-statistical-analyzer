@@ -91,14 +91,16 @@ public sealed class DevFix055CommandLineTests
     public void Parse_AcceptedHostKey_IsPassedToHost_BothCommands(string key)
     {
         Assert.True(CommandLineArguments.IsAcceptedCommandHostKey(key));
+        // DEV-FIX-057 (BUG-059): --applicationName chỉ nhận đúng tên gói.
+        var value = string.Equals(key, "applicationName", StringComparison.OrdinalIgnoreCase) ? CommandLineArguments.ApplicationName : "gia-tri";
         foreach (var (command, rest) in new[] { (Recompute, new[] { "--apply" }), (Admin, new[] { "--username", "qc.cmd" }) })
         {
-            var spaced = CommandLineArguments.Parse([command, $"--{key}", "gia-tri", .. rest]);
+            var spaced = CommandLineArguments.Parse([command, $"--{key}", value, .. rest]);
             Assert.True(spaced.Error is null, spaced.Error);
-            Assert.Equal([$"--{key}=gia-tri"], spaced.HostArgs);
-            var equals = CommandLineArguments.Parse([command, .. rest, $"--{key}=gia-tri"]);
+            Assert.Equal([$"--{key}={value}"], spaced.HostArgs);
+            var equals = CommandLineArguments.Parse([command, .. rest, $"--{key}={value}"]);
             Assert.True(equals.Error is null, equals.Error);
-            Assert.Equal([$"--{key}=gia-tri"], equals.HostArgs);
+            Assert.Equal([$"--{key}={value}"], equals.HostArgs);
         }
     }
 

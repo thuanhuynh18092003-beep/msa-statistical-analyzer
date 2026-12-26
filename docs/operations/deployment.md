@@ -348,7 +348,7 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   | Nhóm | Khóa được chấp nhận (không phân biệt hoa thường) |
   |---|---|
   | Chuỗi kết nối | `--ConnectionStrings:AnalyzerDatabase` (khóa chuỗi kết nối **duy nhất** ứng dụng dùng) |
-  | Host .NET | `--environment`, `--contentRoot`, `--urls`, `--webroot`, `--applicationName`, `--ASPNETCORE_ENVIRONMENT`, `--DOTNET_ENVIRONMENT` |
+  | Host .NET | `--environment`, `--contentRoot`, `--urls`, `--webroot`, `--applicationName` (chỉ nhận đúng `MSA.Analyzer.Web`) |
   | Cổng ghi (mục 6.1) | `--Database:WriteGate:Enabled`, `--Database:WriteGate:TimeoutSeconds`, `--Database:WriteGate:HoldWarningMilliseconds`, `--Database:WriteGate:Guard` |
   | Data Protection (mục 6.2) | `--DataProtection:KeysPath`, `--DataProtection:ProtectKeysWithDpapi` |
   | Log (mục 6.3) | `--Logging:File:Path`, `--Logging:File:FileSizeLimitBytes`, `--Logging:File:RetainedDays`, `--Logging:LogLevel:<hạng mục>` (ví dụ `--Logging:LogLevel:Default`) |
@@ -357,12 +357,30 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
     `--ConnectionString:AnalyzerDatabase` (thiếu `s`), `--ConnectionStrings:AnalyzerDB`, `"--ConnectionStrings:AnalyzerDatabase "` (khoảng trắng cuối khi chép lệnh),
     `--ConnectionStrings__AnalyzerDatabase` (dạng biến môi trường), khóa có đoạn rỗng (`--Database::Enabled`). Trước DEV-FIX-055 các khóa gõ sai này bị bỏ qua im lặng
     và lệnh ghi vào CSDL theo cấu hình môi trường.
+  - **Môi trường** (DEV-FIX-057, BUG-057): chỉ `--environment <tên>` đổi môi trường của lệnh. `--ASPNETCORE_ENVIRONMENT` và `--DOTNET_ENVIRONMENT` trên dòng lệnh
+    **không** có hiệu lực (.NET chỉ đọc hai tên này từ biến môi trường), nên bị từ chối: mã 2, không mở hay ghi tệp nào, thông điệp gợi ý dùng `--environment`
+    hoặc đặt biến môi trường `ASPNETCORE_ENVIRONMENT` trước khi chạy. Trước DEV-FIX-057 hai khóa này được nhận im lặng và lệnh chạy theo môi trường cũ.
+  - `--urls`, `--webroot` được nhận nhưng không có tác dụng với lệnh (lệnh không mở cổng, không phục vụ tệp). `--applicationName` khác `MSA.Analyzer.Web` → mã 2
+    (trước DEV-FIX-057: ngoại lệ chưa bắt, BUG-059); lệnh không cần khóa này.
+  - **Giá trị cấu hình sai** (DEV-FIX-057, BUG-059), từ dòng lệnh hoặc biến môi trường, ví dụ `--Database:WriteGate:Enabled abc`, `--Database:WriteGate:TimeoutSeconds 0`,
+    `--Logging:File:FileSizeLimitBytes -1`, `--DataProtection:ProtectKeysWithDpapi abc`, `--contentRoot` trỏ tới thư mục không tồn tại → mã 2, **một dòng** trên stderr:
+    `Không đọc được cấu hình cho lệnh <lệnh>: Cấu hình '<khóa>' = '…' không hợp lệ: <quy tắc>. Sửa khóa hoặc giá trị (…) rồi chạy lại. Chưa mở hay tạo tệp CSDL.`
+    Không in stack trace, không tạo hay mở tệp CSDL. Nếu `DataProtection:KeysPath` có giá trị thì thư mục khóa có thể đã được tạo trước khi gặp giá trị sai ở khóa khác.
+    Khởi động ứng dụng web với giá trị sai **không đổi**: vẫn dừng ngay khi khởi động, thông điệp nêu tên khóa (TASK-032).
+  - **Thông điệp lỗi không in giá trị** (DEV-FIX-057, BUG-058; ADR-004 §4.7 mục 4): thông điệp lỗi dòng lệnh chỉ nêu tên tham số hoặc khóa (phần trước `=`), không in
+    giá trị (mật khẩu, chuỗi kết nối). Đối số không có tiền tố `--` được nêu theo vị trí và độ dài, ví dụ
+    `Tham số không hợp lệ: đối số thứ 6 không có tiền tố -- (17 ký tự, không in nội dung vì có thể là mật khẩu).`; đối số dạng `tên=giá trị` thì chỉ in `tên=…`.
+    Giá trị trong thông điệp cấu hình sai được thay bằng `'…'`. Ứng dụng **không** nhận mật khẩu trên dòng lệnh (`--password` → mã 2).
   - Khóa ứng dụng khác (`Authentication:*`, `RateLimiting:*`, `Kestrel:*`, `Reports:*`, `Hsts:*`, `Cookies:*`, `AllowedHosts`…) không ảnh hưởng tới lệnh nên không được nhận trên dòng lệnh của lệnh;
     nếu cần thì đặt qua biến môi trường.
   - **Ranh giới:** danh sách trắng chỉ áp cho lệnh một lần (`create-admin`, `recompute-study-status`). Khởi động ứng dụng web bình thường (không có tên lệnh) vẫn nhận mọi khóa cấu hình như trước.
   - **Giá trị tham số của lệnh được kiểm trước khi mở CSDL** (DEV-FIX-055, BUG-056): `--username` trống hoặc toàn khoảng trắng (`--username ""`, `--username=`),
     dài quá 50 ký tự, có ký tự ngoài chữ cái không dấu, chữ số và `- . _ @`; `--display-name` dài quá 100 ký tự → mã 2, không tạo hay áp migration tệp CSDL nào.
-    `--display-name` trống thì dùng tên mặc định. Tên đăng nhập đã tồn tại và mật khẩu không đạt chính sách chỉ kiểm được sau khi mở CSDL (mã 2, không tạo tài khoản).
+    `--display-name` trống thì dùng tên mặc định. Tên đăng nhập đã tồn tại chỉ kiểm được sau khi mở CSDL (mã 2, không tạo tài khoản).
+  - **Mật khẩu được kiểm trước khi mở CSDL** (DEV-FIX-057, QS-10): sau khi in dòng `CSDL:` và lấy mật khẩu (biến môi trường, stdin hoặc hỏi trên console), lệnh kiểm
+    mật khẩu theo chính sách Identity đã cấu hình (tối thiểu 10 ký tự, không trùng tên đăng nhập). Mật khẩu trống hoặc không đạt → mã 2, **không tạo, mở hay migrate
+    tệp CSDL nào** (CSDL có sẵn giữ nguyên byte); dòng cuối "Mật khẩu không đạt chính sách: chưa tạo hay mở tệp CSDL nào, không tạo tài khoản.".
+    Trước DEV-FIX-057, CSDL mới được tạo và migrate rồi mới báo lỗi.
 
   Ví dụ:
 
@@ -380,7 +398,7 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   3. còn lại: lệnh hỏi "Mật khẩu:" và "Nhập lại mật khẩu:" trên console, không hiện ký tự. Hai lần khác nhau → mã 2.
 
   Mật khẩu theo chính sách ADR-002 §4.5: tối thiểu 10 ký tự, không trùng tên đăng nhập. Không ghi mật khẩu vào script, lịch sử lệnh hay biên bản.
-- **Mã thoát:** `0` đã tạo; `2` tham số hoặc mật khẩu không hợp lệ, mật khẩu nhập lại không khớp, tên đăng nhập đã tồn tại; `1` lỗi khác (ví dụ không mở được CSDL; thông điệp "Không tạo được tài khoản Quản trị: …" kèm chi tiết .NET, ADR-004 §4.7).
+- **Mã thoát:** `0` đã tạo; `2` tham số, giá trị cấu hình (DEV-FIX-057) hoặc mật khẩu không hợp lệ, mật khẩu nhập lại không khớp, tên đăng nhập đã tồn tại; `1` lỗi khác (ví dụ không mở được CSDL; thông điệp "Không tạo được tài khoản Quản trị: …" kèm chi tiết .NET, ADR-004 §4.7).
 - Thành công: lệnh in số Quản trị đang hoạt động. Còn một Quản trị thì in khuyến nghị tạo thêm ít nhất một tài khoản Quản trị (ADR-002 §6). Lệnh thoát ngay, không mở cổng HTTP.
 - **Tài khoản phải đổi mật khẩu ở lần đăng nhập đầu.** Trước khi đổi, mọi thao tác POST ngoài trang đổi mật khẩu bị từ chối (403).
 - Dùng lại khi quên mật khẩu Quản trị: tạo **thêm** một Quản trị với tên mới (lệnh không đặt lại mật khẩu của tài khoản có sẵn), đăng nhập, rồi xử lý tài khoản cũ trên trang Quản trị người dùng.
@@ -442,7 +460,7 @@ dotnet MSA.Analyzer.Web.dll recompute-study-status --environment Production --Co
   Không đổi dữ liệu đo, run, báo cáo, token chống ghi đè, ngày cập nhật. Không có `--yes` thì lệnh hỏi "Gõ CO để tiếp tục"; trả lời khác → mã 2, không ghi.
 - `--apply` **từ chối** (mã 2) khi ứng dụng còn chạy trên CSDL này (đọc tệp dấu vết `<tên CSDL>.instance`, cùng quy tắc với `MSA.Backup restore`, mục 6.1).
 - CSDL chưa nâng cấp lên phiên bản này → mã 2, thông điệp "CSDL chưa được nâng cấp lên phiên bản này. Khởi động ứng dụng một lần (hoặc chạy create-admin) rồi chạy lại."
-- **Mã thoát:** `0` thành công (kể cả không có gì để đổi); `2` tham số sai, không có tệp CSDL, chưa nâng cấp, ứng dụng còn chạy, không xác nhận; `1` lỗi khác (câu tiếng Việt kèm chi tiết .NET trong ngoặc).
+- **Mã thoát:** `0` thành công (kể cả không có gì để đổi); `2` tham số sai, giá trị cấu hình sai (DEV-FIX-057, mục 6.5.2), không có tệp CSDL, chưa nâng cấp, ứng dụng còn chạy, không xác nhận; `1` lỗi khác (câu tiếng Việt kèm chi tiết .NET trong ngoặc).
 - Chạy lại lần hai: 0 Study đổi (lũy đẳng).
 
 Trình tự:

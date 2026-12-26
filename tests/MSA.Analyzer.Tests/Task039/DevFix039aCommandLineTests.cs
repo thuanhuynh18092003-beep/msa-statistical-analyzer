@@ -97,12 +97,13 @@ public sealed class DevFix039aCommandLineTests
     [InlineData(new[] { Recompute, "--yes=", Cs, X }, "--yes không nhận giá trị.")]
     [InlineData(new[] { Recompute, "--apply", "--APPLY", Cs, X }, "Tham số --APPLY lặp lại.")]
     [InlineData(new[] { Recompute, Cs, X, "--connectionstrings:analyzerdatabase=Data Source=Y.db" }, "Tham số --connectionstrings:analyzerdatabase lặp lại.")]
-    [InlineData(new[] { Recompute, "--apply", "thua", Cs, X }, "Tham số không hợp lệ: thua.")]
+    // DEV-FIX-057 (BUG-058): đối số vị trí không in nội dung, chỉ vị trí và độ dài (hoặc tên khóa trước '=').
+    [InlineData(new[] { Recompute, "--apply", "thua", Cs, X }, "Tham số không hợp lệ: đối số thứ 3 không có tiền tố -- (4 ký tự, không in nội dung vì có thể là mật khẩu).")]
     [InlineData(new[] { Recompute, "--force" }, "Tham số không hợp lệ: --force.")]
     [InlineData(new[] { Recompute, "-apply", Cs, X }, "Tham số không hợp lệ: -apply.")]
     [InlineData(new[] { Recompute, "/apply", Cs, X }, "Tham số không hợp lệ: /apply.")]
     [InlineData(new[] { Recompute, "--", Cs, X }, "Tham số không hợp lệ: --.")]
-    [InlineData(new[] { Recompute, "ConnectionStrings:AnalyzerDatabase=" + X }, "Tham số không hợp lệ: ConnectionStrings:AnalyzerDatabase=" + X + ".")]
+    [InlineData(new[] { Recompute, "ConnectionStrings:AnalyzerDatabase=" + X }, "Tham số không hợp lệ: đối số thứ 2 'ConnectionStrings:AnalyzerDatabase=…' không có tiền tố -- (không in giá trị).")]
     [InlineData(new[] { Recompute, "--username", "x" }, "Tham số không hợp lệ: --username.")]
     [InlineData(new[] { "create-admin", "--username", Cs, X }, "Thiếu giá trị cho --username (đối số kế tiếp là '--ConnectionStrings:AnalyzerDatabase').")]
     [InlineData(new[] { "create-admin", "--username", "qt", "--display-name", Cs, X }, "Thiếu giá trị cho --display-name (đối số kế tiếp là '--ConnectionStrings:AnalyzerDatabase').")]
@@ -339,7 +340,7 @@ public sealed class DevFix039aCommandLineTests
                 ("giá trị trống", (x, _) => [Recompute, "--apply", "--yes", Cs, ""], "Giá trị của --ConnectionStrings:AnalyzerDatabase trống."),
                 ("cờ có giá trị", (x, _) => [Recompute, "--apply=true", "--yes", Cs, $"Data Source={x}"], "--apply không nhận giá trị."),
                 ("lặp chuỗi kết nối", (x, y) => [Recompute, "--apply", "--yes", Cs, $"Data Source={x}", Cs, $"Data Source={y}"], "lặp lại"),
-                ("đối số thừa", (x, _) => [Recompute, "--apply", "thua", "--yes", Cs, $"Data Source={x}"], "Tham số không hợp lệ: thua."),
+                ("đối số thừa", (x, _) => [Recompute, "--apply", "thua", "--yes", Cs, $"Data Source={x}"], "Tham số không hợp lệ: đối số thứ 3 không có tiền tố --"),
                 ("tên lệnh không đứng đầu", (x, _) => ["--apply", Recompute, "--yes", Cs, $"Data Source={x}"], "phải là đối số đầu tiên"),
                 ("create-admin --username thiếu giá trị", (x, _) => ["create-admin", "--username", Cs, $"Data Source={x}"], "Thiếu giá trị cho --username"),
                 ("create-admin --display-name thiếu giá trị", (x, _) => ["create-admin", "--username", "qt", "--display-name", Cs, $"Data Source={x}"],
