@@ -44,6 +44,11 @@ public sealed class InstanceMarkerHttpTests
     /// </summary>
     private static async Task GracefulStopAsync(int processId)
     {
+        // BUG-061 (TASK-042): lấy handle tiến trình ứng dụng TRƯỚC khi gửi Ctrl+Break. Trước đây gọi GetProcessById sau khi PowerShell thoát;
+        // khi ứng dụng dừng êm nhanh hơn (~300 ms + thời gian PowerShell thoát) thì tiến trình đã mất → ArgumentException "is not running".
+        // Truy cập SafeHandle mở handle ngay (Process mở handle lười), nên WaitForExitAsync sau đó dùng đúng handle này dù tiến trình đã thoát.
+        using var app = Process.GetProcessById(processId);
+        _ = app.SafeHandle;
         var script =
             "Add-Type -Namespace T040 -Name K -MemberDefinition '" +
             "[DllImport(\"kernel32.dll\")] public static extern bool FreeConsole();" +
@@ -66,7 +71,6 @@ public sealed class InstanceMarkerHttpTests
             // Ctrl+Break không bỏ qua được bằng SetConsoleCtrlHandler(null, true): chính PowerShell cũng nhận và thoát với 0xC000013A (STATUS_CONTROL_C_EXIT).
             Assert.True(sender.ExitCode is 0 or unchecked((int)0xC000013A), $"Không gửi được Ctrl+Break tới tiến trình {processId} (mã {sender.ExitCode}).");
         }
-        using var app = Process.GetProcessById(processId);
         using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         await app.WaitForExitAsync(wait.Token);
     }

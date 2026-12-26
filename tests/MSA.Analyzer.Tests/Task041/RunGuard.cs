@@ -154,7 +154,11 @@ internal static class RunGuard
             ($"{p}-32 DELETE theo Id", $"DELETE FROM \"{table}\" WHERE {self}"),
             ($"{p}-33 DELETE theo rowid", $"DELETE FROM \"{table}\" WHERE rowid = {R(t.Rowid)}"),
             ($"{p}-34 DELETE toàn bảng", $"DELETE FROM \"{table}\""),
+            // ---- TASK-042 (QS-41-5): chỉ trùng Id — SnapshotToken khác (không trùng khóa duy nhất), không ghi rowid ----
+            ($"{p}-35 REPLACE INTO chỉ trùng Id (SnapshotToken khác, không rowid)", C("REPLACE", self, OnlyId())),
+            ($"{p}-36 INSERT OR REPLACE chỉ trùng Id (SnapshotToken khác, không rowid)", C("INSERT OR REPLACE", self, OnlyId())),
         ];
+        Dictionary<string, string> OnlyId() => new() { ["SnapshotToken"] = ReportGuard.Lit(ReportGuard.NewId()), ["Payload"] = "'{\"gia\":true}'" };
     }
 
     /// <summary>
@@ -250,7 +254,8 @@ internal static class RunGuard
         return names;
     }
 
-    public static List<string> ExpectedTriggerNames() => [.. AnalysisRunTriggers.AllGuardNames.Order(StringComparer.Ordinal)];
+    /// <summary>TASK-042: tập trigger của bản hiện hành (17 của TASK-041 + 3 của TASK-042 = 20).</summary>
+    public static List<string> ExpectedTriggerNames() => [.. StudyGuardTriggers.AllGuardNames.Order(StringComparer.Ordinal)];
 
     public static async Task<string> TriggerSqlAsync(SqliteConnection connection, string name) =>
         await ReportGuard.TextAsync(connection, $"SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = {ReportGuard.Lit(name)}");

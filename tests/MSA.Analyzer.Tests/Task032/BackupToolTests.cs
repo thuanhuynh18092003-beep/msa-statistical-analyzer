@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Infrastructure.Data;
+using MSA.Analyzer.Infrastructure.Migrations;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Tests.Task031;
 using MSA.Backup;
@@ -327,9 +328,14 @@ public sealed class BackupToolTests
         {
             await c.OpenAsync();
             await using var cmd = c.CreateCommand();
-            cmd.CommandText = "DELETE FROM StudyConfigurations WHERE StudyId IN (SELECT Id FROM AnalysisStudies WHERE Code LIKE '%BK-0%'); " +
-                              "DELETE FROM AnalysisStudies WHERE Code LIKE '%BK-0%';";
+            // TASK-042: DELETE Study bị TR_AnalysisStudies_NoDelete chặn. Mô phỏng mất dòng (cảnh báo của MSA.Backup dành cho ca này, ví dụ người có
+            // quyền ghi tệp gỡ trigger) bằng cách tạm gỡ trigger rồi dựng lại ngay trong cùng giao dịch — chỉ trong test (tiền lệ AuditHttpTests, TASK-041).
+            cmd.CommandText = "BEGIN; " + $"DROP TRIGGER \"{StudyGuardTriggers.DeleteGuardName}\"; " +
+                              "DELETE FROM StudyConfigurations WHERE StudyId IN (SELECT Id FROM AnalysisStudies WHERE Code LIKE '%BK-0%'); " +
+                              "DELETE FROM AnalysisStudies WHERE Code LIKE '%BK-0%'; " + StudyGuardTriggers.CreateDeleteGuard + " COMMIT;";
             Assert.True(await cmd.ExecuteNonQueryAsync() > 0);
+            cmd.CommandText = $"SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = '{StudyGuardTriggers.DeleteGuardName}'";
+            Assert.Equal(1L, (long)(await cmd.ExecuteScalarAsync())!); // trigger đã dựng lại
         }
         var third = SqliteBackupTool.Backup(database, target, BackupKind.PreDeploy, keep: 2, time: new FixedTime(Now.AddMinutes(1)));
         Assert.True(third.Success);

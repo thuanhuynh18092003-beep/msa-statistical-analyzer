@@ -47,8 +47,8 @@ public sealed class RunAppendOnlyGuardTests
         await ReportGuard.SetPragmasAsync(connection, recursiveTriggers, foreignKeys);
         Assert.Equal(RunGuard.ExpectedTriggerNames(), await RunGuard.TriggerNamesAsync(connection));
 
-        // 2 bảng run × 34 lệnh + 2 Study × 25 lệnh.
-        Assert.Equal(118, await RunGuard.AssertAllTamperingRejectedAsync(connection, targets));
+        // 2 bảng run × 36 lệnh (TASK-042 thêm 2 lệnh chỉ trùng Id, QS-41-5) + 2 Study × 25 lệnh.
+        Assert.Equal(122, await RunGuard.AssertAllTamperingRejectedAsync(connection, targets));
 
         // Trong giao dịch tường minh: lệnh lỗi không để lại thay đổi khi commit.
         var before = await RunGuard.SnapshotAsync(connection);
@@ -98,37 +98,8 @@ public sealed class RunAppendOnlyGuardTests
         Assert.Equal(2, await Task026Data.ScalarAsync(connection, $"SELECT COUNT(*) FROM ArrReferences WHERE {arr}"));
     }
 
-    /// <summary>
-    /// Không chặn DELETE Study (ngoài phạm vi): Study chưa có run vẫn xóa được (dây chuyền cấu hình). Study có run với foreign_keys bật: xóa
-    /// dây chuyền run chạy trigger DELETE của run nên bị chặn. foreign_keys tắt: SQLite không xóa dây chuyền — Study xóa được, run còn lại
-    /// (giới hạn đã biết, ghi trong báo cáo).
-    /// </summary>
-    [Fact]
-    public async Task DeleteStudy_NotGuarded_ButCascadeToRunsIsBlocked_WhenForeignKeysOn()
-    {
-        await using var database = await Task026Database.CreateAsync();
-        await using var connection = new SqliteConnection(database.ConnectionString);
-        await connection.OpenAsync();
-        Guid empty, withRun;
-        await using (var db = database.Context())
-        {
-            empty = await new StudyService(db).CreateAsync(Task026Data.GrrRequest("T41D-RONG"));
-            (withRun, _) = await Task026Data.GrrWithRunAsync(db, "T41D-RUN");
-        }
-        await ReportGuard.SetPragmasAsync(connection, recursiveTriggers: false, foreignKeys: true);
-        Assert.Equal(1, await Task026Data.ExecuteAsync(connection, $"DELETE FROM AnalysisStudies WHERE Id = {RunGuard.Key(empty)}"));
-        Assert.Equal(0, await Task026Data.ScalarAsync(connection, $"SELECT COUNT(*) FROM StudyConfigurations WHERE StudyId = {RunGuard.Key(empty)}"));
-
-        var before = await RunGuard.SnapshotAsync(connection);
-        var error = await Assert.ThrowsAsync<SqliteException>(() =>
-            Task026Data.ExecuteAsync(connection, $"DELETE FROM AnalysisStudies WHERE Id = {RunGuard.Key(withRun)}"));
-        Assert.Contains(AnalysisRunTriggers.RunMessage, error.Message);
-        RunGuard.AssertSame(before, await RunGuard.SnapshotAsync(connection), "DELETE Study có run");
-
-        await ReportGuard.SetPragmasAsync(connection, recursiveTriggers: false, foreignKeys: false);
-        Assert.Equal(1, await Task026Data.ExecuteAsync(connection, $"DELETE FROM AnalysisStudies WHERE Id = {RunGuard.Key(withRun)}"));
-        Assert.Equal(1, await Task026Data.ScalarAsync(connection, $"SELECT COUNT(*) FROM GrrAnalysisRuns WHERE StudyId = {RunGuard.Key(withRun)}"));
-    }
+    // TASK-042: test "DeleteStudy_NotGuarded_ButCascadeToRunsIsBlocked_WhenForeignKeysOn" của TASK-041 đã bỏ — DELETE Study nay bị
+    // TR_AnalysisStudies_NoDelete chặn ở mọi tổ hợp PRAGMA (Task042.StudyDeleteAndKeyGuardTests).
 
     [Fact]
     public async Task NonConflictingRawInserts_AndStudyUpdates_StillWork()
@@ -303,7 +274,7 @@ public sealed class RunAppendOnlyGuardTests
     /// <summary>
     /// Mã Study trùng: kiểm trước của <c>StudyService</c> như cũ; khi người khác chèn cùng mã ngay trước lúc ghi (đua), trigger chống chèn đè
     /// theo Code bắt trước chỉ mục với đúng chữ của chỉ mục UNIQUE, nên thông điệp người dùng vẫn là "Mã nghiên cứu này đang được sử dụng.".
-    /// Sửa Code sang mã đã dùng (UPDATE, không có trigger) vẫn do chỉ mục bắt như cũ.
+    /// Sửa Code sang mã đã dùng: từ TASK-042 trigger TR_AnalysisStudies_NoCodeClash bắt trước chỉ mục, cùng chữ của chỉ mục.
     /// </summary>
     [Fact]
     public async Task DuplicateStudyCode_Messages_Unchanged_IncludingRaceAndUpdate()
@@ -340,12 +311,12 @@ public sealed class RunAppendOnlyGuardTests
             Assert.Equal(0, await db.AnalysisStudies.CountAsync(x => x.Code == "T41C-DUA"));
             var other = await new StudyService(db).CreateAsync(Task031Db.GrrRequest("T41C-KHAC"));
             db.ChangeTracker.Clear();
-            // Race của UPDATE: bỏ qua kiểm trước bằng cách ghi thẳng qua EF — chỉ mục UNIQUE bắt (không có trigger UPDATE), như cũ.
+            // Race của UPDATE: bỏ qua kiểm trước bằng cách ghi thẳng qua EF — từ TASK-042 trigger UPDATE OF Code bắt (cùng chữ chỉ mục).
             var entity = await db.AnalysisStudies.AsTracking().SingleAsync(x => x.Id == other);
             entity.Code = "T41C-GOC";
             var update = await Assert.ThrowsAsync<DbUpdateException>(() => db.InWriteTransactionAsync(() => db.SaveChangesAsync()));
             Assert.Contains("UNIQUE constraint failed: AnalysisStudies.Code", update.InnerException!.Message);
-            Assert.Equal(2067, ((SqliteException)update.InnerException).SqliteExtendedErrorCode); // SQLITE_CONSTRAINT_UNIQUE
+            Assert.Equal(1811, ((SqliteException)update.InnerException).SqliteExtendedErrorCode); // TASK-042: SQLITE_CONSTRAINT_TRIGGER (trước: 2067 UNIQUE)
         }
     }
 
@@ -430,13 +401,14 @@ public sealed class RunAppendOnlyGuardTests
         foreach (var table in AnalysisRunTriggers.RunTables)
             Assert.Equal(3, await Task026Data.ScalarAsync(connection,
                 $"SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = '{table}' AND name LIKE 'TR_{table}_No%'"));
-        Assert.Equal(2, await Task026Data.ScalarAsync(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'AnalysisStudies'"));
+        // TASK-042 thêm 3 trigger trên AnalysisStudies (2 của TASK-041 + 3).
+        Assert.Equal(5, await Task026Data.ScalarAsync(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'AnalysisStudies'"));
         Assert.Equal(3, await Task026Data.ScalarAsync(connection, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'AuditEvents'"));
         var audit = await RunGuard.TriggerSqlAsync(connection, AuditTriggers.InsertGuardName);
         Assert.Contains("NEW.rowid <> -1", audit, StringComparison.Ordinal);
         Assert.DoesNotContain("NEW.rowid > 0", audit, StringComparison.Ordinal);
         await using var db = database.Context();
-        Assert.Equal(AnalysisRunTriggers.MigrationId, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Contains(AnalysisRunTriggers.MigrationId, await db.Database.GetAppliedMigrationsAsync()); // TASK-042: không còn là migration cuối
     }
 
     [Fact]
@@ -491,7 +463,7 @@ public sealed class RunAppendOnlyGuardTests
 
         await using (var db = database.Context())
         {
-            Assert.Equal([AnalysisRunTriggers.MigrationId], await db.Database.GetPendingMigrationsAsync());
+            Assert.Equal([AnalysisRunTriggers.MigrationId, StudyGuardTriggers.MigrationId], await db.Database.GetPendingMigrationsAsync()); // TASK-042 thêm migration
             await db.Database.MigrateAsync();
             Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         }

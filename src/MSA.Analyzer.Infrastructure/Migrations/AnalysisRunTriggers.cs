@@ -12,7 +12,8 @@ namespace MSA.Analyzer.Infrastructure.Migrations;
 /// <c>(StudyId, SnapshotToken, AlgorithmVersion)</c>. Bước giải quyết xung đột REPLACE xóa dòng cũ mà không chạy trigger DELETE khi
 /// <c>recursive_triggers</c> tắt (mặc định), nên phải chặn trước khi chèn. Ứng dụng chỉ INSERT run (Id mới); khi hai phân tích cùng snapshot,
 /// lỗi trigger cũng là mã 19 như lỗi chỉ mục UNIQUE trước đây nên <c>AnalysisTransactions.WriteRunAsync</c> vẫn trả run đã có.</item>
-/// <item><c>AnalysisStudies</c>: chỉ <c>BEFORE INSERT</c> (ứng dụng sửa Study bằng UPDATE, lưu trữ mềm; không chặn UPDATE/DELETE).
+/// <item><c>AnalysisStudies</c>: chỉ <c>BEFORE INSERT</c> (ứng dụng sửa Study bằng UPDATE, lưu trữ mềm). Từ TASK-042, UPDATE đổi Id/rowid/Code trùng
+/// và DELETE Study do <see cref="StudyGuardTriggers"/> chặn (migration riêng).
 /// <see cref="StudiesInsertGuardName"/> chặn chèn trùng <c>Id</c> hoặc <c>rowid</c> ghi tường minh (REPLACE cùng Id xóa dây chuyền run và dữ
 /// liệu đo). <see cref="StudiesCodeGuardName"/> chặn chèn trùng <c>Code</c> (collation NOCASE như chỉ mục <c>IX_AnalysisStudies_Code</c>) của
 /// một Study <b>khác Id</b> — REPLACE khác Id trùng Code cũng xóa Study cũ. Thông điệp của trigger này đúng bằng thông điệp SQLite của chỉ mục
@@ -57,8 +58,8 @@ public static class AnalysisRunTriggers
     public static readonly string[] NewNames = [.. RunNames, .. StudyNames];
 
     /// <summary>
-    /// Mọi trigger chỉ thêm/chống ghi đè phải có sau khi migrate tới bản hiện hành (AuditEvents 3, phiên bản báo cáo 6, run 6, Study 2).
-    /// Migration sau này dựng lại bảng (làm mất trigger) thì test đối chiếu danh sách này đỏ.
+    /// Mọi trigger chỉ thêm/chống ghi đè có sau khi migrate tới migration TASK-041 (AuditEvents 3, phiên bản báo cáo 6, run 6, Study 2).
+    /// Từ TASK-042 tập của bản hiện hành là <see cref="StudyGuardTriggers.AllGuardNames"/> (thêm 3, tổng 20).
     /// </summary>
     public static readonly string[] AllGuardNames = [.. AuditTriggers.AllNames, .. ReportVersionTriggers.AllNames, .. NewNames];
 
