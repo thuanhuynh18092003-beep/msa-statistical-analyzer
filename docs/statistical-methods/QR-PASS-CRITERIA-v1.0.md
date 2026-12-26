@@ -1,37 +1,40 @@
-# QR-PASS-CRITERIA v1.0 — Tiêu chí "đạt" để được in nhãn QR (GR&R và AR&R)
+# QR-PASS-CRITERIA v1.1 — Tiêu chí "đạt" để được tạo tem QR (GR&R và AR&R)
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **PROPOSED (Đề xuất)**. Chưa có hiệu lực. Chỉ Project Owner được chuyển sang APPROVED |
-| Phiên bản | 1.0 (26/12/2026) |
+| Trạng thái | **APPROVED 26/12/2026 (Project Owner).** Căn cứ: dòng "Project Owner quyết định trực tiếp về TASK-038" ngày 26/12/2026 trong `Report_progress\TASK-027\TASK-027_Quyet_dinh_Project_Owner.md`: (1) bản đầu tạo tem trên web/PDF, không gửi lệnh tới máy in; (2) duyệt thư viện QR `Net.Codecrete.QrCodeGenerator`; (3) giữ toàn bộ mặc định PO-QR-01..24, trong đó PO-QR-01..10 là Q1–Q10 và PO-QR-11, PO-QR-12 là OBS-2, OBS-3 của tài liệu này (câu trả lời ở §10). Ghi trạng thái theo căn cứ trên; msa-statistician không tự duyệt |
+| Phiên bản | 1.1 (26/12/2026). Giữ tên tệp `QR-PASS-CRITERIA-v1.0.md` để không gãy liên kết. Bản 1.0: commit `35a1f26`. Lịch sử ở §14 |
 | Người soạn | msa-statistician |
-| Thuộc | TASK-038 (đặc tả in QR, chỉ tài liệu). Trả lời câu hỏi 1 của ADR-007 §2. Đặc tả tổng `docs/specs/SPEC-QR-PRINT-v1.0.md` do solution-architect viết, tham chiếu tài liệu này |
-| Dựa trên | SPEC-MSA-CLASSIFICATION v1.0 (`acceptance-classification-v1.0.md`, APPROVED 16/11/2026); SPEC-GRR-ANOVA v1.0 (APPROVED); SPEC-GRR-LIMITS v1.0; ADR-002 (PO-A6: phê duyệt bốn mắt bắt buộc; quyền `result.approve`, `qr.print`); ADR-003 §4.1.1 và TASK-039 (token dữ liệu phân tích); TASK-041 (run chỉ thêm) |
+| Thuộc | TASK-038 (đặc tả in QR, chỉ tài liệu). Trả lời câu hỏi 1 của ADR-007 §2. Đặc tả tổng `docs/specs/SPEC-QR-PRINT-v1.0.md` (bản 1.1, chế độ tem web/PDF) do solution-architect viết, tham chiếu tài liệu này là **[CRIT]**. Thiết kế kỹ thuật bản đầu: ADR-007 Phần C §26–§33 |
+| Thuật ngữ (v1.1) | **Tem**: bản ghi tem bất biến (mã tem ngẫu nhiên, bản chụp nội dung `ContentJson`) do ứng dụng tạo khi phê duyệt hoặc in lại. **Mở/tải tem**: mở trang tem để in bằng trình duyệt, hoặc tải PDF khổ tem/A4. **In lại**: tạo tem mới (mã mới), tem cũ thành "Đã thay thế". Bản đầu **không** có lệnh in, hàng đợi in hay bước gửi tới máy in ([SPEC] §0); ứng dụng không biết tem đã ra giấy hay chưa |
+| Dựa trên | SPEC-MSA-CLASSIFICATION v1.0 (`acceptance-classification-v1.0.md`, APPROVED 16/11/2026); SPEC-GRR-ANOVA v1.0 (APPROVED); SPEC-GRR-LIMITS v1.0; ADR-002 (PO-A6: phê duyệt bốn mắt bắt buộc; quyền `result.approve`, `qr.print`); ADR-003 §4.1.1 và TASK-039 (token dữ liệu phân tích); TASK-041 (run chỉ thêm); SPEC-QR-PRINT v1.1 và ADR-007 Phần C (chế độ tem web/PDF, từ bản 1.1) |
 | Mã đã đọc | `main` = `d7f7f48`: `Core/GRR/GrrAcceptanceClassificationService.cs`, `GrrAnovaCalculator.cs`, `GrrResult.cs`, `Core/ARR/AttributeAgreementCalculator.cs`, `AttributeResult.cs`, `AttributeBootstrap.cs`, `Infrastructure/Services/StudyTokens.cs`, `Web/Reporting/AnalysisReport.cs`, `Web/Pages/GRR/Results.cshtml`, `Web/Pages/ARR/Results.cshtml`. Không sửa `src/` hay `tests/` |
-| Quyết định thay Project Owner | Project Owner vắng mặt. Theo ủy quyền 16–17/12 và 25/12/2026, mỗi điểm nghiệp vụ dưới đây lấy **phương án bảo thủ** làm mặc định, cấu hình được, và ghi **"chờ Project Owner xác nhận"** |
+| Quyết định của Project Owner | Bản 1.0 lấy **phương án bảo thủ** làm mặc định cho mỗi điểm nghiệp vụ, cấu hình được. Ngày 26/12/2026 Project Owner giữ toàn bộ các mặc định đó (§10). Các ghi chú "chờ Project Owner xác nhận" của bản 1.0 đã được thay bằng câu trả lời |
 | Dữ liệu chuẩn | `D:\thuancoder\Report_progress_QC\Statistical_Validation\QR-PASS-CRITERIA\` (fixture CSV, `qr_reference.js`, `expected_results.json`, `app_core_output.txt`) |
 
 ## 0. Tóm tắt
 
-- Đạt về thống kê là điều kiện **cần**, chưa phải điều kiện **đủ** để in QR. Lần in đầu chỉ xảy ra sau khi được phê duyệt bốn mắt (ADR-002 PO-A6). Luồng phê duyệt do solution-architect thiết kế.
-- **GR&R, mặc định:** đủ điều kiện in QR chỉ khi phân loại là **`Passed`** (`CLS-GRR-LT10`: ndc ≥ 5 và %GRR < 10 %), run **hiện hành**, Study **chưa lưu trữ**, phiên bản thuật toán nằm trong danh sách cho phép, và (khi có LSL/USL hợp lệ) %Tolerance của Total GR&R **< 10 %**.
-- **`C.Passed`, mặc định: KHÔNG in.** Khi Project Owner bật `AllowConditional`, `C.Passed` chỉ được in sau khi người phê duyệt ghi lý do chấp nhận có điều kiện. Nhãn khi đó ghi "Đạt có điều kiện". Chờ Project Owner xác nhận.
-- **AR&R, mặc định: TẮT in QR** cho đến khi có đặc tả AR&R được duyệt và kiểm chứng độc lập. Hiện chưa có. Tiêu chí đề xuất (§4) dùng bảng quyết định của AIAG MSA 4th, khớp biểu mẫu nhà máy QCC-06-155 v02: Effectiveness ≥ 90 %, Miss rate ≤ 2 %, False alarm rate ≤ 5 % cho **toàn hệ thống và từng người đánh giá**. Thêm cổng Kappa: Cohen so với chuẩn > 0,75 và Fleiss > 0,75.
-- `Not Evaluated`, `Failed`, mọi chỉ số N/A, run lịch sử, Study lưu trữ, phiên bản thuật toán cũ: **không bao giờ** in.
+- Đạt về thống kê là điều kiện **cần**, chưa phải điều kiện **đủ** để có tem QR. Tem đầu tiên chỉ được tạo sau khi được phê duyệt bốn mắt (ADR-002 PO-A6), trong cùng giao dịch với phê duyệt. Luồng phê duyệt, tạo tem, mở/tải tem và in lại do solution-architect thiết kế ([SPEC] §3).
+- **GR&R, mặc định:** đủ điều kiện tạo tem QR chỉ khi phân loại là **`Passed`** (`CLS-GRR-LT10`: ndc ≥ 5 và %GRR < 10 %), run **hiện hành**, Study **chưa lưu trữ**, phiên bản thuật toán nằm trong danh sách cho phép, và (khi có LSL/USL hợp lệ) %Tolerance của Total GR&R **< 10 %**.
+- **`C.Passed`, mặc định: KHÔNG tạo tem** (PO-QR-01). Nếu sau này bật `AllowConditional`, `C.Passed` chỉ được tạo tem sau khi người phê duyệt ghi lý do chấp nhận có điều kiện. Tem khi đó ghi "ĐẠT CÓ ĐIỀU KIỆN".
+- **AR&R, mặc định: TẮT tem QR** (PO-QR-04) cho đến khi có đặc tả AR&R được duyệt và kiểm chứng độc lập. Hiện chưa có. Tiêu chí đề xuất (§4) dùng bảng quyết định của AIAG MSA 4th, khớp biểu mẫu nhà máy QCC-06-155 v02: Effectiveness ≥ 90 %, Miss rate ≤ 2 %, False alarm rate ≤ 5 % cho **toàn hệ thống và từng người đánh giá**. Thêm cổng Kappa: Cohen so với chuẩn > 0,75 và Fleiss > 0,75.
+- `Not Evaluated`, `Failed`, mọi chỉ số N/A, run lịch sử, Study lưu trữ, phiên bản thuật toán cũ: **không bao giờ** được tạo tem, mở/tải tem hay in lại.
 - Không đổi công thức, ngưỡng phân loại hay quy tắc làm tròn đã duyệt. Quyết định luôn dùng **giá trị thô đã lưu trong run**, không dùng giá trị đã làm tròn để hiển thị.
 
 ## 1. Thuật ngữ và kết quả của hàm quyết định
 
 Hàm quyết định (đề xuất đặt trong Core theo ADR-007 §4.1, tên gợi ý `QrEligibilityService`) nhận một run đã lưu, trạng thái Study và cấu hình tiêu chí. Hàm trả về một trong bốn kết quả:
 
-| Kết quả | Ý nghĩa | Được tạo lệnh in? |
+| Kết quả | Ý nghĩa | Được tạo tem, mở/tải tem, in lại? |
 |---|---|---|
 | `Eligible` | Đạt thống kê, không cần điều kiện thêm | Có, sau phê duyệt bốn mắt thông thường |
-| `RequiresConditionalApproval` | Chấp nhận có điều kiện (GR&R `C.Passed`/tolerance 10–30 %, AR&R `Marginal`), và `AllowConditional = true` | Có, chỉ khi người phê duyệt ghi lý do chấp nhận có điều kiện |
+| `RequiresConditionalApproval` | Chấp nhận có điều kiện (GR&R `C.Passed`/tolerance 10–30 %, AR&R `Marginal`), và `AllowConditional = true` | Có, chỉ khi lần phê duyệt đang hiệu lực có lý do chấp nhận có điều kiện |
 | `NotEligible` | Không đạt, hoặc trạng thái run/Study không cho phép | Không |
 | `NotEvaluated` | Thiếu dữ liệu, chỉ số N/A, dữ liệu run không toàn vẹn, hoặc tính năng đang tắt | Không |
 
-Mỗi kết quả kèm: mã quy tắc đã áp dụng (`QR-…`), danh sách lý do, phiên bản tiêu chí (`QR-PASS-CRITERIA v1.0`) và dấu vân tay cấu hình (§5.3).
+Mỗi kết quả kèm: mã quy tắc đã áp dụng (`QR-…`), danh sách lý do, phiên bản tiêu chí (§5.3) và dấu vân tay cấu hình (§5.3).
+
+Hàm quyết định chỉ trả lời câu hỏi thống kê và trạng thái run/Study. Các điều kiện quy trình (bốn mắt, người chạy xác định `QR-P-NO-EXECUTOR`, phê duyệt hoặc tem đã bị thu hồi, tem đã bị thay thế, giới hạn tần suất) thuộc Infrastructure theo [SPEC] §3.3, §3.8, không thuộc tài liệu này và không vào dấu vân tay §5.3.
 
 ## 2. Hiện trạng mã (đọc tại `d7f7f48`, không sửa)
 
@@ -74,18 +77,18 @@ Biên của tolerance giống biên phân loại đã duyệt: đúng 0,10 và �
 
 | Tham số | Mặc định | Ghi chú |
 |---|---|---|
-| `Grr.AllowConditional` | `false` | Chờ Project Owner xác nhận (Q1) |
-| `Grr.ToleranceGate` | `true` (áp dụng QR-G-05 và nhánh tolerance của QR-G-08 khi có LSL/USL hợp lệ) | Chờ Project Owner xác nhận (Q2) |
-| `Grr.RequireTolerance` | `false` | Chờ Project Owner xác nhận (Q3) |
-| `Grr.MinParts` / `MinOperators` / `MinTrials` | 10 / 2 / 2 | Thiết kế điển hình của AIAG (10 mẫu, 2–3 người, 2–3 lần). Thấp hơn vẫn phân tích được (SPEC-GRR-LIMITS cho tối thiểu 2), nhưng không in QR. Chờ Project Owner xác nhận (Q10) |
+| `Grr.AllowConditional` | `false` | Project Owner giữ mặc định 26/12/2026 (Q1, PO-QR-01) |
+| `Grr.ToleranceGate` | `true` (áp dụng QR-G-05 và nhánh tolerance của QR-G-08 khi có LSL/USL hợp lệ) | Project Owner giữ mặc định (Q2, PO-QR-02) |
+| `Grr.RequireTolerance` | `false` | Project Owner giữ mặc định (Q3, PO-QR-03) |
+| `Grr.MinParts` / `MinOperators` / `MinTrials` | 10 / 2 / 2 | Thiết kế điển hình của AIAG (10 mẫu, 2–3 người, 2–3 lần). Thấp hơn vẫn phân tích được (SPEC-GRR-LIMITS cho tối thiểu 2), nhưng không được tạo tem QR. Project Owner giữ mặc định (Q10, PO-QR-10) |
 | `Grr.AllowedAlgorithmVersions` | `["crossed-random-effects-1.1"]` | Chỉ phiên bản đang chạy. Thêm phiên bản mới cần msa-statistician duyệt |
 
 Ngưỡng 0,10/0,30 và ndc ≥ 5 **không** là tham số cấu hình. Chúng thuộc SPEC-MSA-CLASSIFICATION v1.0 đã duyệt.
 
 ### 3.4. Lý do (AIAG MSA 4th, Chương II §D và Chương III §B)
 
-- AIAG: %GRR < 10 % là chấp nhận được. 10–30 % "có thể chấp nhận" tùy tầm quan trọng của ứng dụng, giá thiết bị, chi phí sửa chữa…, và cần được khách hàng hoặc người có thẩm quyền chấp thuận. > 30 % là không chấp nhận được. ndc nên ≥ 5. Nhãn QR "đạt" gắn lên thiết bị là một tuyên bố không kèm điều kiện. Vì vậy mặc định chỉ `Passed`, còn `C.Passed` phải có quyết định có lý do của một người (tương ứng với "cần chấp thuận" của AIAG).
-- Cổng tolerance: AIAG dùng %Tolerance khi hệ đo dùng để phân loại sản phẩm theo dung sai. Bộ phân loại đã duyệt chỉ xét %Study Variation. Hệ đo có thể "Passed/C.Passed" theo biến thiên quá trình nhưng vẫn quá thô so với dung sai. Ví dụ Heightgau: %GRR 14,42 % (C.Passed), nhưng %Tolerance 60,02 %. Cổng này **không** đổi phân loại hiển thị. Nó chỉ chặn in QR.
+- AIAG: %GRR < 10 % là chấp nhận được. 10–30 % "có thể chấp nhận" tùy tầm quan trọng của ứng dụng, giá thiết bị, chi phí sửa chữa…, và cần được khách hàng hoặc người có thẩm quyền chấp thuận. > 30 % là không chấp nhận được. ndc nên ≥ 5. Tem QR "đạt" dán lên thiết bị là một tuyên bố không kèm điều kiện. Vì vậy mặc định chỉ `Passed`, còn `C.Passed` phải có quyết định có lý do của một người (tương ứng với "cần chấp thuận" của AIAG).
+- Cổng tolerance: AIAG dùng %Tolerance khi hệ đo dùng để phân loại sản phẩm theo dung sai. Bộ phân loại đã duyệt chỉ xét %Study Variation. Hệ đo có thể "Passed/C.Passed" theo biến thiên quá trình nhưng vẫn quá thô so với dung sai. Ví dụ Heightgau: %GRR 14,42 % (C.Passed), nhưng %Tolerance 60,02 %. Cổng này **không** đổi phân loại hiển thị. Nó chỉ chặn tạo tem QR (và mở/tải, in lại).
 - Hệ quả toán học, dùng để kiểm tra chéo: vì phương sai tổng = GRR + Part-to-Part (đã cắt về 0), ta có `ndcRaw = 1,41·√(1−g²)/g` với `g = GrrRatio`. Do đó ndc < 5 ⇔ g > 0,271414. `Passed` (g < 0,10) luôn có ndcRaw > 14,03, nên `CLS-NDC-LT5` chỉ có tác dụng trong dải 27,14 %–30 % (fixture G-N5) và trên 30 %.
 
 ## 4. Tiêu chí AR&R
@@ -93,7 +96,7 @@ Ngưỡng 0,10/0,30 và ndc ≥ 5 **không** là tham số cấu hình. Chúng t
 ### 4.1. Điều kiện tiên quyết (chặn toàn bộ nhánh AR&R)
 
 - `Arr.Enabled = false` (mặc định) khi chưa đủ hai điều kiện: (a) có `SPEC-ARR-AGREEMENT v1.0` được Project Owner duyệt, định nghĩa chính thức các chỉ số ở §2; (b) có kiểm chứng độc lập bộ tính AR&R với dữ liệu nhà máy (gợi ý `MSA_Reference_Data\ARR\Machine\1. … Process No 160 …` và `ARR\Operator\1. … Process 1470 …`). Khi tắt, mọi run AR&R cho kết quả `NotEvaluated` (`QR-A-NE-SPEC`).
-- Lý do: bộ tính AR&R chưa có đặc tả thống kê được duyệt và chưa được đối chiếu với nguồn ngoài (chỉ có test đơn vị của developer). In nhãn "đạt" dựa trên phép tính chưa kiểm chứng trái với nguyên tắc 5 của CLAUDE.md.
+- Lý do: bộ tính AR&R chưa có đặc tả thống kê được duyệt và chưa được đối chiếu với nguồn ngoài (chỉ có test đơn vị của developer). Tạo tem "đạt" dựa trên phép tính chưa kiểm chứng trái với nguyên tắc 5 của CLAUDE.md. Project Owner đồng ý (PO-QR-04). [SPEC] v1.1 §0 xếp tem QR AR&R ngoài phạm vi bản đầu; tem bản đầu chỉ có tiêu đề `MSA GR&R` ([SPEC] §4.2). Các mục AR&R dưới đây giữ để dùng khi mở việc SPEC-ARR-AGREEMENT.
 
 ### 4.2. Phạm vi đánh giá
 
@@ -120,13 +123,13 @@ Ghi chú toán học: khi Miss ≤ 2 % và False alarm ≤ 5 % thì Effectivenes
 
 | Tham số | Mặc định | Ghi chú |
 |---|---|---|
-| `Arr.Enabled` | `false` | Đến khi đủ §4.1 (Q4) |
-| `Arr.AllowConditional` | `false` | Q1 |
-| `Arr.MinParts` | 10 | Biểu mẫu nhà máy ghi "10+ parts". Bootstrap CI của ứng dụng cũng cần ≥ 10. AIAG minh họa với 50 mẫu. Chờ Project Owner xác nhận (Q5) |
+| `Arr.Enabled` | `false` | Đến khi đủ §4.1. Project Owner giữ mặc định (Q4, PO-QR-04) |
+| `Arr.AllowConditional` | `false` | Q1, PO-QR-01 |
+| `Arr.MinParts` | 10 | Biểu mẫu nhà máy ghi "10+ parts". Bootstrap CI của ứng dụng cũng cần ≥ 10. AIAG minh họa với 50 mẫu. Trang tra cứu cảnh báo khi < 50. Project Owner giữ mặc định (Q5, PO-QR-05) |
 | `Arr.MinTrials` / `MinAppraisers` | 2 / 2 | Cần ≥ 2 lần thử cho đồng thuận nội bộ, ≥ 2 người cho Fleiss |
-| `Arr.KappaMin` | 0,75 (so sánh `>`) | AIAG: > 0,75 tốt, < 0,40 kém. Q6 |
-| `Arr.RequireFleiss` | `true` | Ứng dụng không tính Cohen theo cặp người (A-B, B-C, C-A) như biểu mẫu nhà máy. Fleiss là chỉ số thay thế gần nhất. Q6 |
-| `Arr.UseCiLowerBound` | `false` | CI 95 % chỉ để tham khảo. Q7 |
+| `Arr.KappaMin` | 0,75 (so sánh `>`) | AIAG: > 0,75 tốt, < 0,40 kém. Q6, PO-QR-06 |
+| `Arr.RequireFleiss` | `true` | Ứng dụng không tính Cohen theo cặp người (A-B, B-C, C-A) như biểu mẫu nhà máy. Fleiss là chỉ số thay thế gần nhất. Q6, PO-QR-06 |
+| `Arr.UseCiLowerBound` | `false` | CI 95 % chỉ để tham khảo. Q7, PO-QR-07 |
 | `Arr.AllowedAlgorithmVersions` | `["attribute-agreement-1.1"]` | |
 
 ### 4.5. Lý do (AIAG MSA 4th, Chương III §C)
@@ -148,61 +151,104 @@ Ghi chú toán học: khi Miss ≤ 2 % và False alarm ≤ 5 % thì Effectivenes
 
 ### 5.2. Thời điểm đánh giá
 
-Đánh giá lại hàm quyết định **ở mỗi bước**: khi đề nghị phê duyệt, khi phê duyệt, khi tạo lệnh in và ngay trước khi gửi tới máy in (kể cả in lại). Kết quả khác `Eligible`/`RequiresConditionalApproval` ở bất kỳ bước nào sẽ hủy bước đó. Cơ chế giao dịch và outbox do solution-architect quyết định.
+Đánh giá lại hàm quyết định **ở mỗi bước**, theo cấu hình tiêu chí **hiện hành** và trạng thái run/Study đọc lại tại bước đó. Chế độ tem web/PDF của bản đầu ([SPEC] v1.1 §3.3) có bốn bước:
+
+| # | Bước | Ghi kết quả đánh giá vào ([SPEC], ADR-007 §27) |
+|---|---|---|
+| 1 | Đề nghị phê duyệt | `QrEligibilityDecisions` (`Stage = Request`) |
+| 2 | Phê duyệt, đồng thời **tạo tem đầu tiên** trong cùng giao dịch | `QrEligibilityDecisions` (`Stage = Approve`) |
+| 3 | **Mỗi lần mở trang tem hoặc tải PDF tem** (khổ tem, A4), kể cả mở/tải lại cùng tem | `LabelRenderEvents` (`EligibilityOutcome`, `CriteriaVersion`, `ConfigFingerprint`), không ghi dòng quyết định |
+| 4 | In lại (tạo tem mới, mã mới) | `QrEligibilityDecisions` (`Stage = Reprint`) |
+
+Bước 3 thay cho "tạo lệnh in và ngay trước khi gửi tới máy in" của bản 1.0: đó là lần cuối ứng dụng kiểm soát được nội dung trước khi tem ra giấy. Bước "gửi tới máy in" chỉ có ở giai đoạn sau ([SPEC] Phụ lục A); khi mở giai đoạn đó, bước gửi phải được đánh giá lại theo cùng quy tắc.
+
+"Cho phép":
+- Bước 1: `Eligible` hoặc `RequiresConditionalApproval`.
+- Bước 2: `Eligible`; hoặc `RequiresConditionalApproval` **kèm** lý do chấp nhận có điều kiện của người phê duyệt.
+- Bước 3 và 4: `Eligible`; hoặc `RequiresConditionalApproval` **và** lần phê duyệt đang hiệu lực có lý do chấp nhận có điều kiện.
+
+Kết quả khác các trường hợp trên ở bất kỳ bước nào thì **từ chối bước đó**: không tạo tem, không trả nội dung tem (0 byte ở cả ba dạng), hiện mã quy tắc và lý do tiếng Việt. Thao tác bị từ chối không ghi dòng (chỉ log, [SPEC] §7). Tra cứu `/q/{mã}` không phải một bước của bảng trên: trang tra cứu chỉ đọc và hiện trạng thái hiện tại của run/Study ([SPEC] §6, I-3, I-5), không ghi quyết định. Cơ chế giao dịch và cổng ghi do solution-architect quyết định (ADR-007 §29: đánh giá ở pha 1 ngoài giao dịch, so lại token phân tích, `IsArchived` và dấu vân tay cấu hình ở pha 3).
 
 ### 5.3. Phiên bản tiêu chí
 
-Mỗi quyết định lưu `CriteriaVersion = "QR-PASS-CRITERIA v1.0"` và dấu vân tay SHA-256 của bộ tham số §3.3/§4.4 dưới dạng JSON chuẩn hóa (khóa sắp xếp, số dạng invariant). Đổi tham số sẽ đổi dấu vân tay. Đổi ngưỡng hay quy tắc thì phải tăng phiên bản đặc tả.
+Mỗi quyết định (và mỗi lần mở/tải tem) lưu `CriteriaVersion = "QR-PASS-CRITERIA v1.1"` và dấu vân tay SHA-256 của bộ tham số §3.3/§4.4 dưới dạng JSON chuẩn hóa (khóa sắp xếp, số dạng invariant). Đổi tham số sẽ đổi dấu vân tay. Đổi ngưỡng hay quy tắc thì phải tăng phiên bản đặc tả.
+
+Bản 1.1 không đổi quy tắc, ngưỡng hay tham số nào so với 1.0; chỉ đổi trạng thái và thuật ngữ. Chuỗi `"QR-PASS-CRITERIA v1.0"` chưa từng được lưu (hàm chưa cài đặt), nên bản cài đặt đầu tiên (TASK-043) dùng `"QR-PASS-CRITERIA v1.1"`. Các tham số quy trình (`Qr:Criteria:RequireExecutor`, độ dài lý do, giới hạn tần suất, `Qr:Label:*`) **không** thuộc dấu vân tay ([SPEC] §8).
 
 ## 6. Ca biên
 
 | # | Ca | Hành vi đề xuất |
 |---|---|---|
-| E1 | N/A ở %GRR hoặc ndc (Var_Total = 0, SD_GRR = 0, kiểm định tương tác 0/0) | Phân loại Not Evaluated → `NotEvaluated`. Không in. Fixture G-NE1, G-NE2 |
+| E1 | N/A ở %GRR hoặc ndc (Var_Total = 0, SD_GRR = 0, kiểm định tương tác 0/0) | Phân loại Not Evaluated → `NotEvaluated`. Không tạo tem. Fixture G-NE1, G-NE2 |
 | E2 | Mẫu số 0 ở AR&R (không có mẫu chuẩn NG → Miss rate N/A; không có OK → False alarm N/A; kappa không xác định) | `NotEvaluated`. Fixture A-NE1 |
 | E3 | Fixture chỉ có N/A (1 người, 1 lần thử, không chuẩn) | `NotEvaluated` với đủ các lý do. Fixture A-NE2 |
 | E4 | ndc < 5 khi %GRR ∈ (27,14 %; 30 %] | Failed `CLS-NDC-LT5` → `NotEligible`. Fixture G-N5 |
 | E5 | ndc thô 4,9999… | Lấy sàn = 4 → Failed. Không làm tròn lên |
 | E6 | %GRR đúng 0,10 / đúng 0,30 | C.Passed → theo `AllowConditional` |
 | E7 | %GRR thô 0,09999996: hiển thị `P4` là "10,0000%", nhưng phân loại Passed | Quyết định theo giá trị thô. Trang tra cứu hiển thị thêm giá trị thô `G9` khi giá trị đã làm tròn trùng một ngưỡng (0,10; 0,30; 0,02; 0,05; 0,80; 0,90; 0,75). Tương tự 0,30000004 hiển thị "30,0000%" nhưng Failed; kappa 0,7500004 hiển thị `F4` "0,7500" nhưng > 0,75 (đã kiểm `ToString` vi-VN trên .NET 10) |
-| E8 | Không có LSL/USL, hoặc USL ≤ LSL | %Tolerance N/A. Mặc định không chặn (`RequireTolerance = false`). Nhãn và trang tra cứu ghi "%Tolerance: N/A" |
-| E9 | Có tolerance, %Tol > 30 % trong khi phân loại Passed/C.Passed | `NotEligible` (`QR-G-TOL-GT30`). Heightgau: C.Passed, %Tol 60,02 % → không in kể cả khi bật `AllowConditional` |
+| E8 | Không có LSL/USL, hoặc USL ≤ LSL | %Tolerance N/A. Mặc định không chặn (`RequireTolerance = false`, PO-QR-03). Tem và trang tra cứu ghi "%Tolerance: N/A" |
+| E9 | Có tolerance, %Tol > 30 % trong khi phân loại Passed/C.Passed | `NotEligible` (`QR-G-TOL-GT30`). Heightgau: C.Passed, %Tol 60,02 % → không tạo tem kể cả khi bật `AllowConditional` |
 | E10 | Phương sai âm bị cắt về 0 (cảnh báo) | Không chặn (đúng SPEC-GRR-ANOVA §11.3). Trang tra cứu liệt kê cảnh báo |
 | E11 | Kappa/Agreement CI không có (< 10 mẫu, hoặc < 95 % lần lấy mẫu lại xác định được) | Không chặn khi `UseCiLowerBound = false`. CI hiển thị "N/A" |
 | E12 | Kappa đúng 0,75 (ví dụ TA = 72, FA = 0, FR = 3, TR = 5) | `NotEligible` (so sánh chặt) |
 | E13 | Miss đúng 2 %, False alarm đúng 5 % | Acceptable (bao gồm biên). Fixture A-B1, A-B3 |
-| E14 | Run lịch sử (dữ liệu, cấu hình hoặc loại đã đổi) | `NotEligible`. Không in mới, không in lại |
+| E14 | Run lịch sử (dữ liệu, cấu hình hoặc loại đã đổi) | `NotEligible`. Không tạo tem mới, không mở/tải tem đã có, không in lại ([SPEC] §3.3). Tem đã dán chỉ được báo trên trang tra cứu (PO-QR-08) |
 | E15 | Chỉ sửa mô tả Study (tên, mã…) | Token phân tích không đổi (TASK-039) → run vẫn hiện hành → không ảnh hưởng |
-| E16 | Study đã lưu trữ | `NotEligible`. Bỏ lưu trữ (nếu có chức năng) thì đánh giá lại |
+| E16 | Study đã lưu trữ | `NotEligible`: không tạo tem mới, không mở/tải tem đã có, không in lại. Bỏ lưu trữ (nếu có chức năng) thì đánh giá lại |
 | E17 | Run cùng snapshot nhưng phiên bản thuật toán cũ (`crossed-random-effects-1.0`) | Không bị coi là lịch sử (so sánh token không xét thuật toán) nhưng `NotEligible` (`QR-C-ALGO`). Phải phân tích lại để có run 1.1 |
 | E18 | Hai run hiện hành cùng snapshot, khác thuật toán | Chỉ run có thuật toán trong danh sách cho phép được xét |
 | E19 | Giá trị phân loại đã lưu khác kết quả phân loại lại (dữ liệu bị sửa bằng công cụ ngoài) | `NotEvaluated` (`QR-C-INTEGRITY`) và ghi kiểm toán. Trigger TASK-041 đã chặn UPDATE run. Đây là lớp phòng thủ thứ hai |
-| E20 | Run trước TASK-035 (`ExecutedByUserId = null`) | Về thống kê không ảnh hưởng. Về bốn mắt: không kiểm được "người phê duyệt ≠ người chạy". Phân tích lại cùng snapshot và thuật toán sẽ trả về chính run cũ (chống trùng), nên không tự sửa được. Chuyển solution-architect (Q9) |
+| E20 | Run trước TASK-035 (`ExecutedByUserId = null`) | Về thống kê không ảnh hưởng. Về bốn mắt: không kiểm được "người phê duyệt ≠ người chạy". Phân tích lại cùng snapshot và thuật toán sẽ trả về chính run cũ (chống trùng), nên không tự sửa được. Project Owner giữ mặc định (Q9, PO-QR-09): không tạo tem; [SPEC] §3.8 từ chối bằng mã quy trình `QR-P-NO-EXECUTOR` (Infrastructure, không thuộc hàm quyết định này) |
 | E21 | AR&R thiếu chuẩn ở một phần mẫu | `NotEvaluated` (`QR-A-NE-STD-COVERAGE`). Fixture A-NE3 |
 | E22 | AR&R 100 người đánh giá | Đánh giá đủ 101 phạm vi. Fixture A-L1 → `Eligible` |
 | E23 | GR&R cấu hình tối đa (SPEC-GRR-LIMITS §7) | Hàm quyết định không phụ thuộc kích thước. Chỉ cần kết quả phân loại đúng như bộ chuẩn tối đa đã có |
-| E24 | Đổi cấu hình tiêu chí sau khi đã in | Nhãn đã in giữ quyết định cũ (lưu cùng lệnh in). In mới và in lại thì đánh giá lại theo cấu hình mới |
+| E24 | Đổi cấu hình tiêu chí sau khi đã tạo tem | Tem đã tạo giữ quyết định và nội dung cũ (bản ghi quyết định và bản chụp `ContentJson` lưu cùng tem, bất biến). Mở/tải tem, in lại (tem mới) và phê duyệt mới thì đánh giá lại theo cấu hình mới; không còn cho phép thì từ chối ([SPEC] §3.3) |
 
-## 7. Dữ liệu thống kê tối thiểu in kèm hoặc tra cứu qua QR
+## 7. Dữ liệu thống kê trên tem và trên trang tra cứu
 
-Nguyên tắc: **không đặt quy tắc làm tròn mới.** Dùng đúng định dạng đang có của trang Results cùng loại (vi-VN). Mọi quyết định dựa trên giá trị thô. Gợi ý cho solution-architect: nội dung mã QR chỉ nên chứa định danh (URL tra cứu nội bộ + `PrintJobId`/`RunId`), không mã hóa chỉ số thống kê. Như vậy nhãn không mang số liệu có thể lỗi thời hoặc bị giả, và trang tra cứu luôn đọc từ run bất biến.
+Nguyên tắc:
+- **Không đặt quy tắc làm tròn mới.** Dùng đúng định dạng đang có của trang Results cùng loại (vi-VN). Mọi quyết định dựa trên giá trị thô.
+- **Nội dung mã QR chỉ có URL tra cứu** `<Qr:PublicBaseUrl>/q/<mã tem>`, trong đó mã tem là 128 bit ngẫu nhiên mật mã (base32, 26 ký tự) ([SPEC] §1 câu 3, §4.1). QR **không** chứa `RunId`, khóa tự tăng, số tem, chỉ số thống kê hay tên người. Như vậy tem không mang số liệu có thể lỗi thời hoặc bị giả, và trang tra cứu luôn đọc từ run bất biến và bản ghi quyết định. Không bao giờ dùng dữ liệu trong QR hay chữ trên tem để quyết định trạng thái ([SPEC] §6).
+- Chữ trên tem là **bản chụp** tại lúc tạo tem (`ContentJson`, bất biến; [SPEC] §4.2). Trang tra cứu hiện trạng thái **hiện tại**.
 
-| Nhóm | Trên nhãn (tối thiểu) | Trên trang tra cứu (thêm) | Định dạng |
-|---|---|---|---|
-| Định danh | Mã Study, loại (GR&R/AR&R), 8 ký tự đầu `RunId`, ngày chạy, kết quả ("ĐẠT" hoặc "ĐẠT CÓ ĐIỀU KIỆN") | `RunId` đầy đủ, `DatasetVersion`, thời điểm chạy UTC, `AlgorithmVersion`, `SpecificationVersion`, `CriteriaVersion` + dấu vân tay, mã quy tắc QR, người chạy, người phê duyệt, lý do chấp nhận có điều kiện (nếu có), trạng thái hiện tại (Hiện hành / Lịch sử / Đã lưu trữ) | Ngày `dd/MM/yyyy HH:mm:ss` UTC như `DisplayFormat` |
-| GR&R | %GRR, ndc, %Tolerance Total GR&R (hoặc N/A), nhãn phân loại | ndc thô, mô hình đã chọn, LSL/USL/đơn vị, số mẫu × người × lần, cảnh báo | Tỷ lệ `P4`, ndc số nguyên, ndc thô `G9` |
-| AR&R | Effectiveness, Miss rate, False alarm rate của hệ thống; Cohen kappa nhỏ nhất (trong hệ thống và từng người) | Bảng từng người đánh giá, Fleiss kappa, CI 95 %, số mẫu × người × lần, số mẫu chuẩn OK/NG | Tỷ lệ `P2`, kappa `F4` (như trang Results AR&R) |
-| Ngưỡng | – | Khi giá trị đã làm tròn trùng một ngưỡng: hiển thị thêm giá trị thô `G9` (E7) | `G9` |
+### 7.1. Trên tem (GR&R, bản đầu; khớp [SPEC] v1.1 §4.2)
 
-Tên chỉ số trên nhãn và trang tra cứu theo AIAG ("Miss rate", "False alarm rate", "Effectiveness"), kèm tên trong ứng dụng ("FAR", "FRR") để không nhầm.
+| Trường | Nội dung | Định dạng |
+|---|---|---|
+| Tiêu đề | `MSA GR&R` (cho biết loại nghiên cứu) | |
+| Kết luận | "ĐẠT" (`Eligible`) hoặc "ĐẠT CÓ ĐIỀU KIỆN" (`RequiresConditionalApproval` đã được phê duyệt có lý do; mặc định không xảy ra vì `AllowConditional = false`) | Tiếng Việt có dấu |
+| Mã Study | Cắt ≤ 20 ký tự trên tem, đầy đủ trên trang tra cứu | |
+| Số tem đọc bằng mắt | `QR-yyyyMMdd-nnnn`. Không dùng làm khóa tra cứu | |
+| Run | 8 ký tự đầu của `RunId` | |
+| Ngày phân tích | Ngày của thời điểm chạy run | `dd/MM/yyyy` (múi giờ: xem §12 OBS-5) |
+| Ngày phê duyệt | Ngày của sự kiện phê duyệt | `dd/MM/yyyy` |
+| %GRR | `Statistics.GrrRatio` | `P4` |
+| ndc | Sàn của `NdcRaw` (như phân loại) | Số nguyên |
+| %Tolerance Total GR&R | `ToleranceRatio` của thành phần "Total GR&R", hoặc `N/A` (E8) | `P4` |
+| QR | Chỉ URL tra cứu (nguyên tắc ở trên) | |
+
+- Ba chỉ số %GRR, ndc, %Tolerance có thể bỏ khỏi tem bằng `Qr:Label:IncludeMetrics = false` khi tem quá nhỏ ([SPEC] §4.2). Về thống kê điều này chấp nhận được: kết luận trên tem là quyết định, còn số liệu đầy đủ luôn có trên trang tra cứu.
+- Không in tên người (PO-QR-14), không in hạn hiệu lực (PO-QR-15), không in nhãn phân loại "Passed/C.Passed" (đã thể hiện qua kết luận; nhãn phân loại có trên trang tra cứu).
+- Tem AR&R: chưa có ở bản đầu (§4.1, [SPEC] §0). Khi mở việc SPEC-ARR-AGREEMENT, đề xuất tem AR&R ghi Effectiveness, Miss rate, False alarm rate của hệ thống và Cohen kappa nhỏ nhất (hệ thống và từng người), định dạng như dòng AR&R ở §7.2; danh sách chốt lại trong đặc tả AR&R.
+
+### 7.2. Trên trang tra cứu `/q/{mã}` (thêm, ngoài các trường của tem)
+
+| Nhóm | Nội dung | Định dạng |
+|---|---|---|
+| Định danh và trạng thái | `RunId` đầy đủ, mã Study đầy đủ, `DatasetVersion`, thời điểm chạy, `AlgorithmVersion`, `SpecificationVersion`, `CriteriaVersion` + dấu vân tay, mã quy tắc QR, người chạy, người phê duyệt, lý do chấp nhận có điều kiện (nếu có), trạng thái run/Study hiện tại (Hiện hành / Lịch sử / Đã lưu trữ), trạng thái tem và số lần mở/tải theo [SPEC] §6 | Thời điểm `dd/MM/yyyy HH:mm:ss` UTC như `DisplayFormat` |
+| GR&R | Nhãn phân loại (`Passed`/`C.Passed`) và mã `CLS-*`, ndc thô, mô hình đã chọn, LSL/USL/đơn vị, số mẫu × người × lần, cảnh báo | Tỷ lệ `P4`, ndc số nguyên, ndc thô `G9` |
+| AR&R (khi bật) | Effectiveness, Miss rate, False alarm rate hệ thống; bảng từng người đánh giá; Cohen kappa, Fleiss kappa, CI 95 %; số mẫu × người × lần, số mẫu chuẩn OK/NG; cảnh báo khi < 50 mẫu (PO-QR-05) | Tỷ lệ `P2`, kappa `F4` (như trang Results AR&R; PO-QR-11 giữ nguyên) |
+| Ngưỡng | Khi giá trị đã làm tròn trùng một ngưỡng: hiển thị thêm giá trị thô (E7) | `G9` |
+
+Tên chỉ số AR&R trên tem và trang tra cứu theo AIAG ("Miss rate", "False alarm rate", "Effectiveness"), kèm tên trong ứng dụng ("FAR", "FRR") để không nhầm (PO-QR-12: làm cùng TASK QR AR&R).
 
 ## 8. Bất biến
 
-1. **I-1 Một nhãn gắn với một quyết định gắn với một run.** Mỗi lệnh in tham chiếu đúng một `(RunId, SnapshotToken, AlgorithmVersion)` và một bản ghi quyết định bất biến (đầu vào thô, các mã quy tắc, kết quả, `CriteriaVersion`, dấu vân tay cấu hình, người/thời điểm phê duyệt).
+1. **I-1 Một tem gắn với một quyết định gắn với một run.** Mỗi tem tham chiếu đúng một `(RunId, SnapshotToken, AlgorithmVersion)` và một bản ghi quyết định bất biến (đầu vào thô, các mã quy tắc, kết quả, `CriteriaVersion`, dấu vân tay cấu hình, người/thời điểm phê duyệt). Tem đầu tiên gắn với quyết định `Approve`; tem in lại gắn với quyết định `Reprint` của chính lần in lại. Mỗi run có tối đa một tem hiệu lực tại một thời điểm ([SPEC] §3.2).
 2. **I-2 Run bất biến** (TASK-041). Hàm quyết định không ghi vào run.
-3. **I-3 Khi dữ liệu phân tích của Study đổi** (số đo, đánh giá/chuẩn, cấu hình, loại), run cũ thành "lịch sử": không in mới, không in lại. Trang tra cứu nhãn cũ hiển thị **"Kết quả lịch sử: dữ liệu của nghiên cứu đã thay đổi sau lần phân tích này. Nhãn không còn hiệu lực cho in mới."** Muốn có nhãn mới phải phân tích lại (run mới), đánh giá lại và phê duyệt lại.
+3. **I-3 Khi dữ liệu phân tích của Study đổi** (số đo, đánh giá/chuẩn, cấu hình, loại), run cũ thành "lịch sử": không tạo tem mới, không mở/tải tem đã có, không in lại. Trang tra cứu tem cũ hiển thị **"Kết quả lịch sử: dữ liệu của nghiên cứu đã thay đổi sau lần phân tích này. Nhãn không còn hiệu lực cho in mới."** (Câu trong ngoặc kép giữ nguyên văn vì [SPEC] §6 dẫn đúng câu này.) Muốn có tem mới phải phân tích lại (run mới), đánh giá lại và phê duyệt lại.
 4. **I-4** Chỉ sửa mô tả không làm mất hiệu lực (E15).
-5. **I-5** Lưu trữ Study: nhãn cũ hiển thị "Nghiên cứu đã lưu trữ", không in mới.
+5. **I-5** Lưu trữ Study: tem cũ hiển thị "Nghiên cứu đã lưu trữ" khi tra cứu; không tạo tem mới, không mở/tải, không in lại.
 6. **I-6 Xác định:** cùng run và cùng `CriteriaVersion` + dấu vân tay luôn cho cùng kết quả. CI bootstrap AR&R có hạt giống cố định, và CI không tham gia quyết định khi `UseCiLowerBound = false`.
 7. **I-7** Không bao giờ quyết định từ giá trị đã làm tròn, từ ô Excel nguồn, hay từ nội dung PDF/Excel đã phát hành. Chỉ dùng payload của run.
 8. **I-8** Quyết định "đạt" không làm đổi `StudyStatus`, `DatasetVersion` hay dữ liệu đo.
@@ -217,6 +263,7 @@ Tên chỉ số trên nhãn và trang tra cứu theo AIAG ("Miss rate", "False a
 - Kiểm tra chéo script: Heightgau khớp tham chiếu đã duyệt của TASK-020 (p tương tác 8,41396E−09; %GRR 14,42 %; ndc 9; %Tol 60,02 %; C.Passed).
 - Đối chiếu với ứng dụng: harness `app_core_harness\` gọi `MSA.Analyzer.Core.dll` bản Release (SHA-256 `6160E156…5340`, build 26/12/2026 10:03, sau commit Core cuối `8543f9f`, HEAD `d7f7f48`). Kết quả lưu ở `app_core_output.txt`.
 - Độ chính xác so sánh: GR&R sai số tương đối ≤ 1E−9 cho tỷ lệ và ndc thô. Phân loại và mã quy tắc khớp chính xác. AR&R tỷ lệ và kappa khớp chính xác (`double` từ số đếm nguyên). Mọi fixture GR&R cách ngưỡng ít nhất 0,0019 (G-P1-T3: 0,30191 so với 0,30), nên sai số dấu phẩy động không đổi được kết quả.
+- Bản 1.1 (26/12/2026): §9 **không đổi** (cùng 26 ca §9.2/§9.3, cùng kết quả mong đợi). Kiểm lại: chạy `qr_reference.js` trên bản sao ở thư mục tạm với `Heightgau.csv` của nhánh `docs/TASK-038-tem-web` → 17/17 CSV và `expected_results.json` trùng byte với dữ liệu chuẩn đã lưu. Mã Core, `Web/Reporting`, `Pages/GRR`, `Pages/ARR`, `StudyTokens.cs` không đổi từ `d7f7f48` (git log rỗng), nên bảng §9.2 vẫn hiệu lực.
 
 ### 9.2. Bảng đối chiếu chỉ số (mong đợi = script độc lập, thực tế = Core của ứng dụng)
 
@@ -289,20 +336,26 @@ Mặc định: `AllowConditional = false`, `ToleranceGate = true`, `RequireToler
 | S-4 | Chỉ sửa tên Study sau khi chạy | Kết quả như trước khi sửa |
 | S-5 | Sửa dữ liệu rồi phân tích lại | Run cũ NotEligible, run mới được đánh giá độc lập |
 | S-6 | Run GR&R gắn với Study AR&R | NotEligible (QR-C-01) |
-| S-7 | Đổi `Grr.ToleranceGate` | Dấu vân tay đổi. Quyết định đã lưu của lệnh in cũ không đổi |
+| S-7 | Đổi `Grr.ToleranceGate` | Dấu vân tay đổi. Quyết định đã lưu của tem cũ không đổi. Lần mở/tải tem kế tiếp được đánh giá theo cấu hình mới (E24) |
 
-## 10. Câu hỏi cho Project Owner (mặc định đang áp dụng ghi trong ngoặc)
+## 10. Câu hỏi cho Project Owner và câu trả lời (26/12/2026)
 
-1. **Q1.** `C.Passed` (GR&R) và `Marginal` (AR&R) có được in QR không? Khuyến nghị: **không** theo mặc định. Nếu bật thì bắt buộc người phê duyệt ghi lý do, nhãn ghi "ĐẠT CÓ ĐIỀU KIỆN". (Mặc định: tắt. Chờ Project Owner xác nhận.)
-2. **Q2.** Khi Study có LSL/USL, có chặn in nếu %Tolerance Total GR&R > 30 % và coi 10–30 % là có điều kiện không? Khuyến nghị: **có** (Heightgau là ví dụ: 60 % dung sai). (Mặc định: bật.)
-3. **Q3.** Có bắt buộc LSL/USL để in QR GR&R không? Khuyến nghị: **không bắt buộc**, ghi "%Tolerance: N/A" trên nhãn. Bật nếu mọi thiết bị dán nhãn đều dùng để phân loại theo dung sai. (Mặc định: không.)
-4. **Q4.** Chỉ cho in QR AR&R sau khi có SPEC-ARR được duyệt và kiểm chứng độc lập với dữ liệu nhà máy? Khuyến nghị: **có**. Tôi sẽ soạn SPEC-ARR-AGREEMENT v1.0 nếu bạn đồng ý. (Mặc định: AR&R tắt.)
-5. **Q5.** Số mẫu tối thiểu AR&R: 10 (biểu mẫu nhà máy) hay 50 (ví dụ AIAG)? Khuyến nghị: **10** làm sàn, cảnh báo trên trang tra cứu khi < 50. (Mặc định: 10.)
-6. **Q6.** Cổng Kappa: Cohen so với chuẩn > 0,75 cho hệ thống và từng người, và Fleiss > 0,75? Khuyến nghị: **có cả hai**. (Mặc định: có.)
-7. **Q7.** Có dùng cận dưới CI 95 % thay giá trị điểm không? Khuyến nghị: **không**. AIAG dùng giá trị điểm, và với 10–20 mẫu thì cận dưới hầu như luôn trượt. (Mặc định: không.)
-8. **Q8.** Nhãn đã dán mà run thành lịch sử: chỉ báo "không còn hiệu lực" khi tra cứu, hay phải thu hồi nhãn vật lý? Khuyến nghị: trang tra cứu báo rõ; quy trình thu hồi do nhà máy quy định. Chờ Project Owner xác nhận.
-9. **Q9.** Run cũ (thuật toán 1.0, hoặc không có người chạy trước TASK-035): không in, phải phân tích lại. Run không có người chạy cần solution-architect xử lý vì cơ chế chống trùng trả về chính run cũ. Khuyến nghị: **không in** các run này.
-10. **Q10.** Thiết kế GR&R tối thiểu để in QR là 10 mẫu × 2 người × 2 lần? Khuyến nghị: **có**. (Mặc định: có.)
+Căn cứ: dòng "Project Owner quyết định trực tiếp về TASK-038" ngày 26/12/2026 (`TASK-027_Quyet_dinh_Project_Owner.md`), quyết định (3) "giữ toàn bộ mặc định PO-QR-01..24". Ánh xạ mã theo [SPEC] §10.1. Mọi câu trả lời **trùng khuyến nghị mặc định của bản 1.0**, nên không có quy tắc, ngưỡng hay tham số nào phải đổi.
+
+| # | Mã [SPEC] | Câu hỏi (bản 1.0) | Khuyến nghị bản 1.0 | Trả lời của Project Owner |
+|---|---|---|---|---|
+| Q1 | PO-QR-01 | `C.Passed` (GR&R) và `Marginal` (AR&R) có được tạo tem QR không? | Không theo mặc định; nếu bật thì bắt buộc lý do, tem ghi "ĐẠT CÓ ĐIỀU KIỆN" | **Không** (`AllowConditional = false`) |
+| Q2 | PO-QR-02 | Khi có LSL/USL, chặn nếu %Tolerance Total GR&R > 30 % và coi 10–30 % là có điều kiện? | Có (Heightgau: 60 % dung sai) | **Có** (`ToleranceGate = true`) |
+| Q3 | PO-QR-03 | Bắt buộc LSL/USL để tạo tem GR&R? | Không bắt buộc, tem ghi "%Tolerance: N/A" | **Không** (`RequireTolerance = false`) |
+| Q4 | PO-QR-04 | Tem QR AR&R chỉ sau khi có SPEC-ARR duyệt và kiểm chứng độc lập với dữ liệu nhà máy? | Có | **Có**; AR&R tắt (`Arr.Enabled = false`). msa-statistician soạn SPEC-ARR-AGREEMENT khi Project Owner mở việc |
+| Q5 | PO-QR-05 | Số mẫu tối thiểu AR&R: 10 hay 50? | 10 làm sàn, cảnh báo trên trang tra cứu khi < 50 | **10** (`Arr.MinParts = 10`, cảnh báo < 50) |
+| Q6 | PO-QR-06 | Cổng Kappa: Cohen so với chuẩn > 0,75 (hệ thống và từng người) và Fleiss > 0,75? | Có cả hai | **Có** (`KappaMin = 0,75`, `RequireFleiss = true`) |
+| Q7 | PO-QR-07 | Dùng cận dưới CI 95 % thay giá trị điểm? | Không (AIAG dùng giá trị điểm) | **Không** (`UseCiLowerBound = false`) |
+| Q8 | PO-QR-08 | Tem đã dán mà run thành lịch sử: chỉ báo khi tra cứu hay thu hồi tem vật lý? | Trang tra cứu báo rõ; quy trình gỡ tem do nhà máy | **Chỉ báo trên trang tra cứu**; quy trình gỡ tem vật lý do nhà máy quy định |
+| Q9 | PO-QR-09 | Run cũ (thuật toán 1.0, hoặc không có người chạy trước TASK-035)? | Không tạo tem | **Không tạo tem.** Thuật toán 1.0: `QR-C-ALGO`. Không có người chạy: `QR-P-NO-EXECUTOR` ([SPEC] §3.8); không làm phương án "nhận trách nhiệm run" |
+| Q10 | PO-QR-10 | Thiết kế GR&R tối thiểu 10 mẫu × 2 người × 2 lần? | Có | **Có** (`MinParts/MinOperators/MinTrials = 10/2/2`) |
+| OBS-2 | PO-QR-11 | Thống nhất định dạng AR&R (`P4`/`F4`)? | Thống nhất `P4`/`F4` | **Chưa đổi** (giữ hiện trạng: Results `P2`/`F4`, PDF/Excel `P4`/`G9`) |
+| OBS-3 | PO-QR-12 | Hiển thị Effectiveness và tên AIAG trên trang AR&R? | Thêm khi cài đặt QR | **Làm cùng TASK QR AR&R sau này** |
 
 ## 11. NOT VERIFIED
 
@@ -311,24 +364,27 @@ Mặc định: `AllowConditional = false`, `ToleranceGate = true`, `RequireToler
 - Bộ tính AR&R chưa được kiểm chứng với workbook nhà máy (chưa có SPEC-ARR). Đối chiếu ở §9.2 chỉ chứng minh ứng dụng khớp định nghĩa AIAG trên fixture tổng hợp.
 - Định dạng vi-VN (`P4`, `P2`, `F4`, `G9`) chỉ kiểm trên máy này (.NET 10, Windows 11), chưa kiểm trên máy chủ nhà máy.
 - Câu "AR&R có quyết định riêng" ở ADR-007 §1 chưa tìm được tài liệu nguồn. Mã hiện tại không có phân loại AR&R.
-- Nhãn in thật, máy in, kích thước nhãn, khả năng quét QR: ngoài phạm vi tài liệu này.
+- Hiển thị chỉ số trên trang tem và PDF tem (`P4`, ndc số nguyên, `N/A`) chưa có mã để kiểm; khi có (TASK-045), QC đối chiếu chuỗi hiển thị trên tem với trang Results GR&R của cùng run.
+- Tem in ra giấy, máy in, kích thước tem, khả năng quét QR: ngoài phạm vi tài liệu này ([SPEC] §11, AC-QR-35, AC-QR-40).
 
 ## 12. Quan sát ngoài phạm vi (không tự sửa)
 
 - **OBS-1:** `scope.md` và `acceptance-classification-v1.0.md` §Integration boundary còn ghi bộ tính "throws NotImplementedException". `TASK-020-development-verification.md` ghi `crossed-random-effects-1.0`, trong khi mã hiện tại là 1.1. Tôi sẽ cập nhật trong lượt tài liệu kế tiếp.
-- **OBS-2 (TASK-025):** AR&R hiển thị không đồng nhất: trang Results dùng `P2`/`F4`, báo cáo PDF/Excel dùng `P4`/`G9`. Giá trị thô giống nhau, chỉ khác số chữ số. Cần Project Owner chọn một (khuyến nghị: thống nhất `P4`/`F4`), sau đó giao developer.
-- **OBS-3:** Trang Results và báo cáo AR&R chưa hiển thị Effectiveness (`DecisionAgreement`) và chưa ghi tên AIAG (Miss rate, False alarm rate) bên cạnh FAR/FRR. Cần thêm khi cài đặt QR (yêu cầu cho developer sau khi đặc tả được duyệt).
+- **OBS-2 (TASK-025):** AR&R hiển thị không đồng nhất: trang Results dùng `P2`/`F4`, báo cáo PDF/Excel dùng `P4`/`G9`. Giá trị thô giống nhau, chỉ khác số chữ số. Project Owner 26/12/2026 (PO-QR-11): **chưa đổi**. Giữ mở, không giao developer.
+- **OBS-3:** Trang Results và báo cáo AR&R chưa hiển thị Effectiveness (`DecisionAgreement`) và chưa ghi tên AIAG (Miss rate, False alarm rate) bên cạnh FAR/FRR. Project Owner 26/12/2026 (PO-QR-12): **làm cùng TASK QR AR&R sau này**. Không thuộc TASK-043..047.
 - **OBS-4:** Ứng dụng không tính Cohen kappa theo cặp người đánh giá (A-B, B-C, C-A) như biểu mẫu nhà máy. Xử lý trong SPEC-ARR.
+- **OBS-5 (v1.1, chuyển solution-architect):** Múi giờ của ngày trên tem chưa thống nhất. [SPEC] §4.2 ghi "Ngày phê duyệt: giờ địa phương máy chủ" nhưng không nêu múi giờ của "Ngày phân tích". Ứng dụng hiện hiển thị mọi thời điểm theo UTC, không đổi sang giờ địa phương (`DisplayFormat.cs`), và §7.2 của tài liệu này giữ quy ước đó cho trang tra cứu. Run chạy từ 00:00 đến 06:59 giờ Việt Nam (UTC+7) sẽ có ngày UTC sớm hơn ngày địa phương một ngày. Khi đó tem và trang tra cứu có thể lệch ngày, hoặc ngày phân tích muộn hơn ngày phê duyệt. Không ảnh hưởng quyết định thống kê (quyết định không dùng ngày). Đề nghị: dùng **cùng một** múi giờ cho cả hai ngày trên tem, khớp quy ước của trang tra cứu. Đây là quy ước hiển thị nên tài liệu này không tự chọn.
 
 ## 13. Tài liệu tham chiếu
 
 - AIAG, *Measurement Systems Analysis Reference Manual*, 4th ed., 2010. Chương II §D (tiêu chí chấp nhận GR&R, ndc); Chương III §B (GR&R biến, ANOVA); Chương III §C (nghiên cứu thuộc tính: phân tích bảng chéo, Kappa, bảng Effectiveness/Miss rate/False alarm rate).
 - Minitab, *Attribute Agreement Analysis*, mục Methods and formulas (Fleiss kappa, Cohen kappa, đánh giá so với chuẩn).
 - Cohen J. (1960), A coefficient of agreement for nominal scales, *Educ. Psychol. Meas.* 20:37–46. Fleiss J.L. (1971), Measuring nominal scale agreement among many raters, *Psychol. Bull.* 76:378–382. Wilson E.B. (1927), *JASA* 22:209–212.
-- Nội bộ: SPEC-MSA-CLASSIFICATION v1.0; SPEC-GRR-ANOVA v1.0; SPEC-GRR-LIMITS v1.0; ADR-002; ADR-003 §4.1.1; ADR-007; TASK-039; TASK-041; biểu mẫu nhà máy QCC-06-155 v02 (`MSA_Reference_Data\ARR\Machine\1. … Process No 160 ….xlsx`).
+- Nội bộ: SPEC-QR-PRINT v1.1 (`docs/specs/SPEC-QR-PRINT-v1.0.md`, gọi tắt [SPEC]); ADR-007 Phần C §26–§33; SPEC-MSA-CLASSIFICATION v1.0; SPEC-GRR-ANOVA v1.0; SPEC-GRR-LIMITS v1.0; ADR-002; ADR-003 §4.1.1; ADR-007; TASK-039; TASK-041; biểu mẫu nhà máy QCC-06-155 v02 (`MSA_Reference_Data\ARR\Machine\1. … Process No 160 ….xlsx`).
 
 ## 14. Lịch sử phiên bản
 
 | Phiên bản | Ngày | Người | Nội dung |
 |---|---|---|---|
-| 1.0 | 26/12/2026 | msa-statistician | Bản đề xuất đầu tiên (TASK-038). Chờ Project Owner duyệt |
+| 1.0 | 26/12/2026 | msa-statistician | Bản đề xuất đầu tiên (TASK-038), commit `35a1f26`. Chờ Project Owner duyệt |
+| 1.1 | 26/12/2026 | msa-statistician | Theo quyết định Project Owner 26/12/2026 và [SPEC] v1.1 (chế độ tem web/PDF). Trạng thái chuyển sang APPROVED 26/12/2026 (Project Owner), ghi theo căn cứ ở đầu tài liệu. §10: câu trả lời Q1–Q10 (PO-QR-01..10), OBS-2/OBS-3 (PO-QR-11/12), tất cả theo mặc định. §5.2: các bước đánh giá lại ở chế độ web (đề nghị; phê duyệt và tạo tem; mỗi lần mở/tải tem; in lại) thay cho "tạo lệnh in / trước khi gửi tới máy in"; định nghĩa "cho phép" từng bước. §5.3: `CriteriaVersion = "QR-PASS-CRITERIA v1.1"`. §7: bỏ gợi ý QR chứa `PrintJobId`/`RunId`; QR chỉ chứa URL tra cứu với mã tem ngẫu nhiên; danh sách trường trên tem khớp [SPEC] §4.2 (thêm "Ngày phân tích", "Ngày phê duyệt", số tem; bỏ nhãn phân loại khỏi tem); tách §7.1 tem và §7.2 trang tra cứu. E14, E16, E20, E24, S-7, I-1, I-3, I-5: đổi "lệnh in"/"nhãn"/"in mới" sang "tem"/"mở/tải tem"/"in lại". Thêm OBS-5 (múi giờ ngày trên tem). **Không đổi** công thức, ngưỡng, tham số mặc định, quy tắc làm tròn, 26 ca kiểm chứng và dữ liệu chuẩn (tái lập trùng byte, §9.1) |

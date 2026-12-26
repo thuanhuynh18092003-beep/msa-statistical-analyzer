@@ -43,7 +43,8 @@ QC nêu rõ: nếu tách phần "E2E + gia cố HTTP" thì phần đó đã đ�
 | SP-16 nâng gói, SCA cho JS | TASK-037 | ADR-006 |
 | Hệ thống in QR (đặc tả) | TASK-038 | ADR-007 |
 | (26/12/2026) QS-41-2, QS-41-4, QS-41-5, BUG-061 | TASK-042 | ADR-003 §2 mục 1, nguyên tắc 2–3 `README.md` |
-| (26/12/2026) In QR: triển khai | TASK-043 đến TASK-047 (đề xuất, chưa giao) | ADR-007 §23 |
+| (26/12/2026) In QR: triển khai bản đầu tem web/PDF | TASK-043 đến TASK-047 (chia lại 26/12/2026, chờ giao) | ADR-007 Phần C §33; SPEC-QR-PRINT v1.1 |
+| (26/12/2026) In QR trực tiếp ZPL/TCP 9100 (giai đoạn sau) | TASK-048 (chưa giao) | ADR-007 Phần B (mục Hoãn); SPEC-QR-PRINT Phụ lục A |
 | Quan sát còn mở: "Kết quả lịch sử" sau khi chỉ sửa mô tả; SQL tính lại trạng thái Study cũ; trang 400 Host không hợp lệ bằng tiếng Anh | TASK-039 (cần Project Owner quyết định) | Không |
 
 TASK-026 (Lịch sử phiên bản báo cáo, chưa thực hiện) giữ nguyên số. Khuyến nghị làm **sau TASK-035**, để mỗi phiên bản báo cáo ghi được người tạo (`ReportRecords.GeneratedByUserId`).
@@ -153,6 +154,68 @@ migration chỉ bổ sung; không đổi công thức thống kê; báo cáo the
 | Vai trò | Project Owner (yêu cầu nghiệp vụ); msa-statistician (tiêu chí "đạt" GR&R/AR&R); solution-architect (luồng, outbox, tích hợp); security-devops (mạng/máy in) |
 | Hoàn thành khi | Project Owner duyệt đặc tả; ADR-007 chi tiết ở trạng thái Đề xuất |
 | Cập nhật 26/12/2026 (solution-architect) | Bước 1 (msa-statistician `QR-PASS-CRITERIA-v1.0.md`, security-devops `qr-printing-integration-notes.md`) và bước 2 (`docs/specs/SPEC-QR-PRINT-v1.0.md`, ADR-007 §12–§25) xong, trạng thái Đề xuất. Câu hỏi gộp PO-QR-01..28 ở SPEC §10 và ADR-007 §25. TASK triển khai đề xuất (chưa giao): TASK-043 (Core), TASK-044 (phê duyệt, lược đồ, tem, tra cứu), TASK-045 (worker, ZPL), TASK-046 (in lại, chế độ tệp, hàng đợi), TASK-047 (máy in thật, staging) — ADR-007 §23. Việc còn lại của TASK-038: Project Owner duyệt đặc tả |
+| Cập nhật 26/12/2026 (solution-architect, sau quyết định Project Owner) | Project Owner quyết định trực tiếp: bản đầu tạo tem trên web (in bằng trình duyệt/PDF), không gửi lệnh tới máy in; duyệt thư viện QR (PO-QR-25); giữ mặc định PO-QR-01..24. Đã sửa: `SPEC-QR-PRINT-v1.0.md` thành v1.1 (Đã duyệt 26/12/2026), ADR-007 Phần C §26–§33 (Chấp nhận) và đánh dấu mục Hoãn ở Phần B, mục cập nhật đầu `qr-printing-integration-notes.md`. TASK-043..047 chia lại theo chế độ web/PDF, TASK-048 (in trực tiếp) giai đoạn sau: xem dưới. Hoàn thành khi: điều phối viên ghi duyệt đặc tả vào sổ quyết định |
+
+### TASK-043..048: Tem QR (chia lại 26/12/2026 theo chế độ web/PDF)
+
+Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phần C, `QR-PASS-CRITERIA-v1.0.md` ([CRIT]). Chung cho mọi TASK: `Qr:Enabled=false` mặc định nên mã mới không đổi hành vi khi chưa bật; migration chỉ bổ sung; không đổi công thức thống kê; mọi trang mới theo CSP ADR-005; ghi NOT VERIFIED cho máy in, thiết bị quét, trình duyệt ngoài Edge.
+
+#### TASK-043: Hàm quyết định "đạt" (Core)
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | Core: `QrEligibilityService`, `QrCriteriaOptions` + kiểm cấu hình `Qr:Criteria:*`, `QrCriteriaFingerprint`, hằng mã quy tắc, quyền mới `qr.revoke` (hằng + ánh xạ vai trò Approver, chưa có handler); test theo fixture [CRIT] §9.3, §9.4 |
+| Không làm | Không bảng, không migration, không trang, không thư viện mới |
+| AC | AC-QR-01..05 |
+| Phụ thuộc | [CRIT] được ghi APPROVED (PO-QR-01..12 đã trả lời 26/12/2026; dòng trạng thái của tài liệu do điều phối viên/msa-statistician cập nhật) |
+| Vai trò | developer; qc-tester; msa-statistician đối chiếu kết quả với `expected_results.json` |
+| Kích thước | Nhỏ; không chạm CSDL nên làm được song song với TASK-033 |
+
+#### TASK-044: Lược đồ, phê duyệt bốn mắt, tạo bản ghi tem
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | Migration `AddQrLabels` (5 bảng ADR-007 §27, chỉ mục và 15 trigger §28); `QrApprovalService` (đề nghị, rút, phê duyệt, từ chối; bốn mắt; `QR-P-NO-EXECUTOR`); `LabelCodeGenerator`, `LabelContentBuilder`; tạo tem trong giao dịch phê duyệt (§29.1); kiểm khởi động `Qr:Enabled`, `Qr:PublicBaseUrl`, `Qr:Approval:*`; khối "Tem QR" tối thiểu trên GR&R Kết quả (đánh giá, trạng thái phê duyệt, nút đề nghị/rút/phê duyệt/từ chối, danh sách số tem); kiểm toán `Qr.*`, `Label.Create`; dây báo tĩnh cổng ghi |
+| Không làm | Không hiện/dựng QR, không trang tem, không PDF, không tra cứu, không in lại/thu hồi |
+| AC | AC-QR-06..14; AC-QR-17, AC-QR-22 phần phê duyệt/tạo tem |
+| Phụ thuộc | TASK-043 |
+| Vai trò | developer; qc-tester (ma trận DML 5 bảng × 4 tổ hợp, ma trận vai trò, đua phê duyệt, nâng cấp từ bản nghiệm thu mới nhất, rollback) |
+
+#### TASK-045: Trang tem, PDF tem, QR
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | Thêm `Net.Codecrete.QrCodeGenerator` (CPM, lock file, SCA, nuspec MIT); `LabelQrRenderer` (SVG trong trang, vector trong PDF); `LabelPdfRenderer` (khổ tem, A4, phông `Reports:FontPath`); trang tem + stylesheet `@page` (ADR-007 §30.2) + JS nút In; POST mở/tải tem với đánh giá lại, `LabelRenderEvents`, `Label.Render`, giới hạn 10/giờ/người (§29.2); kiểm khởi động `Qr:Label:*` và module ≥ 0,5 mm; nút "Mở tem"/"Tải PDF" trên khối "Tem QR" |
+| Không làm | Không tra cứu `/q/`, không in lại, không thu hồi |
+| AC | AC-QR-23, 31, 33, 39, 40, 41, 42, 43; AC-QR-17, AC-QR-22 phần mở tem |
+| Phụ thuộc | TASK-044 |
+| Vai trò | developer; qc-tester (giải mã QR độc lập từ SVG/PDF, đo kích thước PDF, quét HTML/CSP, E2E Edge in ra PDF) |
+
+#### TASK-046: Tra cứu, in lại, thu hồi, kiểm toán, E2E
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | Trang `/q/{mã}` (đăng nhập, 6 trạng thái, số lần mở/tải, 404 thống nhất, log dò mã); in lại (tem mới, lý do, 10/giờ/người, 3/run/24 giờ); thu hồi tem và thu hồi phê duyệt (`qr.revoke`); khối "Tem QR" đầy đủ; bộ lọc nhật ký kiểm toán; hướng dẫn người dùng (technical-writer) |
+| AC | AC-QR-16, 18, 29, 32, 34; AC-QR-17, AC-QR-22 phần còn lại |
+| Phụ thuộc | TASK-045 |
+| Vai trò | developer; qc-tester (E2E đề nghị → phê duyệt → mở tem → in PDF → tra cứu → in lại → thu hồi); technical-writer |
+
+#### TASK-047: Môi trường thật cho tem web
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | Trên staging của TASK-033: đặt `Qr:PublicBaseUrl` theo tên DNS cố định, bật `Qr:Enabled`; in trang tem và PDF trên máy in có sẵn; quét bằng thiết bị của xưởng tới trang tra cứu qua HTTPS; diễn tập khôi phục có tem; cập nhật `deployment.md` (khóa `Qr:*`, migration `AddQrLabels`) và `backup-restore.md` §5 |
+| AC | AC-QR-35, 38 (dòng nào không có máy in/thiết bị ghi NOT VERIFIED) |
+| Phụ thuộc | TASK-046; TASK-033 nghiệm thu; tên DNS cố định của nhà máy |
+| Vai trò | security-devops (chủ trì); qc-tester |
+
+#### TASK-048: In trực tiếp tới máy in tem (giai đoạn sau, chưa giao)
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | Outbox `PrintJobs`, `PrintAttempts`, `PrintQueueControlEvents` (migration bổ sung, FK tới `Labels`, không sửa bảng bản đầu); worker trong tiến trình IIS; ZPL qua TCP 9100; `Uncertain`; tạm dừng và nhật ký in; trang Hàng đợi in; tường lửa; máy in thật. Khi mở: solution-architect rà lại ADR-007 Phần B mục Hoãn và tách thành 2–3 TASK |
+| AC | AC-QR-15, 19–21, 24–28, 30, 36, 37 ([SPEC] Phụ lục A) |
+| Phụ thuộc | TASK-047; máy in thật; 15 thông tin nhà máy ([OPS] §4); PO-QR-20, 21, 28 |
 
 ### TASK-039: Các quan sát còn mở (cần Project Owner quyết định)
 
@@ -227,6 +290,21 @@ gộp lần sửa dòng lệnh kế tiếp: BUG-060 + QS-14 + ADR-004 §4.7 mụ
 ```
 
 Go-live (TASK-033) không chờ in QR: `Qr:Enabled=false` mặc định (ADR-007 §20).
+
+*Cập nhật 26/12/2026 (solution-architect, sau quyết định Project Owner về tem web/PDF), thay sơ đồ trên:*
+
+```text
+developer       DEV-FIX-063 ─► TASK-043 (Core, không chạm CSDL) ─────────────► [sau khi TASK-033 nghiệm thu] TASK-044 ─► TASK-045 ─► TASK-046
+security-devops                TASK-033 staging + diễn tập (baseline = bản nghiệm thu DEV-FIX-063, đóng băng) ──────────────────────────► TASK-047 (tem web trên staging)
+giai đoạn sau   TASK-048 in trực tiếp ZPL (khi có máy in thật và thông tin nhà máy)
+```
+
+**Khuyến nghị: TASK-033 đi trước các TASK QR có migration (TASK-044 trở đi).** Lý do:
+1. TASK-033 là cổng go-live cuối cùng (§4 "Cổng đưa vào dùng thật"); tem QR là tính năng sau go-live. Đưa thêm migration `AddQrLabels` và một thư viện mới vào giữa đợt staging sẽ đổi baseline đang diễn tập (nâng cấp, rollback bản cũ trên CSDL đã migrate, khôi phục), phải làm lại.
+2. Kiểm triển khai trên bản ổn định trước giúp tách nguyên nhân: lỗi IIS/HTTPS/NTFS/sao lưu ở staging không bị lẫn với lỗi của tính năng mới.
+3. TASK-047 cần đúng những thứ TASK-033 dựng: máy chủ thật, tên DNS, chứng chỉ CA nội bộ mà thiết bị quét tin được. QR chỉ dùng thật được khi có tên DNS cố định.
+4. Developer không phải chờ: TASK-043 chỉ có Core (không migration, không UI, không đổi gói), không làm đổi kết quả staging, làm song song với TASK-033. Bản nghiệm thu TASK-043 khác baseline staging chỉ ở Core và test; nếu Project Owner muốn staging chạy đúng bản cuối, gộp TASK-043 vào `main` sau khi TASK-033 nghiệm thu.
+5. Ngoại lệ: nếu máy chủ staging chưa có trong thời gian dài (đang chờ thông tin bên ngoài), Project Owner có thể cho TASK-044..046 đi trước trên `main` với `Qr:Enabled=false`; khi đó TASK-033 dùng baseline mới nhất và thêm ca nâng cấp có migration `AddQrLabels`. Đây là quyết định của Project Owner.
 
 Lý do:
 - Git trước tiên: mọi TASK sau có commit/tag, rollback source dễ, nâng gói tách commit.

@@ -1,6 +1,6 @@
 # Ghi chú tích hợp in tem QR: kết nối máy in, mạng, bảo mật, vận hành (ĐỀ XUẤT)
 
-> **Trạng thái: Đề xuất.** security-devops, TASK-038, 26/12/2026. Đây là đầu vào cho đặc tả `docs/specs/SPEC-QR-PRINT-v1.0.md` và bản chi tiết ADR-007
+> **Trạng thái: Đề xuất; phần in trực tiếp hoãn sang giai đoạn sau (xem mục "Cập nhật 26/12/2026" ngay dưới).** security-devops, TASK-038, 26/12/2026. Đây là đầu vào cho đặc tả `docs/specs/SPEC-QR-PRINT-v1.0.md` và bản chi tiết ADR-007
 > (solution-architect). Tài liệu này không sửa ADR nào, không yêu cầu sửa mã ở lượt này. Chưa được Project Owner duyệt. Project Owner vắng mặt, nên những điểm thuộc
 > nghiệp vụ nhà máy đánh dấu **[Chờ PO]**. Điều phối viên quyết theo ủy quyền: chọn mặc định an toàn, cấu hình được.
 >
@@ -10,6 +10,16 @@
 >
 > **NOT VERIFIED (toàn bộ tài liệu):** chưa có model máy in thật, ngôn ngữ lệnh, kích thước tem, địa chỉ IP/VLAN, quy định tường lửa của nhà máy.
 > Mọi giá trị dưới đây là **mặc định cấu hình được**. Hành vi trạng thái máy in (`~HS`, lệnh hỏi trạng thái TSPL…) mô tả theo tài liệu chung của hãng, chưa thử trên máy thật.
+
+## Cập nhật 26/12/2026: bản đầu là tem web/PDF, chưa cần máy in hay mạng xưởng
+
+Theo quyết định Project Owner 26/12/2026 (`SPEC-QR-PRINT` v1.1, ADR-007 Phần C):
+
+- Bản đầu **không kết nối máy in**. Ứng dụng tạo tem trên web; người dùng in trang tem bằng trình duyệt hoặc tải PDF (khổ tem, A4) để in trên máy in bất kỳ ở máy trạm. Không có TCP 9100, không worker, không hàng đợi in, không khóa `Printing:*`.
+- Vì vậy bản đầu **không cần**: máy in tem, VLAN/tường lửa máy in (N1–N9), cấu hình máy in, thư mục `D:\MSALabels`, `preloadEnabled` cho worker, quy trình tạm dừng hàng đợi sau khôi phục.
+- Còn áp dụng cho bản đầu: K5 (QR chỉ chứa URL + mã tem ngẫu nhiên 128 bit), K6 (tra cứu cần đăng nhập), §2.3 (nội dung QR; khóa `Printing:Lookup:BaseUrl` đổi tên thành `Qr:PublicBaseUrl`), §2.6 T1. Sau khôi phục CSDL: tem tạo sau thời điểm sao lưu tra cứu ra "Không tìm thấy"; đối chiếu bằng log có cấu trúc (ADR-007 §29.4), bổ sung vào `backup-restore.md` §5 ở TASK-047.
+- **Thông tin nhà máy cần trước khi dùng thật bản đầu: chỉ mục 11 (tên DNS cố định cho URL QR)**, kèm chứng chỉ CA nội bộ mà thiết bị quét tin được (cùng PO-T2 ADR-004). Nên có mục 4 (kích thước tem) và mục 10 (thiết bị quét) để kiểm ở TASK-047, nhưng không chặn phần mềm.
+- 15 thông tin ở §4 (trừ mục 11) và toàn bộ K1–K4, K7–K10, §1, §2.1, §2.4, §2.5 (phần gửi/thử lại), §3 chỉ cần cho **giai đoạn sau** (in trực tiếp, TASK-048). Nội dung dưới đây giữ nguyên làm đầu vào cho giai đoạn đó.
 
 ## 0. Tóm tắt khuyến nghị
 
