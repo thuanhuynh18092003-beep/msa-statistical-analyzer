@@ -32,6 +32,11 @@ public sealed class DevFix057CommandLineTests
     private const string Admin = AdminCommand.Name;
     private const string X = "Data Source=C:\\du-lieu\\X.db";
     private const string Secret = "Secr3t-QC-057-xyz";
+    /// <summary>
+    /// DEV-FIX-063 r2 (QS-063-2): mật khẩu ngắn mẫu (7 ký tự, &lt; 10 nên bị chính sách từ chối). Có ký tự ngoài hex, chữ hoa, dấu tiếng Việt và "!",
+    /// nên không thể là chuỗi con của đường dẫn thư mục tạm (GUID hex chữ thường) mà ca in ra trong dòng "CSDL: …". Trước là "abc" (khớp nhầm khoảng 0,7%).
+    /// </summary>
+    internal const string ShortPassword = "Mật-ZQ!";
 
     private static readonly (string Command, string[] Tail)[] BothCommands =
         [(Recompute, ["--apply", "--yes"]), (Admin, ["--username", "qc.cmd"])];
@@ -404,6 +409,24 @@ public sealed class DevFix057CommandLineTests
     }
 
     /// <summary>
+    /// DEV-FIX-063 r2 (QS-063-2): khẳng định "đầu ra không chứa mật khẩu" của ca P01/E04 không thể khớp nhầm đường dẫn CSDL mà lệnh in ra
+    /// (<c>&lt;Temp&gt;\msa-task034-&lt;GUID:N&gt;\P&lt;i&gt;\X.db</c>). Mật khẩu mẫu có ký tự không thuộc tập ký tự của mọi đường dẫn dạng đó
+    /// (hex chữ thường, tiền tố, thư mục tạm của máy), nên không thể là chuỗi con. Đối chứng: mật khẩu cũ "abc" chỉ gồm hex nên có đường dẫn khớp nhầm.
+    /// </summary>
+    [Fact]
+    public void ShortPassword_CannotOccurInPrintedDatabasePath()
+    {
+        static string PathFor(Guid g, int i) => Path.Combine(Path.GetTempPath(), "msa-task034-" + g.ToString("N"), "P" + i, "X.db");
+        var alphabet = new HashSet<char>(Path.GetTempPath() + "msa-task034-0123456789abcdef" + Path.DirectorySeparatorChar + "P0123456789X.db");
+        Assert.Contains(ShortPassword, c => !alphabet.Contains(c));
+        Assert.Equal(7, ShortPassword.Length);
+        for (var n = 0; n < 20_000; n++)
+            Assert.DoesNotContain(ShortPassword, PathFor(Guid.NewGuid(), n % 5));
+        // Đối chứng: "abc" khớp nhầm được (GUID có "abc" ở giữa), nên khẳng định cũ có thể đỏ dù sản phẩm không in mật khẩu.
+        Assert.Contains("abc", PathFor(Guid.Parse("211459abc00048439f1172ca861e4270"), 0));
+    }
+
+    /// <summary>
     /// QS-10 (P01, P02, P04 của QC): mật khẩu không đạt chính sách hoặc trống → mã 2 trước khi tạo/migrate CSDL: X mới không được tạo; X có sẵn giữ nguyên byte.
     /// BUG-057 đối chứng: <c>--environment Development</c> vẫn đổi môi trường (không còn cảnh báo Production), Production thì có cảnh báo.
     /// Đối chứng thành công: mật khẩu đạt → tạo X, mã 0.
@@ -417,11 +440,11 @@ public sealed class DevFix057CommandLineTests
             const string productionWarning = "Chưa cấu hình DataProtection:KeysPath";
             var cases = new (string Name, string? Password, string? Stdin, string[] Extra, string Message, bool Production)[]
             {
-                ("P01 MSA_ADMIN_PASSWORD ngắn", "abc", null, [], "Mật khẩu phải có ít nhất 10 ký tự.", true),
+                ("P01 MSA_ADMIN_PASSWORD ngắn", ShortPassword, null, [], "Mật khẩu phải có ít nhất 10 ký tự.", true),
                 ("P02 stdin rỗng", null, "", [], "Chưa có mật khẩu", true),
                 ("stdin ngắn", null, "ngan", [], "Mật khẩu phải có ít nhất 10 ký tự.", true),
                 ("trùng tên đăng nhập", "QC.CMD.TEN-01", null, ["--username", "qc.cmd.ten-01"], "Mật khẩu không được trùng tên đăng nhập.", true),
-                ("E04 --environment Development", "abc", null, ["--environment", "Development"], "Mật khẩu phải có ít nhất 10 ký tự.", false),
+                ("E04 --environment Development", ShortPassword, null, ["--environment", "Development"], "Mật khẩu phải có ít nhất 10 ký tự.", false),
             };
             for (var i = 0; i < cases.Length; i++)
             {
