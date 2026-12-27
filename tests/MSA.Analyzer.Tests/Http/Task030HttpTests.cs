@@ -238,12 +238,19 @@ public sealed partial class Task030HttpTests(WebAppFixture fixture, ITestOutputH
     // ---------- Worksheet của Study cũ (AC-08, AC-09, LIM-022..LIM-024) ----------
 
     [Fact]
-    public async Task LegacyWorksheet_100000Rows_OpensWithoutGrid_WithinOneSecond_AndDoesNotWrite()
+    public Task LegacyWorksheet_100000Rows_OpensWithoutGrid_AndDoesNotWrite() => LegacyWorksheet100000RowsAsync(measure: false, "HTTP-B25");
+
+    /// <summary>DEV-FIX-076 r2 (BUG-080): ngưỡng AC-09 (≤ 1 s) của cùng kịch bản, không nới — nhóm <see cref="Hosting.TestCategories.Performance"/>, không chạy ở lượt dưới tải.</summary>
+    [Trait(Hosting.TestCategories.Name, Hosting.TestCategories.Performance)]
+    [Fact]
+    public Task LegacyWorksheet_100000Rows_OpensWithinOneSecond() => LegacyWorksheet100000RowsAsync(measure: true, "HTTP-B25-P");
+
+    private async Task LegacyWorksheet100000RowsAsync(bool measure, string code)
     {
         // B25/AC-09: Study cũ 500×20×10 (100.000 dòng): 200, E-LIM-LEGACY, không có lưới, ≤ 1 s.
         Guid id;
         await using (var db = App.CreateDbContext())
-            id = await LegacyStudies.CreateAsync(db, 500, 20, 10, withMeasurements: true, code: "HTTP-B25");
+            id = await LegacyStudies.CreateAsync(db, 500, 20, 10, withMeasurements: true, code: code);
         using var client = App.CreateClient();
         (await client.GetAsync("/Studies")).Dispose(); // làm nóng ứng dụng
         var before = await SnapshotAsync();
@@ -263,7 +270,7 @@ public sealed partial class Task030HttpTests(WebAppFixture fixture, ITestOutputH
         foreach (var form in new[] { "worksheet-form", "analyze-form", "import-form" }) Assert.DoesNotContain($"id=\"{form}\"", html);
         Assert.DoesNotContain("handler=Export", html);
         Assert.DoesNotContain("handler=Template", html);
-        Assert.True(watch.ElapsedMilliseconds <= 1000, $"GET Worksheet Study cũ mất {watch.ElapsedMilliseconds} ms (> 1 s)");
+        if (measure) Assert.True(watch.ElapsedMilliseconds <= 1000, $"GET Worksheet Study cũ mất {watch.ElapsedMilliseconds} ms (> 1 s)");
         Assert.True(raw.Length < 100_000, $"HTML {raw.Length} ký tự");
         Assert.Equal(before, await SnapshotAsync());
     }
@@ -408,6 +415,8 @@ public sealed partial class Task030HttpTests(WebAppFixture fixture, ITestOutputH
 
     // ---------- Hiệu năng GET Worksheet ở cấu hình tối đa (AC-10, N2 ≤ 3 s) ----------
 
+    /// <summary>DEV-FIX-076 (BUG-080): ngưỡng N2 là yêu cầu hiệu năng (không nới) — nhóm <see cref="Hosting.TestCategories.Performance"/>, không chạy ở lượt dưới tải.</summary>
+    [Trait(Hosting.TestCategories.Name, Hosting.TestCategories.Performance)]
     [Theory]
     [InlineData(500, 10, 2)]  // B06
     [InlineData(50, 100, 2)]  // B07

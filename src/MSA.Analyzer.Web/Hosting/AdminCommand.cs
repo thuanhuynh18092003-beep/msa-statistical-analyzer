@@ -39,7 +39,12 @@ public static class AdminCommand
     }
 
     /// <summary>DEV-FIX-057 (QS-10): yêu cầu tạo Quản trị đã kiểm xong phần không cần CSDL (tham số, mật khẩu theo chính sách).</summary>
-    public sealed record Request(string UserName, string? DisplayName, string Password, string? DatabasePath);
+    /// <param name="Arguments">DEV-FIX-076 (QS-073-3): dòng lệnh gốc mà <see cref="PrepareAsync"/> đã tách — để che giá trị của nó trong chi tiết lỗi mã 1.
+    /// Nằm trong yêu cầu để Program.cs không phải nối dây riêng (mutant N07 của QC-DEV-FIX-073).</param>
+    /// <param name="ConnectionString">DEV-FIX-076: chuỗi kết nối thật của lệnh (kể cả từ appsettings), cùng mục đích (mutant N08).</param>
+    /// <param name="Environment">DEV-FIX-076: bộ đọc biến môi trường mà <see cref="PrepareAsync"/> đã dùng, cùng mục đích.</param>
+    public sealed record Request(string UserName, string? DisplayName, string Password, string? DatabasePath, string[]? Arguments = null,
+        string? ConnectionString = null, Func<string, string?>? Environment = null);
 
     /// <param name="connectionString">Chuỗi kết nối host đã dùng (QS-6: in tệp CSDL ở dòng đầu); <c>null</c> thì không in.</param>
     public static async Task<int> RunAsync(IServiceProvider services, string[] args, Func<string, string?> environment,
@@ -114,8 +119,35 @@ public static class AdminCommand
                 return (null, 2);
             }
         }
-        return (new Request(userName, displayName, password, databasePath), 0);
+        return (new Request(userName, displayName, password, databasePath, args, connectionString, environment), 0);
     }
+
+    /// <summary>
+    /// DEV-FIX-076 (BUG-076, ADR-004 §4.7 mục 1, 3, 5, 7): phần còn lại của lệnh sau <see cref="PrepareAsync"/> — chuẩn bị CSDL
+    /// (<paramref name="prepareDatabase"/>: migrate, chuyển WAL) rồi tạo tài khoản. Trước đây migrate/WAL chạy ở Program.cs ngoài mọi <c>try</c>:
+    /// tệp không phải CSDL hay <c>Password=</c> trong chuỗi kết nối → ngoại lệ chưa bắt, stack trace, mã 0xE0434352. Nay lỗi ở bước này đi cùng đường
+    /// mã 1 với lỗi khi tạo tài khoản: một dòng "Không tạo được tài khoản Quản trị (Chi tiết: &lt;Kiểu&gt;: …)", chi tiết đã che.
+    /// Khởi động web không dùng phương thức này (ADR-004 §4.7 mục 13: giữ hành vi TASK-032).
+    /// </summary>
+    public static async Task<int> CompleteAsync(IServiceProvider services, Request request, Func<Task> prepareDatabase, TextWriter output, TextWriter error)
+    {
+        try
+        {
+            await prepareDatabase();
+        }
+        catch (Exception e)
+        {
+            error.WriteLine(DescribeUnexpected(e, request));
+            return 1;
+        }
+        return await ExecuteAsync(services, request, output, error);
+    }
+
+    /// <summary>Thông điệp mã 1 (ADR-004 §4.7 mục 7): giá trị dòng lệnh, biến môi trường, mật khẩu đã đọc và chuỗi kết nối thật được che.</summary>
+    private static string DescribeUnexpected(Exception e, Request request, string[]? args = null, Func<string, string?>? environment = null,
+        string? connectionString = null) =>
+        CommandHostFailure.DescribeUnexpected("Không tạo được tài khoản Quản trị", e, CommandLineArguments.Parse(args ?? request.Arguments ?? [Name]),
+            environment ?? request.Environment ?? System.Environment.GetEnvironmentVariable, request.Password, connectionString, request.ConnectionString);
 
     /// <summary>DEV-FIX-057 (QS-10): phần cần CSDL (đã migrate) — tạo tài khoản; tên trùng chỉ kiểm được ở đây.</summary>
     /// <param name="args">DEV-FIX-073 (ADR-004 §4.7 mục 7): dòng lệnh gốc, để che giá trị của nó trong chi tiết lỗi mã 1.</param>
@@ -124,7 +156,7 @@ public static class AdminCommand
     public static async Task<int> ExecuteAsync(IServiceProvider services, Request request, TextWriter output, TextWriter error,
         string[]? args = null, Func<string, string?>? environment = null, string? connectionString = null)
     {
-        var (userName, displayName, password, databasePath) = request;
+        var (userName, displayName, password, databasePath, _, _, _) = request;
         try
         {
             await using var scope = services.CreateAsyncScope();
@@ -145,8 +177,8 @@ public static class AdminCommand
         catch (Exception e)
         {
             // DEV-FIX-073 (ADR-004 §4.7 mục 7): trước đây in nguyên e.Message; nay chi tiết qua cùng bộ che với thông điệp cấu hình.
-            error.WriteLine(CommandHostFailure.DescribeUnexpected("Không tạo được tài khoản Quản trị", e, CommandLineArguments.Parse(args ?? [Name]),
-                environment ?? Environment.GetEnvironmentVariable, password, connectionString));
+            // DEV-FIX-076: tham số truyền thẳng (nếu có) được ưu tiên; không có thì dùng dòng lệnh/biến môi trường/chuỗi kết nối PrepareAsync đã ghi vào yêu cầu.
+            error.WriteLine(DescribeUnexpected(e, request, args, environment, connectionString));
             return 1;
         }
     }
