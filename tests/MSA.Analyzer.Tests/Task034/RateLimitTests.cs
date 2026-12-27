@@ -227,7 +227,9 @@ internal sealed class HeldRequest : IDisposable
 /// <list type="bullet">
 /// <item><see cref="HoldAsync"/>: mở yêu cầu giữ chỗ rồi gửi yêu cầu dò tới khi nhận <b>429 của giới hạn đồng thời</b> (không có <c>Retry-After</c>; 429 của
 /// giới hạn tần suất có <c>Retry-After</c>). Yêu cầu dò tuần tự, nên 429 chỉ có thể do yêu cầu giữ chỗ. Nếu một lượt dò lấy chỗ trước và yêu cầu giữ chỗ
-/// nhận phản hồi (bị từ chối), đóng nó và thử lại — không bỏ qua khẳng định nào.</item>
+/// nhận phản hồi (bị từ chối), đóng nó và thử lại — không bỏ qua khẳng định nào. TASK-046: trước lượt dò đầu của mỗi lần thử chờ tăng dần (250 ms, 500 ms,
+/// 1 s, 2 s, 4 s) để yêu cầu giữ chỗ (kết nối mới) đi trước lượt dò (kết nối sẵn có); gửi dò ngay thì dưới tải lượt dò có thể thắng cả 5 lần. Thời gian chờ
+/// chỉ giảm tranh chấp, kết luận vẫn chỉ dựa vào 429 của máy chủ.</item>
 /// <item><see cref="UntilNotLimitedAsync"/>: sau khi đóng yêu cầu giữ chỗ, gửi lại tới khi không còn 429 (chỗ đã nhả).</item>
 /// </list>
 /// Mỗi vòng có hạn mức 2 phút; hết hạn thì FAIL kèm danh sách mã trạng thái.
@@ -247,6 +249,7 @@ internal static class ConcurrencyLimitProbe
         for (var attempt = 1; attempt <= Attempts; attempt++)
         {
             var held = await open();
+            await Task.Delay(Interval * (1 << (attempt - 1)));
             var deadline = Environment.TickCount64 + (long)Deadline.TotalMilliseconds;
             while (!held.HasResponse)
             {
