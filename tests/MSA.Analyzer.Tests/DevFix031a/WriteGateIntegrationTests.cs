@@ -617,16 +617,32 @@ public sealed class WriteGateIntegrationTests
     [Fact]
     public async Task OutsideLockHolder_WriteStillSucceeds_ViaSqliteRetry_AndLogsWarning()
     {
-        await using var database = await GateDb.CreateAsync(defaultTimeoutSeconds: 5);
+        await using var database = await GateDb.CreateAsync(defaultTimeoutSeconds: 60); // DEV-FIX-073: đủ dài để tiếp tục sau Delay(300) trễ khi thread pool bị chiếm
+        // DEV-FIX-073 (BUG-073 mục 3): đo theo hiệu sau CreateAsync (migration không được tính vào ca này dù máy tải nặng).
+        var before = database.Gate.Snapshot().OutsideLockWarnings;
+        var logged = database.Logs.Entries.Count;
         await using var outsider = new SqliteConnection(database.ConnectionString);
         await outsider.OpenAsync();
         var transaction = (SqliteTransaction)await outsider.BeginTransactionAsync(); // BEGIN IMMEDIATE ngoài cổng
-        var release = Task.Delay(500).ContinueWith(_ => transaction.Rollback(), TaskScheduler.Default);
-        await using (var context = database.Context())
+        // DEV-FIX-073: đồng bộ tường minh thay cho "nhả sau 500 ms" — chỉ nhả khóa ngoài sau khi lệnh ghi ĐÃ có cổng (đang chờ BEGIN IMMEDIATE)
+        // và thêm 300 ms (> ngưỡng 200 ms). Trước đây máy tải nặng làm lệnh ghi tới BEGIN muộn, cửa sổ 500 ms hết trước → 0 cảnh báo.
+        var writer = Task.Run(async () =>
+        {
+            await using var context = database.Context();
             await new StudyService(context).CreateAsync(Task031Db.GrrRequest("WG-OUTSIDE"));
-        await release;
-        Assert.Equal(1, database.Gate.Snapshot().OutsideLockWarnings);
-        var warning = Assert.Single(database.Logs.Entries, e => e.Message.Contains("tác nhân ngoài cổng ghi"));
+        });
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!database.Gate.Snapshot().IsHeld && !writer.IsCompleted)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Lệnh ghi không xin được cổng trong 30 s.");
+            await Task.Delay(5);
+        }
+        Assert.False(writer.IsCompleted, "Lệnh ghi phải còn chờ khóa của tác nhân ngoài cổng.");
+        await Task.Delay(300);
+        transaction.Rollback();
+        await writer;
+        Assert.Equal(before + 1, database.Gate.Snapshot().OutsideLockWarnings);
+        var warning = Assert.Single(database.Logs.Entries.Skip(logged), e => e.Message.Contains("tác nhân ngoài cổng ghi"));
         Assert.Equal(LogLevel.Warning, warning.Level);
         Assert.Equal(SqliteWriteGateSetup.LoggerCategory, warning.Category);
         database.AssertGateFree();
@@ -636,14 +652,21 @@ public sealed class WriteGateIntegrationTests
     public async Task LongHold_LogsWarningWithOperation()
     {
         await using var database = await GateDb.CreateAsync(holdWarning: TimeSpan.FromMilliseconds(100));
+        // DEV-FIX-073 (BUG-073): MigrateAsync trong CreateAsync cũng đi qua cổng có ngưỡng 100 ms và có thể vượt ngưỡng khi máy tải nặng.
+        // CreateAsync đã chờ xong (mọi lần nhả cổng của migration đã ghi nhận) → đo theo HIỆU từ đây và lọc cảnh báo theo đúng thao tác của test.
+        var before = database.Gate.Snapshot().HoldWarnings;
+        var logged = database.Logs.Entries.Count;
         await using (var context = database.Context())
         await using (var transaction = await context.BeginWriteTransactionAsync())
         {
-            await Task.Delay(250);
+            await Task.Delay(250); // thời gian giữ ≥ 250 ms > ngưỡng 100 ms ở mọi mức tải (Task.Delay không kết thúc sớm)
             await transaction.CommitAsync();
         }
-        Assert.Equal(1, database.Gate.Snapshot().HoldWarnings);
-        Assert.Contains(database.Logs.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("Giữ cổng ghi") && e.Message.Contains("commit"));
+        Assert.Equal(before + 1, database.Gate.Snapshot().HoldWarnings);
+        var expected = $"thao tác {nameof(WriteGateIntegrationTests)}.{nameof(LongHold_LogsWarningWithOperation)}, kết thúc qua commit";
+        var warning = Assert.Single(database.Logs.Entries.Skip(logged), e => e.Message.Contains("Giữ cổng ghi"));
+        Assert.Equal(LogLevel.Warning, warning.Level);
+        Assert.Contains(expected, warning.Message);
     }
 
     // ---------- WG-D6: ArrWorksheetFiles.ExportAsync giải phóng wrapper giao dịch, đóng kết nối ngay ----------
