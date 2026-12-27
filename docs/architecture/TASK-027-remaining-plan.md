@@ -108,6 +108,7 @@ migration chỉ bổ sung; không đổi công thức thống kê; báo cáo the
 | Phụ thuộc | TASK-032; PO-T1, PO-T2, PO-T6; có máy chủ thử |
 | Vai trò | security-devops (chủ trì); qc-tester (E2E, giới hạn, trình duyệt); technical-writer (sổ tay vận hành chính thức) |
 | Hoàn thành khi | ADR-004 §9 mục 3–10 đạt trên staging; `docs/operations/` chuyển từ "BẢN NHÁP" sang bản chính thức chờ PO duyệt |
+| Cập nhật 27/12/2026 (solution-architect) | **Đã nghiệm thu phần cục bộ ngày 27/12/2026** (điều phối viên theo lệnh Project Owner 16–17/12 và 25/12/2026). Tag `accept/TASK-033` = `a65cde0`, là bản gộp `accept/DEV-FIX-067` (`74df710`) với TASK-033 r2 + DEV-FIX-069 (`15f28d8`). Manifest phạm vi TASK-037: 427 tệp `A2BC72AB08F7CD6C6715F3301F1A0505B327D95C14E5F9580FCE2DBBA6DED3B9`; thêm manifest bổ sung `scripts\deploy` (10 tệp, `03B3B6AA…3D4F`). QC-RETEST-033: 29/29 ca, hồi quy 1390/1390. Diễn tập trên bản sao CSDL 105 MB: triển khai đầu; nâng cấp (journal delete → wal); Rollback A/B; sao lưu trực tuyến khi đang ghi; khôi phục, RTO kỹ thuật 12,3 s. Kết quả theo ADR-004 §9: `deployment.md` §10a. **Còn mở: phần máy chủ thật (NOT VERIFIED), chờ Project Owner cung cấp** PO-T1 (máy chủ; IT cài IIS Web-Server, Web-Filtering, Web-AppInit và Hosting Bundle 10), PO-T2 (tên DNS cố định; chứng chỉ CA nội bộ có CRL), PO-T6 (công cụ giám sát, NAS). Khi có máy chủ, kiểm: WAS/ApplicationPoolIdentity; recycle (§9 mục 3, 12); SNI; Event Log; Task Scheduler chạy 7 ngày; LAN; Edge/Chrome từ máy khác; 413 và 413.1 gửi từ máy khách. Phần này dùng baseline mới nhất lúc đó (xem §4, cập nhật 27/12/2026). Việc S4 và tài liệu: QS-R33-1 (security-devops); F-033-06 và F-033-08 đã xử lý ở lượt tài liệu 27/12/2026 (ADR-004 §4.2, §9 mục 4, §4.10); Project Owner xác nhận cách hiểu "giữ 1 tuần" |
 
 ### TASK-034: Đăng nhập, phân quyền, giới hạn tần suất (SP-02 phần A)
 
@@ -180,6 +181,9 @@ Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phầ
 | AC | AC-QR-06..14; AC-QR-17, AC-QR-22 phần phê duyệt/tạo tem |
 | Phụ thuộc | TASK-043 |
 | Vai trò | developer; qc-tester (ma trận DML 5 bảng × 4 tổ hợp, ma trận vai trò, đua phê duyệt, nâng cấp từ bản nghiệm thu mới nhất, rollback) |
+| Bổ sung phạm vi 27/12/2026 (QC-TASK-043 §10) | **QS-43-1:** `QrCriteriaOptions.FromConfiguration` báo cả lỗi phạm vi (`Validate`) trong cùng lần với lỗi cú pháp và khóa lạ. Ví dụ `Grr:MinParts=1` + `Arr:KappaMin=2` + khóa `Zzz` phải báo đủ 3 lỗi trong một lần. **QS-43-2:** khóa lạ dưới `Qr:Criteria:*` cũng bị báo khi giá trị rỗng (ví dụ `Qr__Criteria__Grr__AllowConditonal=`). **QS-43-3:** thêm 3 ca vào `QrEligibilityUnitTests`: QM02 (trùng Total GR&R ở run Failed), QM16 (biên trên Marginal của False alarm), QM18 (kappa thấp chỉ ở một người trong khi kappa hệ thống > 0,75). **QS-43-4:** `QrApprovalService` chọn `EvaluateGrr`/`EvaluateArr` theo `Study.Type` đọc lại từ CSDL ở pha 1 và so lại ở pha 3. Run không thuộc Study hoặc khác loại → `QR-C-RUN-MISMATCH`, không gọi nhánh còn lại. **QS-43-7:** thêm vào Core hàm thuần kiểm mẫu mã tem `[A-Z2-7]{26}` (ADR-007 §26.2). `LabelCodeGenerator` dùng hàm này để khẳng định đầu ra; trang `/q/{mã}` dùng lại ở TASK-046. **QS-43-5:** câu lý do của `QR-G-TOL-GT30` khi %Tolerance không biểu diễn được, theo ADR-007 §34 (không đổi quyết định) |
+| Tiêu chí bổ sung | Mỗi mục trên có test. Các đột biến sau phải bị test của repo bắt: QM02, QM16, QM18; bỏ kiểm `Study.Type`; bỏ kiểm mẫu mã. Mọi fixture [CRIT] §9 cho đúng mã và kết quả như ở TASK-043 |
+| Baseline | `main` sau lượt tài liệu 27/12/2026 (bản nghiệm thu `a65cde0` + `docs/`). Nếu TASK-049 được nghiệm thu khi TASK-044 đang làm: theo ADR-004 §4.10 bước 5 |
 
 #### TASK-045: Trang tem, PDF tem, QR
 
@@ -190,6 +194,7 @@ Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phầ
 | AC | AC-QR-23, 31, 33, 39, 40, 41, 42, 43; AC-QR-17, AC-QR-22 phần mở tem |
 | Phụ thuộc | TASK-044 |
 | Vai trò | developer; qc-tester (giải mã QR độc lập từ SVG/PDF, đo kích thước PDF, quét HTML/CSP, E2E Edge in ra PDF) |
+| Bổ sung 27/12/2026: OBS-5 ([CRIT] §12) | "Ngày phân tích" và "Ngày phê duyệt" trên tem, và các ngày đó khi hiện trên trang tra cứu, dùng **cùng một** múi giờ. **Đề xuất: giờ địa phương của máy chủ** cho cả hai ngày. Lý do: khớp [SPEC] §4.2 đã duyệt ("Ngày phê duyệt: giờ địa phương máy chủ"), và người đọc tem ở xưởng dùng giờ Việt Nam. Nhãn ghi rõ múi giờ. Các thời điểm khác trên trang tra cứu (nếu có) có thể giữ UTC theo quy ước hiện hành (`DisplayFormat.cs`), kèm nhãn "UTC". **Quyết định cần điều phối viên chấp nhận.** Nếu chấp nhận: msa-statistician cập nhật câu ở [CRIT] §7.2 cho khớp; security-devops kiểm múi giờ máy chủ (SE Asia Standard Time) trong go-live checklist. Tiêu chí: run chạy lúc 00:30 giờ Việt Nam (17:30Z hôm trước) → ngày phân tích trên tem trùng ngày trên trang tra cứu, và không muộn hơn ngày phê duyệt khi phê duyệt diễn ra sau phân tích |
 
 #### TASK-046: Tra cứu, in lại, thu hồi, kiểm toán, E2E
 
@@ -216,6 +221,19 @@ Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phầ
 | Phạm vi | Outbox `PrintJobs`, `PrintAttempts`, `PrintQueueControlEvents` (migration bổ sung, FK tới `Labels`, không sửa bảng bản đầu); worker trong tiến trình IIS; ZPL qua TCP 9100; `Uncertain`; tạm dừng và nhật ký in; trang Hàng đợi in; tường lửa; máy in thật. Khi mở: solution-architect rà lại ADR-007 Phần B mục Hoãn và tách thành 2–3 TASK |
 | AC | AC-QR-15, 19–21, 24–28, 30, 36, 37 ([SPEC] Phụ lục A) |
 | Phụ thuộc | TASK-047; máy in thật; 15 thông tin nhà máy ([OPS] §4); PO-QR-20, 21, 28 |
+
+### TASK-049 (đề xuất 27/12/2026): Mở rộng phạm vi manifest nghiệm thu
+
+Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner. Nguồn: F-033-08 (`TASK-033_Development_Report.md`, `TASK-033_Nghiem_thu.md`), QS-43-6 (`QC-TASK-043_Report.md` §10). Thiết kế: ADR-004 §4.10 (phương án M2).
+
+| Mục | Nội dung |
+|---|---|
+| Phạm vi | `scripts\make-manifest.ps1`: thêm `-Scope TASK-049` và đặt làm mặc định. Phạm vi mới = phạm vi TASK-037 + mọi tệp dưới `scripts\` + `*.json` dưới `tests\` và `tools\` + mọi tệp dưới `tests\**\Fixtures\` + `.gitattributes`, `.gitignore`, `global.json` (nếu có). Giữ mọi phạm vi cũ. Cập nhật `deployment.md` §2 và `runbook-trien-khai.md`: hash dùng cho `Build-MsaRelease.ps1 -ExpectedManifestSha256` phải theo đúng tag |
+| Không làm | Không đổi `src\`, `tests\`, `tools\`. Không đổi thuật toán, định dạng dòng hay cách sắp xếp của manifest |
+| Tiêu chí | ADR-004 §4.10, mục "Tiêu chí". Hồ sơ nghiệm thu có hai manifest (TASK-037 và TASK-049) cho cùng commit |
+| Phụ thuộc | Điều phối viên duyệt ADR-004 §4.10 |
+| Thứ tự | Nên xong trước khi TASK-044 bắt đầu. Chỉ đụng `scripts\` và `docs\operations\`, nên làm song song được với DEV-FIX-073 |
+| Vai trò | security-devops; qc-tester (sinh lại hai manifest trên clone sạch, đột biến 1 byte, sinh lại manifest lịch sử). Sau nghiệm thu: điều phối viên đổi dòng baseline trong CLAUDE.md sang "phạm vi TASK-049" |
 
 ### TASK-039: Các quan sát còn mở (cần Project Owner quyết định)
 
@@ -305,6 +323,19 @@ giai đoạn sau   TASK-048 in trực tiếp ZPL (khi có máy in thật và th�
 3. TASK-047 cần đúng những thứ TASK-033 dựng: máy chủ thật, tên DNS, chứng chỉ CA nội bộ mà thiết bị quét tin được. QR chỉ dùng thật được khi có tên DNS cố định.
 4. Developer không phải chờ: TASK-043 chỉ có Core (không migration, không UI, không đổi gói), không làm đổi kết quả staging, làm song song với TASK-033. Bản nghiệm thu TASK-043 khác baseline staging chỉ ở Core và test; nếu Project Owner muốn staging chạy đúng bản cuối, gộp TASK-043 vào `main` sau khi TASK-033 nghiệm thu.
 5. Ngoại lệ: nếu máy chủ staging chưa có trong thời gian dài (đang chờ thông tin bên ngoài), Project Owner có thể cho TASK-044..046 đi trước trên `main` với `Qr:Enabled=false`; khi đó TASK-033 dùng baseline mới nhất và thêm ca nâng cấp có migration `AddQrLabels`. Đây là quyết định của Project Owner.
+
+*Cập nhật 27/12/2026 (solution-architect, sau khi nghiệm thu DEV-FIX-067 và phần cục bộ TASK-033; Đề xuất). Sơ đồ này thay sơ đồ trên:*
+
+```text
+developer        DEV-FIX-073 (BUG-073, BUG-074, QS-067-1; đề xuất thêm ADR-004 §4.7 mục 7) ─► TASK-044 (+ QS-43-1/2/3/4/5/7) ─► TASK-045 (gồm OBS-5) ─► TASK-046
+security-devops  TASK-049 phạm vi manifest (song song DEV-FIX-073, xong trước khi TASK-044 bắt đầu) · QS-R33-1 · TASK-033 phần máy chủ thật (khi có PO-T1/T2/T6) ─► TASK-047
+giai đoạn sau    TASK-048 in trực tiếp ZPL (khi có máy in thật và thông tin nhà máy)
+```
+
+- TASK-033 đã nghiệm thu phần làm được trên máy phát triển. Phần máy chủ thật đang chờ thông tin từ bên ngoài, nên áp dụng **ngoại lệ ở điểm 5**: TASK-044, 045, 046 đi trước trên `main` với `Qr:Enabled=false`.
+- Khi có máy chủ, phần còn lại của TASK-033 dùng baseline mới nhất lúc đó và thêm hai ca: nâng cấp có migration `AddQrLabels`; rollback về bản trước `AddQrLabels` (ADR-007 §32.1 R2). **Quyết định cần điều phối viên chấp nhận.** Điểm 5 ghi đây là quyết định của Project Owner; điều phối viên ghi theo ủy quyền 16–17/12 và 25/12/2026.
+- TASK-047 vẫn cần TASK-033 phần máy chủ thật và tên DNS cố định.
+- Thứ tự TASK-044 → TASK-045 → TASK-046 → TASK-047 giữ nguyên.
 
 Lý do:
 - Git trước tiên: mọi TASK sau có commit/tag, rollback source dễ, nâng gói tách commit.

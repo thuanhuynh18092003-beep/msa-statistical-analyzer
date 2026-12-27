@@ -20,6 +20,15 @@
 > Cập nhật 21/12/2026 (developer, DEV-FIX-040A, chờ Independent QC; BUG-042/043/044): khôi phục được từ bản sao mang thuộc tính chỉ đọc (chép từ
 > CD/USB/NAS) — CSDL sau khôi phục không còn chỉ đọc; kiểm quyền ghi tệp CSDL và **thư mục** CSDL trước khi chép bản sao; mọi lỗi sau khi đã chuyển
 > tệp đều hoàn tác; lỗi bất ngờ báo tiếng Việt, mã 3 (mục 2, 5).
+>
+> Cập nhật 27/12/2026 (solution-architect, sau khi nghiệm thu DEV-FIX-067; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner). Mục 5, theo BUG-045:
+> - `restore` kiểm quyền xóa **trước khi chép** bản sao;
+> - khi thiếu quyền xóa, có thể còn một tệp `.restoring` **0 byte** (không chứa dữ liệu) và công cụ báo rõ tệp này;
+> - công cụ cảnh báo khi còn sót tệp tạm;
+> - nguyên nhân lỗi quyền được tách rõ;
+> - bỏ ghi chú "BUG-045 OPEN".
+>
+> Mục 5 bước 5: ứng dụng tự chuyển CSDL sang WAL khi khởi động (BUG-071).
 
 ## 1. Vì sao không được sao chép tệp thô
 
@@ -180,6 +189,12 @@ Số dòng không được giảm bất thường so với bản trước, vì �
      (công cụ in `CẢNH BÁO` kèm SHA-256 thực tế);
    - **trước khi chép**, kiểm quyền ghi tệp `msa-analyzer.db` (và `-wal`/`-shm`) và quyền tạo tệp trong thư mục `D:\MSAData` (xem gạch đầu dòng
      "từ chối nếu CSDL đích không ghi được" bên dưới) — thiếu quyền thì không chép gì (DEV-FIX-040A);
+   - **kiểm quyền xóa** trong `D:\MSAData` trước khi chép (DEV-FIX-067, BUG-045). Công cụ tạo tệp tạm rỗng `msa-analyzer.db.restoring` (kiểm quyền tạo) rồi xóa ngay.
+     Không xóa được (ACE Deny quyền xóa, thiếu Modify) thì công cụ dừng **trước khi chép bản sao**: mã 3, CSDL không đổi, thông điệp
+     `Tài khoản đang chạy công cụ không có quyền xóa/thay tệp trong thư mục CSDL … nên không khôi phục được; chưa thay đổi gì. Cấp quyền Modify (gồm quyền xóa) …`.
+     Khi đó có thể còn **một tệp `msa-analyzer.db.restoring` rỗng, 0 byte, không chứa dữ liệu**. Thông điệp nêu rõ tệp này:
+     `Còn tệp tạm rỗng … (0 byte, không chứa dữ liệu) …: xóa tay sau khi cấp quyền.`
+     Nếu tệp tạm bị trình quét virus giữ tạm (`IOException`), công cụ đi tiếp như trước;
    - chép bản sao ra tệp tạm `msa-analyzer.db.restoring` và kiểm tra (`integrity_check`, `foreign_key_check`). Bản sao mang thuộc tính **chỉ đọc**
      (chép từ CD/USB/NAS) vẫn dùng được: công cụ bỏ thuộc tính chỉ đọc của tệp tạm (bản sao gốc giữ nguyên), nên CSDL sau khôi phục ghi được
      (BUG-042);
@@ -204,30 +219,42 @@ Số dòng không được giảm bất thường so với bản trước, vì �
    - **lỗi giữa chừng** (ổ đầy, antivirus giữ tệp, thiếu quyền tạo `_before_restore_*`, kiểm tra sau khôi phục không đạt, CSDL sau khôi phục không
      ghi được, hoặc **bất kỳ** lỗi nào khác sau khi đã bắt đầu chuyển tệp — DEV-FIX-040A, BUG-043): công cụ **hoàn tác** — đưa CSDL cũ và
      `-wal`/`-shm` về đúng chỗ, xóa thư mục giữ lại nếu rỗng — rồi báo mã 3 với dòng "Đã hoàn tác: CSDL đích giữ nguyên…" (SR-032-05).
+     Từ DEV-FIX-067 công cụ nêu đúng nguyên nhân của lỗi quyền:
+     - không tạo được `_before_restore_*`: báo "không có quyền ghi … không tạo được tệp tạm/thư mục giữ lại";
+     - không chuyển hay thay được tệp: báo "không có quyền xóa/thay tệp".
      Lỗi không mong đợi xảy ra trước khi đụng tới CSDL đích được báo "Lỗi không mong đợi khi chạy lệnh restore (<loại lỗi>: …)", mã 3, CSDL không đổi.
-   - mọi đường thoát (thành công, từ chối, lỗi) đều xóa tệp tạm `msa-analyzer.db.restoring` (TASK-040), kể cả khi bản sao mang thuộc tính chỉ đọc
-     và kể cả tệp tạm chỉ đọc còn sót từ phiên bản công cụ trước DEV-FIX-040A: tệp này là bản chép toàn bộ dữ liệu, không được nằm lại ngoài thư mục
+   - ở mọi đường thoát (thành công, từ chối, lỗi; TASK-040), công cụ xóa tệp tạm `msa-analyzer.db.restoring` cùng `-wal`/`-shm`/`-journal` của nó, kể cả khi bản sao mang thuộc tính
+     chỉ đọc và kể cả tệp tạm chỉ đọc còn sót từ phiên bản công cụ trước DEV-FIX-040A. Tệp này là bản chép toàn bộ dữ liệu, không được nằm lại ngoài thư mục
      sao lưu có quyền chặt.
+   - Nếu dọn xong mà vẫn còn tệp tạm (ví dụ tiến trình khác giữ handle không cho xóa), kết quả có thêm dòng
+     `CẢNH BÁO: còn tệp tạm … (bản chép toàn bộ dữ liệu của bản sao) … xóa tay các tệp tạm này rồi mới khởi động lại ứng dụng (backup-restore.md §5).`
+     Đồng thời câu "Có thể khởi động lại ứng dụng." đổi thành "Có thể khởi động lại ứng dụng sau khi xóa tay tệp tạm nêu dưới đây." (DEV-FIX-067, BUG-045).
+     Tệp rỗng 0 byte ở bước kiểm quyền xóa được báo bằng câu riêng ở gạch đầu dòng trên, không dùng dòng `CẢNH BÁO` này.
 
    > **Mã thoát khác 0 thì KHÔNG khởi động ứng dụng ngay.** Đọc thông báo: có "Đã hoàn tác" thì CSDL cũ đã về chỗ, có thể khởi động lại để phục vụ
    > tiếp rồi xử lý nguyên nhân. Có "HOÀN TÁC CHƯA TRỌN" hoặc không chắc: kiểm `D:\MSAData` (phải có `msa-analyzer.db`), thư mục `_before_restore_*`
    > và tệp `*.restoring`; chép tay CSDL cũ về đúng tên trước khi khởi động. Nếu khởi động khi thiếu `msa-analyzer.db`, ứng dụng sẽ tạo CSDL **rỗng**
    > và người dùng bắt đầu ghi vào đó.
+   > Thông báo có dòng `CẢNH BÁO: còn tệp tạm …` (bản chép đủ dữ liệu) hoặc `Còn tệp tạm rỗng …` (0 byte): xóa tay tệp đó bằng tài khoản Administrator
+   > rồi mới khởi động ứng dụng.
 4. Kiểm quyền NTFS của `D:\MSAData\msa-analyzer.db` cho `IIS AppPool\MSA` (tệp mới chép kế thừa quyền thư mục).
 5. Khởi động ứng dụng (xóa `app_offline.htm`/khởi động App Pool). Nếu bản sao cũ hơn phiên bản ứng dụng, migration bổ sung tự chạy — xem log.
+   CSDL chưa ở chế độ WAL (ví dụ bản dự phòng tạo bằng `VACUUM INTO`) được ứng dụng chuyển sang WAL khi khởi động, kèm một dòng log Information (DEV-FIX-067, BUG-071; [deployment.md](deployment.md) §6.5.1).
 6. Kiểm tra chức năng: `/healthz` = `Healthy`, mở `/Studies`, `/Dashboard`, một trang Kết quả, xuất một báo cáo PDF, lưu thử một thay đổi.
 7. Ghi biên bản: lý do, bản sao dùng (tên, SHA-256), khoảng dữ liệu bị mất (từ thời điểm sao lưu tới sự cố), thời gian khôi phục (so với RTO 1 giờ),
    người thực hiện. Thư mục `_before_restore_*` giữ tới khi xác nhận không cần.
 
-- **BUG-045 (S4, OPEN):** nếu tài khoản chạy `restore` bị ACE Deny quyền xóa trong `D:\MSAData`, tệp tạm `msa-analyzer.db.restoring` có thể còn sót
-  (chứa toàn bộ dữ liệu). Sau mỗi lần khôi phục kiểm `Get-ChildItem D:\MSAData -Filter *.restoring`; có thì xóa bằng tài khoản Administrator.
+- **BUG-045 (CLOSED ở DEV-FIX-067, 27/12/2026).** Khi thiếu quyền xóa trong `D:\MSAData`, công cụ không còn để lại bản chép dữ liệu `.restoring`; nhiều nhất còn một tệp rỗng 0 byte, và tệp này được báo.
+  Bằng chứng: QC-DEV-FIX-067, ca C1/C2/C5 chỉ còn `.restoring` 0 B, trong khi bản trước còn 262.144 B.
+  Vẫn kiểm sau mỗi lần khôi phục: `Get-ChildItem D:\MSAData -Filter *.restoring*`; có tệp thì xóa bằng tài khoản Administrator.
+  `MSA.Backup` bản trước DEV-FIX-067 (ví dụ còn trong `tools\` của phiên bản cũ) vẫn giữ hành vi cũ, vì vậy khôi phục bằng bản công cụ mới nhất.
 - Trên **IIS Express** (chỉ dùng cho diễn tập), đặt `app_offline.htm` làm `iisexpress.exe` tự thoát sau ~2 s (đã checkpoint WAL). Trên IIS thật, `app_offline.htm`
   chỉ dừng ứng dụng, worker process/App Pool vẫn còn (NOT VERIFIED); `Invoke-MsaRollback.ps1`/`Deploy-MsaRelease.ps1` dừng hẳn App Pool.
 
 ### 5.1 Khôi phục kèm quay phiên bản (TASK-033)
 
 Khi phải khôi phục bản `predeploy` vì bản mới làm hỏng dữ liệu: `scripts\deploy\Invoke-MsaRollback.ps1 -RestoreBackup <bản sao> -ConfirmDataLoss -ToVersion <bản trước>`
-làm bước 2–5 ở trên (dừng App Pool, `MSA.Backup restore` phải mã 0, đổi `current`, tạo `App_Data` rỗng, khởi động, `/healthz` 200, kiểm ứng dụng ghi đúng CSDL)
+làm bước 2–5 ở trên (dừng App Pool, `MSA.Backup restore` phải mã 0, đổi `current`, tạo `App_Data` rỗng (cách né BUG-067 cho bản cũ, xem [deployment.md](deployment.md) §7.3), khởi động, `/healthz` 200, kiểm ứng dụng ghi đúng CSDL)
 và ghi `deploy-log.txt`. Thiếu `-ConfirmDataLoss` → từ chối, không đổi gì. Script **không** làm bước 4 (kiểm quyền NTFS của tệp CSDL sau khôi phục),
 bước 6 (kiểm chức năng ngoài `/healthz`) và bước 7 (biên bản): ba bước này vẫn làm tay (QS-33-7). Xem [runbook-trien-khai.md](runbook-trien-khai.md) §6.
 

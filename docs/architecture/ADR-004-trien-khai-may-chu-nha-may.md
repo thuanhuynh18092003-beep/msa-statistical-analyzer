@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. Bổ sung 26/12/2026 (§4.1 `preloadEnabled`; §4.7 mục 7–9 lỗi mã 1 và che giá trị, BUG-060; §9 mục 12): **Đề xuất**. |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. Bổ sung 26/12/2026 (§4.1 `preloadEnabled`; §4.7 mục 7–9 lỗi mã 1 và che giá trị, BUG-060; §9 mục 12): **Đề xuất**. Sửa 27/12/2026 (§4.2, §9 mục 4: IIS trả **413.1** cho yêu cầu > 30.000.000 B, F-033-06): sửa lỗi văn bản, **không đổi quyết định**. Bổ sung 27/12/2026 (§4.7 mục 10–13: đối chiếu che giá trị của DEV-FIX-067; §4.10 mới: phạm vi manifest nghiệm thu gồm `scripts\` và dữ liệu test, F-033-08, QS-43-6): **Đề xuất**. |
 | Ngày đề xuất | 06/12/2026; sửa lỗi văn bản 21/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-08, SP-09, SP-10, SP-15 (`TASK-027_Security_Performance_Report.md`); BUG-019; QC-RETEST-027B §9 (IIS/limits NOT VERIFIED); DEV-FIX-027B §3.3 (bảng giới hạn theo tầng); bản nháp `docs/operations/deployment.md`, `docs/operations/backup-restore.md`. Sửa lỗi 21/12/2026: SR-032-06, SR-032-10 (`Security_Review_TASK-032.md`); QC-RETEST-032 §3.6, §6 mục 3 |
@@ -100,13 +100,14 @@
 | IIS site `limits` | `maxConnections` | 500 (đề xuất, đo lại ở TASK-033) | Chặn tràn kết nối (ADR-002 §4.7) |
 | IIS `requestFiltering` | `removeServerHeader` | true | Ẩn header Server của IIS. Không thêm header bảo mật ở IIS (ứng dụng đã phát) |
 
-Request > 30.000.000 B sẽ nhận trang lỗi IIS (404.13), không phải trang 413 tiếng Việt. Chấp nhận được, vì trình duyệt đã chặn tệp > 2 MB/5 MiB trước khi gửi.
-Có thể thêm trang lỗi tùy chỉnh của IIS cho 404.13 sau (tùy chọn).
+Request > 30.000.000 B sẽ nhận trang lỗi của IIS, không phải trang 413 tiếng Việt. IIS 10 trả **413.1 "Request Entity Too Large"** (đo ở TASK-033 trên IIS Express 10 in-process: IIS từ chối trước khi nhận thân, ứng dụng không thấy yêu cầu; F-033-06). Tài liệu IIS 7–8.5 ghi mã **404.13** cho cùng thiết lập `maxAllowedContentLength`; mã thật trên máy chủ nhà máy NOT VERIFIED tới TASK-033 phần máy chủ thật. Cả hai mã đều chấp nhận được, vì trình duyệt đã chặn tệp > 2 MB/5 MiB trước khi gửi.
+Có thể thêm trang lỗi tùy chỉnh của IIS cho 413.1 (và 404.13 nếu máy chủ trả mã này) sau (tùy chọn). *(Sửa 27/12/2026, §12: bản trước chỉ ghi 404.13.)*
 
 Nếu chọn C (Kestrel trực tiếp): `KestrelServerOptions.Limits.MaxRequestBodySize` = 30000000 (mặc định), `MaxConcurrentConnections` = 500,
 `MinRequestBodyDataRate` giữ mặc định (240 B/s, ân hạn 5 s), `RequestHeadersTimeout` 30 s.
 
 **NOT VERIFIED (phải kiểm ở TASK-033):** hành vi `IHttpMaxRequestBodySizeFeature` nâng giới hạn từng request khi chạy in-process; đọc bỏ 29 MB qua IIS vẫn trả 413 tiếng Việt.
+*Kết quả TASK-033 phần cục bộ (27/12/2026, IIS Express 10 in-process, `Report_progress\TASK-033\Test_Evidence\limits\`):* 9 MiB và 29 MB → 413 tiếng Việt (nâng giới hạn từng request hoạt động in-process), 31 MB → 413.1 của IIS, tệp hợp lệ 1.950.007 B → xem trước 10.000/10.000 dòng hợp lệ. Kestrel trực tiếp: 9 MiB, 29 MB, 31 MB đều 413 tiếng Việt. IIS thật từ máy khách: vẫn NOT VERIFIED.
 
 ### 4.3 HTTPS, chứng chỉ, HSTS, AllowedHosts
 
@@ -207,6 +208,24 @@ Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo
 8. **Phân loại giá trị khi che.** (a) **Bí mật** (mật khẩu, `MSA_ADMIN_PASSWORD`, `Password=`/`Pwd=` trong chuỗi kết nối, giá trị của tham số có tên chứa `password`/`secret`/`key`): **không bao giờ** xuất hiện, dù đến từ dòng lệnh, biến môi trường hay tệp cấu hình. Đây là yêu cầu cứng, có test. (b) **Giá trị không bí mật** (đường dẫn, mức log, số): được phép xuất hiện trong phần "(Chi tiết: …)" (mục 4 đã cho phép đường dẫn); che chúng là nỗ lực tốt nhất, không bắt buộc. (c) **Tên khóa và câu quy tắc** trong câu chính **không bao giờ** bị che (H13 của BUG-060 là lỗi thật, dù S4).
 9. Hướng xử lý BUG-060 theo mục 8: sửa phần (c) — chỉ thay giá trị ngoài phần `'khóa'`, hoặc che theo vị trí (đoạn trong nháy đơn sau `=`); **không** bắt buộc che giá trị không bí mật đến từ biến môi trường hay đường dẫn chuẩn hóa (S40, S51, S53). Quyết định (3) ngày 26/12/2026 ("che cả giá trị không bí mật") vì vậy áp cho **câu chính** do ứng dụng sinh; phần chi tiết .NET theo mục 8(b). security-devops/technical-writer sửa `deployment.md` §6.5.2 cho khớp ("Giá trị trong câu chính được thay bằng `'…'`; phần chi tiết có thể chứa đường dẫn hoặc giá trị không bí mật, không bao giờ chứa mật khẩu"). Mục 7 và 9 gộp vào lần sửa dòng lệnh kế tiếp (cùng BUG-060, QS-14), không mở DEV-FIX riêng.
 
+**Đối chiếu 27/12/2026 với hành vi che giá trị của DEV-FIX-067 (BUG-060, QS-14; nghiệm thu 27/12/2026). Làm rõ, không đổi quyết định; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner.**
+
+10. **Mục 8(c) và 9 đã làm** (DEV-FIX-067, hướng "che theo vị trí", quyết định Q4 được điều phối viên chấp nhận). Trong câu chính do ứng dụng sinh, giá trị chỉ bị thay ở vị trí `'khóa' = '…'` và `'khóa' (…)`. Phần còn lại của câu chính không bị thay chuỗi con, nên tên khóa và câu quy tắc không bao giờ bị che một phần (H13). QC-DEV-FIX-067: ma trận 118 ca, bản mới 0 FAIL (bản trước 10 FAIL).
+11. **Phần chi tiết .NET được che chặt hơn mức tối thiểu của mục 8(b).**
+    - Mọi đoạn trong nháy đơn thành `'…'`, trừ ba loại: tên khóa được chấp nhận của lệnh, đường dẫn khóa đứng sau " at ", tên kiểu `System.*`.
+    - Ngoài nháy, các giá trị đã biết bị thay: giá trị trên dòng lệnh, giá trị biến môi trường của các khóa được chấp nhận, dạng đường dẫn đầy đủ đã chuẩn hóa, `MSA_ADMIN_PASSWORD`, mật khẩu trong chuỗi kết nối. `Password=`/`Pwd=` luôn bị che.
+    - `DirectoryNotFoundException` và lỗi nạp tệp cấu hình chỉ in `(Chi tiết: <Kiểu>: không in đường dẫn)` hoặc `(… không in tên tệp)`.
+
+    Cách làm này **phù hợp** mục 4 và 8: mục 8(b) *cho phép* giá trị không bí mật xuất hiện, không *bắt buộc* phải hiện. Đổi lại, phần chi tiết ít thông tin chẩn đoán hơn. Mục 1 vẫn đạt, vì câu chính nêu thao tác, tên khóa và việc phải làm. Từ nay mục 2 được đọc là: chi tiết là `e.Message` **sau khi qua bộ che**; tiếng Anh hoặc ngôn ngữ của Windows vẫn được phép. Mục 6 giữ nguyên: test khẳng định câu chính, mã thoát và việc chuỗi thử bí mật không xuất hiện, không khẳng định phần còn lại của `e.Message`.
+12. **Còn mở:**
+    - (a) **BUG-074** (S4, giao DEV-FIX-073): giá trị có từ hai dấu nháy đơn trở lên lộ đoạn giữa trong "(Chi tiết: …)". Đây là khoảng hở của nỗ lực 8(b). Trong các ca QC, yêu cầu cứng 8(a) vẫn giữ: mật khẩu, `Password=` và đối số vị trí không lộ. Tiêu chí sửa: đoạn giữa trong ví dụ của QC (`"ab'Lo-Secret-Part'cd"`) không xuất hiện; H13 và ma trận 118 ca vẫn đạt.
+    - (b) **Mục 7 chưa làm.** Đọc mã ngày 27/12/2026: mã 1 của `create-admin` (`"Không tạo được tài khoản Quản trị: " + e.Message`) và của `recompute-study-status` (`LogText.Escape(e.Message)`) vẫn in `e.Message` không qua bộ che. Đề xuất: gộp vào DEV-FIX-073 nếu điều phối viên đồng ý mở rộng phạm vi (cùng `CommandHostFailure`, cùng loại thay đổi); nếu không đồng ý thì làm ở lần sửa dòng lệnh kế tiếp. Tiêu chí:
+      - ngoại lệ mã 1 có `e.Message` chứa chuỗi kết nối có `Password=…`, giá trị dòng lệnh hoặc giá trị biến môi trường của khóa được chấp nhận → các giá trị đó không xuất hiện;
+      - câu chính tiếng Việt, mã thoát 1 và định dạng một dòng không đổi;
+      - dạng thông điệp theo mục 7: `(Chi tiết: <Kiểu>: <e.Message đã che>)`.
+    - (c) **Mục 5 (một dòng) cho `MSA.Backup`:** DEV-FIX-067 thêm thông điệp mới (BUG-045) nhưng chưa có test về ký tự xuống dòng trong `e.Message`. QC kiểm ở lần sửa `MSA.Backup` kế tiếp.
+13. **Lỗi khởi động web với cấu hình sai** (ngoại lệ chưa bắt, mã `0xE0434352`, QC-DEV-FIX-067 §6) **không** thuộc §4.7, vì §4.7 chỉ áp cho lệnh một lần và `MSA.Backup`. Giữ hành vi TASK-032: dừng ngay, thông điệp nêu tên khóa. Riêng lỗi không tạo được thư mục CSDL (BUG-067) nay đã theo mục 1 và 5: một dòng tiếng Việt trên stderr, log Critical, mã 1 (`deployment.md` §4).
+
 ### 4.8 Quy trình phát hành và rollback
 
 1. **Chuẩn bị:** commit đã nghiệm thu có tag `accept/TASK-xxx` (ADR-001). Máy build: checkout sạch → `dotnet build -c Release` (0/0) → `dotnet test -c Release` (PASS, 0 SKIP)
@@ -231,6 +250,56 @@ Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo
 - Windows Server Core hoặc máy không có Arial: dùng **DejaVu Sans** (giấy phép tự do, phủ tiếng Việt) chép vào `D:\Apps\MSA\fonts\` và trỏ `Reports__FontPath` tới đó.
 - Kiểm tra giấy phép nhúng phông vào PDF trước khi dùng (security-devops ghi kết luận vào tài liệu vận hành).
 - Kiểm tra sau mỗi lần triển khai: xuất một PDF có chuỗi "Phân tích hệ thống đo lường – Người vận hành" và đối chiếu bằng mắt + trích văn bản PDF.
+
+### 4.10 Phạm vi manifest nghiệm thu (bổ sung 27/12/2026, F-033-08, QS-43-6; Đề xuất — chờ điều phối viên duyệt)
+
+**Bối cảnh.** Manifest SHA-256 (ADR-001; `scripts\make-manifest.ps1`, phạm vi mặc định `TASK-037`) là căn cứ baseline của quy tắc 1 trong CLAUDE.md. `Build-MsaRelease.ps1` cũng dùng nó (§4.8 bước 1).
+
+Phạm vi TASK-037 gồm:
+- `*.cs`, `*.cshtml`, `*.csproj`, `*.md`, `*.csv` dưới `src\`, `tests\`, `docs\`, `tools\`;
+- `appsettings*.json`, `launchSettings.json`, `web.config`, `wwwroot\js|css`, 2 tệp LICENSE;
+- `.slnx`, `Directory.Packages.props`, các lock file.
+
+Ba nhóm tệp nằm ngoài phạm vi:
+- **Toàn bộ `scripts\`:**
+  - `make-manifest.ps1`, chính là công cụ sinh manifest;
+  - `scripts\deploy\*` (10 tệp): build gói, kiểm gói, cài IIS, triển khai, rollback, đăng ký và kiểm sao lưu, health. Các script này chạy trên máy chủ bằng quyền Administrator;
+  - `grr-limits-audit.mjs`, `grr-limits-audit.sql`.
+
+  Vì vậy TASK-033 phải lập manifest bổ sung riêng (10 tệp, `03B3B6AA…3D4F`; F-033-08).
+- **`*.json` dưới `tests\`, trừ lock file:** `tests\MSA.Analyzer.Tests\Task043\Fixtures\expected_results.json` là **giá trị mong đợi** của `QrEligibilityFixtureTests`. Sửa tệp này làm đổi kết quả test mà manifest không đổi, nên snapshot nghiệm thu không chứng minh được nội dung của giá trị mong đợi (QS-43-6).
+- **Tệp cấu hình Git ở gốc:** `.gitattributes` (`* -text`, quyết định byte của mọi tệp khi checkout) và `.gitignore`.
+
+**Phương án:**
+
+| | Cách | Ưu | Nhược |
+|---|---|---|---|
+| M0 | Giữ phạm vi TASK-037; lập manifest bổ sung khi TASK đụng `scripts\` hoặc dữ liệu test | Không đổi gì | Hai hash cho một snapshot, dễ quên; với dữ liệu test thì chưa có quy trình nào nhắc lập |
+| M1 | Chỉ thêm đúng mẫu của QS-43-6 (`tests\**\Fixtures\*.json`) và F-033-08 (`scripts\**\*.ps1`, `*.psm1`, `*.psd1`) | Hẹp, ít thay đổi | Sót loại tệp mới (`.mjs`, `.sql`, fixture không nằm trong thư mục `Fixtures`); mỗi lần có loại mới lại phải sửa script |
+| **M2** | Phạm vi mới **`TASK-049`** = phạm vi TASK-037, cộng thêm: **mọi tệp** dưới `scripts\`; mọi `*.json` dưới `tests\` và `tools\`; mọi tệp (mọi đuôi) dưới thư mục `Fixtures\` của `tests\`; `.gitattributes`, `.gitignore` và `global.json` (nếu có) ở gốc repo | Phủ đủ các nhóm tệp quyết định kết quả build, test và triển khai. Quy tắc theo thư mục, nên tệp mới tự vào phạm vi | Manifest đổi mỗi khi sửa script (đây là điều mong muốn); cần chuyển tiếp baseline một lần |
+| M3 | Manifest gồm mọi tệp trong `git ls-files` | Đơn giản nhất, không bao giờ sót | Đổi định nghĩa lớn: gồm cả `wwwroot\lib` (đã có SCA riêng) và mọi tệp nhị phân được theo dõi. Phụ thuộc vào Git, trong khi manifest được giữ song song để độc lập với Git (ADR-001) |
+
+**Khuyến nghị: M2.** Giữ nguyên các quy tắc hiện có: luôn loại `bin\`, `obj\`, `App_Data\`; thuật toán, định dạng dòng, CRLF, UTF-8 không BOM và cách sắp xếp theo DEV-FIX-027A. Không gồm `Report_progress*` (nằm ngoài repo).
+
+**Kế hoạch (TASK-049, xem `TASK-027-remaining-plan.md`):**
+1. **Sửa `scripts\make-manifest.ps1`** (security-devops, vì tệp nằm dưới `scripts\`): thêm `-Scope TASK-049` và đặt làm mặc định. **Giữ nguyên** các phạm vi cũ (TASK-037, TASK-036, TASK-032, DEV-FIX-027A, DEV-FIX-009) để sinh lại đúng byte các manifest lịch sử. Ghi phạm vi mới vào chú thích đầu tệp.
+2. **Không cần sửa `Build-MsaRelease.ps1`.** Script này gọi `make-manifest.ps1` **của chính bản clone** với phạm vi mặc định, nên build tag cũ vẫn ra hash cũ và build tag mới ra hash mới. Chỉ cần ghi vào `deployment.md` §2 và `runbook-trien-khai.md`: `-ExpectedManifestSha256` phải là hash trong hồ sơ nghiệm thu của **đúng** tag đang build.
+3. **Chuyển tiếp baseline.**
+   - Lượt baseline đầu của TASK-049 đối chiếu bằng `-Scope TASK-037` với manifest nghiệm thu gần nhất.
+   - Hồ sơ nghiệm thu TASK-049 ghi **hai** manifest cho cùng một commit: phạm vi TASK-037 (nối với chuỗi cũ) và phạm vi TASK-049 (baseline mới).
+   - QC sinh lại cả hai trên clone sạch `--no-local`, phải trùng byte. QC liệt kê từng tệp chênh lệch giữa hai tập và xác nhận chênh lệch đúng bằng các nhóm tệp mới, không thiếu, không thừa.
+4. **Từ TASK nghiệm thu sau TASK-049:** quy tắc 1 của CLAUDE.md đối chiếu bằng phạm vi TASK-049 ("phạm vi TASK-049, mặc định từ TASK-049"). Điều phối viên cập nhật dòng baseline trong CLAUDE.md; solution-architect không sửa CLAUDE.md. Từ đó không cần manifest bổ sung riêng cho `scripts\deploy`.
+5. **TASK đang làm dở khi TASK-049 được nghiệm thu** (ví dụ TASK-044): giữ baseline cũ đã ghi lúc bắt đầu; hồ sơ nghiệm thu ghi thêm manifest phạm vi TASK-049.
+
+**Tiêu chí:**
+- Manifest TASK-049 của `main` có ít nhất một tệp thuộc mỗi nhóm mới.
+- Sửa 1 byte ở mỗi tệp `expected_results.json`, `scripts\deploy\Deploy-MsaRelease.ps1`, `scripts\make-manifest.ps1`, `.gitattributes` đều làm đổi hash (QC làm đột biến).
+- Chạy `-Scope TASK-037` trên cùng commit cho đúng hash của lần nghiệm thu gần nhất.
+- Sinh lại các manifest lịch sử (TASK-036, TASK-032, DEV-FIX-027A, DEV-FIX-009) vẫn trùng.
+
+**Rollback:** đổi mặc định về `TASK-037` (phạm vi cũ vẫn còn trong script). Không ảnh hưởng mã ứng dụng.
+
+**Rủi ro:** thấp. Chỉ đổi quy trình, một script và tài liệu. Build, test và gói phát hành không đổi.
 
 ## 5. Hệ quả
 
@@ -271,7 +340,13 @@ Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo
 1. BUG-019: log tiếng Việt khi stdout chuyển hướng ra tệp đọc đúng bằng UTF-8 (test tự động + QC retest RT theo BUG-019).
 2. Tệp log Serilog: UTF-8 không BOM, xoay vòng theo ngày/kích thước (kiểm bằng cấu hình kích thước nhỏ trong test), không chứa `Measurements[` hay giá trị đo của kịch bản thử.
 3. Recycle App Pool trong lúc form Worksheet đang mở → gửi form thành công (không 400 antiforgery).
-4. Qua IIS staging: 9 MiB → 413 tiếng Việt; 29 MB → 413 tiếng Việt; 31 MB → lỗi IIS 404.13 (ghi nhận); tệp hợp lệ 1,9 MB → nhập được.
+4. Qua IIS staging:
+   - 9 MiB → 413 tiếng Việt;
+   - 29 MB → 413 tiếng Việt;
+   - 31 MB → trang lỗi của IIS, mã **413.1** trên IIS 10. Máy chủ trả 404.13 thì cũng đạt. Tiêu chí: IIS chặn trước ứng dụng, ứng dụng không nhận yêu cầu, không có 5xx. Ghi nhận mã thật;
+   - tệp hợp lệ 1,9 MB → nhập được.
+
+   *(Sửa 27/12/2026, F-033-06; bản trước ghi 404.13.)* Kết quả cục bộ trên IIS Express 10 in-process: 9 MiB và 29 MB → 413 tiếng Việt; 31 MB → 413.1, phía tải lên 0 B; tệp 1.950.007 B → 10.000/10.000 dòng hợp lệ. Bằng chứng: `Report_progress\TASK-033\Test_Evidence\limits\L2-iisexpress-inprocess.txt`, `L3-iisexpress-valid-1.9MB.txt`. IIS thật, gửi từ máy khách: NOT VERIFIED.
 5. HTTPS: chứng chỉ hợp lệ trên Edge/Chrome của máy khác không có cảnh báo; HTTP chuyển hướng 443; header HSTS có mặt qua HTTPS; cookie có `Secure`.
 6. `AllowedHosts`: tên DNS đúng → 200; `Host: evil.example` → 400.
 7. `/healthz` trả 200 khi bình thường; trả 503 khi đổi tên tạm tệp CSDL hoặc khóa quyền ghi thư mục log (trên staging).
@@ -314,6 +389,10 @@ Giả định: có một máy chủ Windows Server 2019+ trong LAN nhà máy, �
 | 25/12/2026 | solution-architect | §4.7 (đoạn "Làm rõ 'mọi lỗi báo tiếng Việt'") | Câu chính tiếng Việt bắt buộc; chi tiết `e.Message` .NET (có thể tiếng Anh) được phép trong ngoặc sau câu chính; không lộ bí mật; một dòng; test khẳng định câu chính | Làm rõ, không đổi quyết định; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner | Quyết định 21/12/2026 (DEV-FIX-040A Pending QC); `TASK-040_Nghiem_thu.md` mục 2 |
 | 26/12/2026 | solution-architect | §4.1 (dòng Preload Enabled + ghi chú), §9 mục 12 | `preloadEnabled` + IIS Application Initialization cho dịch vụ nền trong tiến trình (worker in QR); việc cho security-devops ở `deployment.md` §7.2 | Bổ sung, Đề xuất | `qr-printing-integration-notes.md` §3.1, §6; TASK-038 |
 | 26/12/2026 | solution-architect | §4.7 mục 7–9 | Lỗi mã 1 của lệnh một lần qua cùng bộ che; phân loại bí mật / không bí mật / tên khóa; hướng xử lý BUG-060 | Làm rõ, Đề xuất | DEV-FIX-057 §6; `DEV-FIX-057_Nghiem_thu.md` mục 3; BUG-060 |
+| 27/12/2026 | solution-architect | §4.2 (đoạn sau bảng, ghi chú NOT VERIFIED), §9 mục 4 | 31 MB qua IIS: ghi 413.1 thay cho 404.13 (IIS 10, đo trên IIS Express 10 in-process). Tiêu chí nhận cả hai mã, miễn IIS chặn trước ứng dụng | Sửa lỗi văn bản, không đổi quyết định | F-033-06; `Report_progress\TASK-033\Test_Evidence\limits\L2-iisexpress-inprocess.txt`; `TASK-033_Nghiem_thu.md` |
+| 27/12/2026 | solution-architect | §4.7 mục 10–13 | Đối chiếu cách che giá trị của DEV-FIX-067 với mục 1–9. Còn mở: BUG-074, mục 7 (mã 1 chưa qua bộ che), mục 5 cho `MSA.Backup` | Làm rõ, Đề xuất | `DEV-FIX-067_Development_Report.md` §2.6, §6 Q4; QC-DEV-FIX-067 §3, §4; `DEV-FIX-067_Nghiem_thu.md` |
+| 27/12/2026 | solution-architect | §4.10 (mới) | Phạm vi manifest `TASK-049` thêm `scripts\`, `*.json` của test và tools, `Fixtures\`, `.gitattributes`/`.gitignore`; kế hoạch chuyển tiếp baseline | Bổ sung, Đề xuất | F-033-08 (`TASK-033_Development_Report.md`, bảng phát hiện); QS-43-6 (QC-TASK-043 §10) |
+| 27/12/2026 | solution-architect | Bảng trạng thái | Ghi các bổ sung ngày 27/12/2026 | Ghi chú | |
 | 21/12/2026 | developer (TASK-040) | Bảng trạng thái | Chép vào repo; ghi nhận bản sửa lỗi văn bản và APPROVED bổ sung §4.7/§9 mục 11 theo quyết định điều phối viên 21/12/2026 (lệnh Project Owner 17/12/2026) | Ghi chú | `TASK-027_Quyet_dinh_Project_Owner.md`, dòng 21/12/2026 mở TASK-040 |
 
 Các sửa đổi ngày 21/12/2026 không đổi quyết định nào đã APPROVED, không đổi mã hay cấu hình mặc định, và không cần TASK phát triển. Developer chép tệp này vào `docs/architecture/` trong task kế tiếp. Manifest đổi vì tệp `.md` dưới `docs/` thuộc phạm vi manifest.

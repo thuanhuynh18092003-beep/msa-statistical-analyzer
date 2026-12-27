@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | §1–§11: **APPROVED (hướng kiến trúc), Project Owner 07/12/2026, theo khuyến nghị.** Chỉ chốt **hướng**: xây trong solution này hay tách dịch vụ, và số phận repo `calibration-management-system`. **Phần C §26–§33 (bản đầu: tem web/PDF): Chấp nhận** theo quyết định Project Owner 26/12/2026 (dòng "Project Owner quyết định trực tiếp về TASK-038", `TASK-027_Quyet_dinh_Project_Owner.md`) cùng `SPEC-QR-PRINT` v1.1 (Đã duyệt). **Phần B §12–§25:** các mục dùng cho bản đầu là Chấp nhận (có sửa theo Phần C); các mục in trực tiếp (ZPL/TCP 9100, `PrintJobs`, worker, hàng đợi, tạm dừng, nhật ký in) là **Hoãn, giai đoạn sau**, xem bảng đầu Phần B. Phần C thắng khi khác Phần B |
+| Trạng thái | §1–§11: **APPROVED (hướng kiến trúc), Project Owner 07/12/2026, theo khuyến nghị.** Chỉ chốt **hướng**: xây trong solution này hay tách dịch vụ, và số phận repo `calibration-management-system`. **Phần C §26–§33 (bản đầu: tem web/PDF): Chấp nhận** theo quyết định Project Owner 26/12/2026 (dòng "Project Owner quyết định trực tiếp về TASK-038", `TASK-027_Quyet_dinh_Project_Owner.md`) cùng `SPEC-QR-PRINT` v1.1 (Đã duyệt). **Phần B §12–§25:** các mục dùng cho bản đầu là Chấp nhận (có sửa theo Phần C); các mục in trực tiếp (ZPL/TCP 9100, `PrintJobs`, worker, hàng đợi, tạm dừng, nhật ký in) là **Hoãn, giai đoạn sau**, xem bảng đầu Phần B. Phần C thắng khi khác Phần B. **§34 (27/12/2026, câu lý do `QR-G-TOL-GT30` khi %Tolerance không biểu diễn được, QS-43-5): Đề xuất** — chỉ đổi văn bản hiển thị, không đổi quyết định |
 | Ngày đề xuất | 06/12/2026; bản chi tiết 26/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | CLAUDE.md "Giai đoạn sau: hệ thống in QR tự động khi kết quả đạt (cần đặc tả trước khi code)"; `D:\thuancoder\calibration-management-system\PROJECT_CONTEXT.md`. Bản chi tiết: `docs/specs/SPEC-QR-PRINT-v1.0.md`, `docs/statistical-methods/QR-PASS-CRITERIA-v1.0.md` (msa-statistician), `docs/operations/qr-printing-integration-notes.md` (security-devops), mã `main` = `d7f7f48` (chỉ đọc) |
@@ -557,3 +557,28 @@ Mỗi TASK: một developer làm, một vòng QC; quy tắc chung CLAUDE.md. Chi
 | TASK-048 (giai đoạn sau, **chưa giao**) | In trực tiếp: `PrintJobs`/`PrintAttempts`/`PrintQueueControlEvents` (migration bổ sung), worker, ZPL qua TCP 9100, `Uncertain`, tạm dừng, nhật ký in, trang Hàng đợi in, tường lửa, máy in thật. Rà lại Phần B §14.5–§14.7, §16–§18, §20 trước khi giao; có thể tách nhỏ như TASK-045/046/047 của bản 1.0 | 15, 19–21, 24–28, 30, 36, 37 (Phụ lục A [SPEC]) | TASK-047; máy in thật; 15 thông tin nhà máy; PO-QR-20/21/28 | developer; security-devops; qc-tester |
 
 Ngoài chuỗi trên, không đổi: SPEC-ARR-AGREEMENT (PO-QR-04, msa-statistician) khi Project Owner mở việc; N1 "nhận trách nhiệm run" không làm (PO-QR-09).
+
+## 34. Câu lý do khi %Tolerance không biểu diễn được (bổ sung 27/12/2026, QS-43-5; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner)
+
+**Bối cảnh.** [CRIT] §3.2, quy tắc QR-G-05: "có tolerance hợp lệ và `ToleranceRatio(Total GR&R) > 0.30`" → `NotEligible` (`QR-G-TOL-GT30`). TASK-043 phải xử lý một trường hợp [CRIT] chưa nêu: LSL/USL hợp lệ (`USL > LSL`) nhưng `ToleranceRatio` của Total GR&R là null, vì bộ tính không biểu diễn được giá trị (tràn `double`). TASK-043 coi trường hợp này là +∞ nên trả `QR-G-TOL-GT30` (QC-TASK-043 §7, quyết định 5). Câu lý do hiện ra là "%Tolerance của Total GR&R lớn hơn 30 %.".
+
+Cách xử lý này đóng an toàn (run không lọt thành Eligible), và QC xác nhận không trái đặc tả. Vấn đề nằm ở câu lý do: câu nêu một con số mà người dùng không thấy ở đâu, vì trang Kết quả không có %Tolerance cho trường hợp này. Câu vì vậy khó hiểu và dễ bị coi là lỗi.
+
+**Đề xuất:**
+1. **Không đổi quyết định và mã quy tắc.** Kết quả vẫn là `NotEligible`, mã vẫn `QR-G-TOL-GT30`. Không đổi `CriteriaVersion`, dấu vân tay cấu hình, fixture [CRIT] §9 và giá trị `QrEligibilityDecisions.RuleCode`. Chỉ đổi văn bản lý do hiển thị.
+2. **Hai câu cho cùng một mã:**
+   - %Tolerance hữu hạn và > 0,30 (giữ câu hiện tại): "%Tolerance của Total GR&R lớn hơn 30 %."
+   - %Tolerance null trong khi LSL/USL hợp lệ: "Không tính được %Tolerance của Total GR&R: kết quả vượt giới hạn biểu diễn số, thường do khoảng dung sai (USL − LSL) quá nhỏ so với độ biến thiên của hệ đo. Hệ thống xử lý như %Tolerance lớn hơn 30 % nên không tạo tem QR. Kiểm lại LSL, USL và đơn vị đo của Study."
+3. **Hiện thực (TASK-044; developer chọn chi tiết và ghi lý do trong báo cáo).**
+   - Core trả thêm thông tin trong `QrEligibilityResult`, ví dụ cờ `ToleranceUnrepresentable` hoặc mã con của lý do. Hàm lý do trong `QrRuleCodes` chọn câu theo thông tin này.
+   - Không suy câu ở tầng Web từ dữ liệu run, để chỉ có một nơi quyết định.
+   - `QrEligibilityDecisions.Details` ghi `toleranceRatio: null`, để kiểm toán phân biệt được hai trường hợp.
+   - Khối "Tem QR" (TASK-044) và trang tra cứu (TASK-046) dùng chung một hàm lý do.
+4. **Test:**
+   - LSL/USL hợp lệ, `ToleranceRatio` null → `QR-G-TOL-GT30`, câu thứ hai;
+   - %Tolerance 0,3000001 (ca U-T3 của [CRIT]) → câu thứ nhất;
+   - mã và kết quả của mọi fixture [CRIT] §9 không đổi.
+
+**Câu hỏi cho msa-statistician.** Lượt này không sửa `docs/statistical-methods/`.
+- **QS-S1:** Trong bộ tính hiện hành, `ToleranceRatio` là null khi LSL/USL hợp lệ có phải chỉ xảy ra khi `6·SD/(USL−LSL)` tràn `double` không, hay còn trường hợp khác? Câu "thường do khoảng dung sai quá nhỏ so với độ biến thiên của hệ đo" có đúng về thống kê không, hay nên dùng câu trung tính hơn?
+- **QS-S2:** Đề nghị xác nhận việc xử lý như > 30 % (đóng an toàn) là đúng tinh thần QR-G-05, và ghi trường hợp này vào [CRIT] §3.2 (ghi chú dưới bảng) ở lần sửa tài liệu kế tiếp. Nếu msa-statistician muốn đổi kết quả, ví dụ sang `NotEvaluated` (`QR-C-INTEGRITY`), thì đó là đổi đặc tả và cần Project Owner chấp thuận. Trong lúc chờ, TASK-044 làm theo mục 1–2.

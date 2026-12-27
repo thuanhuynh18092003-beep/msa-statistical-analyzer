@@ -10,6 +10,13 @@
 > Cập nhật 27/12/2026 (security-devops, DEV-FIX-069, chờ Independent QC): §7.3 bỏ kế thừa ACL ở `D:\Apps\MSA` và đặt ACL tường minh
 > (BUG-070), ghi rõ cách né tạm BUG-067 bỏ được khi nào; §10 thêm mục kiểm ACL gói (H-35..H-37) và `.pdb` ở cả gói `MSA.Backup` (BUG-072).
 >
+> Cập nhật 27/12/2026 (solution-architect, sau khi nghiệm thu DEV-FIX-067 và phần cục bộ TASK-033; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner):
+> - §4, §7.3, §10: ứng dụng không cần quyền ghi thư mục gói (BUG-067);
+> - §6.4, §8.3, §10: `Host:` rỗng và HTTP/1.0 không có Host nhận 400 (BUG-068);
+> - §6.5.1: WAL tự đặt khi khởi động (BUG-071);
+> - §6.5.2: che giá trị theo vị trí (BUG-060);
+> - §6: IIS trả 413.1 cho yêu cầu > 30.000.000 B (F-033-06).
+>
 > Lịch sử: security-devops, TASK-027, 05/12/2026 (bản nháp đầu).
 >
 > Cập nhật 06/12/2026 (developer, DEV-FIX-027A, chờ Independent QC): mục 2, 4, 6, 8, 10 được chỉnh cho khớp thay đổi mã
@@ -134,6 +141,12 @@ Khuyến nghị vận hành (vẫn áp dụng):
 
 - Thư mục CSDL (ví dụ `D:\MSAData\`) nằm ngoài thư mục ứng dụng, để cập nhật phiên bản không chạm vào dữ liệu.
   Tài khoản chạy ứng dụng cần quyền Modify trên thư mục này (SQLite tạo `-wal`, `-shm` cạnh tệp `.db`).
+- **Từ DEV-FIX-067 (BUG-067):** khi khởi động web hoặc chạy `create-admin`, ứng dụng chỉ tạo **thư mục chứa tệp CSDL**, giải từ chuỗi kết nối, và chỉ khi thư mục đó chưa có.
+  - CSDL ở thư mục khác (ví dụ `D:\MSAData`): ứng dụng không tạo hay ghi gì trong thư mục gói, nên gói chỉ cần Read & Execute (mục 7.3). Chuỗi mặc định `App_Data/msa-analyzer.db` vẫn tạo `<content root>\App_Data`.
+  - Không tạo được thư mục CSDL (thiếu quyền, hoặc có tệp trùng tên): ứng dụng **dừng, mã thoát 1**. Ứng dụng in một dòng tiếng Việt ra stderr và ghi log Critical (category `MSA.Analyzer.Web.Hosting.Deployment`):
+    `Không tạo được thư mục CSDL <thư mục> (…) nên ứng dụng dừng; chưa mở hay tạo tệp CSDL. Tạo sẵn thư mục này và cấp quyền Modify cho tài khoản chạy ứng dụng, hoặc đặt biến môi trường ConnectionStrings__AnalyzerDatabase trỏ tới thư mục dữ liệu có quyền ghi (…)`.
+    Trên IIS người dùng thấy lỗi 500.30 của ANCM; xem Event Log hoặc log tệp.
+  - Thư mục CSDL **đã có nhưng không ghi được**: vẫn lỗi ở SQLite khi migrate, thông điệp tiếng Anh như trước (ngoài phạm vi BUG-067).
 - Thư mục làm việc không còn bắt buộc là thư mục publish; vẫn nên đặt "Start in" là thư mục publish cho Windows Service/Task Scheduler
   để nhật ký và tệp tạm nằm ở nơi dự kiến.
 
@@ -221,7 +234,8 @@ Khóa cấu hình mới của TASK-032 (đều có mặc định; giá trị sai
     `Tu choi yeu cau vuot gioi han may chu: LimitKind=... Limit=... Method=... Path=... Handler=... ContentLength=... StudyId=... StatusCode=...`,
     không chứa nội dung form. Tối đa 30 dòng mỗi 60 giây; số dòng bị bỏ qua được báo ở `SuppressedSinceLast` của dòng kế tiếp.
   - IIS: giới hạn `requestFiltering/requestLimits@maxAllowedContentLength` mặc định là 30.000.000 B, bằng trần cứng ở trên; nếu
-    hạ thấp hơn 8 MiB, IIS sẽ từ chối trước ứng dụng (trang lỗi IIS, không có trang tiếng Việt). Chưa kiểm trên IIS thật.
+    hạ thấp hơn 8 MiB, IIS sẽ từ chối trước ứng dụng (trang lỗi IIS, không có trang tiếng Việt). Yêu cầu lớn hơn 30.000.000 B bị IIS chặn trước
+    ứng dụng, trả trang lỗi **413.1** "Request Entity Too Large". Kết quả đo trên IIS Express 10 in-process ở TASK-033 (F-033-06; ADR-004 §4.2, §9 mục 4; mục 10a). Chưa kiểm trên IIS thật.
 - Nếu vẫn muốn dùng tệp `appsettings.Production.json` riêng trên máy chủ, phải giữ lại các khóa `Logging` và `AllowedHosts` ở trên,
   và nhớ tệp này bị thay khi chép gói publish mới.
 - Data Protection (cookie antiforgery, TempData): xem mục 6.2 — đặt `DataProtection__KeysPath` để khóa không mất khi recycle/khởi động lại.
@@ -320,6 +334,9 @@ sao lưu trực tuyến bằng `tools\MSA.Backup` (chỉ đọc) và `--checkpoi
 - `GET`/`HEAD /healthz`, ẩn danh, trả `200 Healthy` hoặc `503 Unhealthy`, không lộ chi tiết, không lưu đệm. Phương thức khác: 405.
 - Kiểm: mở được tệp CSDL hiện có ở chế độ chỉ đọc (không tạo tệp mới) và đọc lược đồ; thư mục log ghi được (nếu có `Logging__File__Path`).
 - `AllowedHosts` và chuyển hướng HTTPS vẫn áp dụng: công cụ giám sát gọi `https://<tên DNS>/healthz` (Host đúng), mỗi phút.
+  Từ DEV-FIX-067 (BUG-068, mục 8.3), yêu cầu có `Host:` rỗng hoặc HTTP/1.0 không có `Host` nhận **400**. Vì vậy giám sát, healthcheck của bộ cân bằng tải
+  và script kiểm phải gửi `Host` là một tên có trong `AllowedHosts` và dùng HTTP/1.1. Gọi theo IP thì dùng `curl.exe --resolve <tên DNS>:443:<IP>`
+  với URL theo tên, hoặc thêm IP đó vào `AllowedHosts`.
 - Đã kiểm trên máy phát triển: 200 khi bình thường; 503 khi khóa quyền ghi thư mục log hoặc quyền đọc tệp CSDL, về 200 khi gỡ. **NOT VERIFIED:** trên staging (TASK-033).
 
 ### 6.5 Đăng nhập, nhật ký kiểm toán và lần chạy đầu bản có đăng nhập (TASK-034, TASK-035; ADR-002)
@@ -345,6 +362,12 @@ Từ `accept/TASK-034` mọi trang (trừ trang đăng nhập, `/healthz`, tệp
 - Dữ liệu cũ có người thực hiện null, hiển thị "Không xác định (trước khi có đăng nhập)" (ADR-002 §4.6). Không backfill.
 - Rollback (ADR-004 §4.8): bản cũ chạy được trên CSDL đã migrate vì các bảng/cột mới không bắt buộc. Nhưng **bản trước TASK-034 không có đăng nhập**: rollback về đó là mở ứng dụng cho mọi người trong mạng. Chỉ làm khi đã giới hạn mạng (mục 9), và ghi biên bản.
 - Lỗi migration thì ứng dụng dừng khi khởi động (log khởi động/Event Log). Khi đó khôi phục bản `predeploy`, không sửa tay CSDL.
+- **Chế độ WAL (DEV-FIX-067, BUG-071):** ngay sau migrate, ứng dụng web và `create-admin` đọc `PRAGMA journal_mode`.
+  - CSDL ở chế độ khác (ví dụ `delete`, khi tạo bằng `VACUUM INTO` hoặc chép từ công cụ khác) được chuyển sang WAL. Ứng dụng ghi một dòng log Information: `CSDL <tệp> đang ở chế độ journal 'delete'; đã chuyển sang WAL (ADR-003). Dữ liệu không đổi.`
+  - Đã là WAL thì không ghi gì.
+  - Không chuyển được (tệp chỉ đọc, tiến trình khác giữ khóa): log Warning, **không chặn** khởi động.
+  - `recompute-study-status` không đổi chế độ journal, vì chế độ xem trước không ghi gì.
+  - `create-admin` chạy trên CSDL chưa ở WAL in thêm một dòng `info: …SqliteJournalMode[0]` ra stdout (QS-067-3, thông tin).
 
 #### 6.5.2 Tạo tài khoản Quản trị đầu tiên: `create-admin`
 
@@ -363,7 +386,9 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   hoặc `(theo cấu hình: biến môi trường ConnectionStrings__AnalyzerDatabase hoặc appsettings*.json; dòng lệnh không chỉ định)`.
   Câu kết quả cũng nêu tệp: "Đã tạo tài khoản Quản trị 'quantri' trong CSDL D:\MSAData\msa-analyzer.db (…)". **Đối chiếu đường dẫn này với CSDL định dùng**
   trước khi làm tiếp; sai thì nhờ Quản trị khác vô hiệu hóa tài khoản vừa tạo trên CSDL đó.
-- **Cấu hình:** biến môi trường của App Pool **không** có trong cửa sổ PowerShell của quản trị. Phải truyền lại môi trường và chuỗi kết nối, nếu không lệnh sẽ tạo/ghi CSDL mặc định `App_Data\msa-analyzer.db` cạnh gói.
+- **Cấu hình:** biến môi trường của App Pool **không** có trong cửa sổ PowerShell của quản trị. Phải truyền lại môi trường và chuỗi kết nối. Nếu không, lệnh dùng CSDL mặc định `App_Data\msa-analyzer.db` cạnh gói:
+  - quản trị chạy lệnh có quyền ghi gói (Administrators): lệnh tạo và ghi CSDL mặc định trong gói;
+  - tài khoản chỉ có Read & Execute trên gói: từ DEV-FIX-067 lệnh dừng với mã 1 và câu `Không tạo được thư mục CSDL …\App_Data …` (mục 4). Gặp câu này thì kiểm lại `--ConnectionStrings:AnalyzerDatabase`.
   Lệnh chấp nhận tham số cấu hình host dạng `--Khóa "giá trị"` hoặc `--Khóa="giá trị"`, **chỉ với các khóa trong danh sách trắng** dưới đây (DEV-FIX-055, BUG-055):
 
   | Nhóm | Khóa được chấp nhận (không phân biệt hoa thường) |
@@ -391,8 +416,22 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   - **Thông điệp lỗi không in giá trị** (DEV-FIX-057, BUG-058; ADR-004 §4.7 mục 4): thông điệp lỗi dòng lệnh chỉ nêu tên tham số hoặc khóa (phần trước `=`), không in
     giá trị (mật khẩu, chuỗi kết nối). Đối số không có tiền tố `--` được nêu theo vị trí và độ dài, ví dụ
     `Tham số không hợp lệ: đối số thứ 6 không có tiền tố -- (17 ký tự, không in nội dung vì có thể là mật khẩu).`; đối số dạng `tên=giá trị` thì chỉ in `tên=…`.
-    Giá trị trong câu chính được thay bằng `'…'`; phần chi tiết có thể chứa đường dẫn hoặc giá trị không bí mật, không bao giờ chứa mật khẩu
-    (ADR-004 §4.7 mục 8–9, BUG-060: phần chi tiết .NET đặt sau câu chính, trong ngoặc). Ứng dụng **không** nhận mật khẩu trên dòng lệnh (`--password` → mã 2).
+    Từ DEV-FIX-067 (BUG-060, QS-14), giá trị được che **theo vị trí** (ADR-004 §4.7 mục 8–11):
+    - **Câu chính** do ứng dụng sinh: giá trị luôn hiện thành `'khóa' = '…'` hoặc `'khóa' (…)`. Tên khóa và câu quy tắc giữ nguyên, không bao giờ bị che một phần.
+    - **Phần chi tiết .NET** (`(Chi tiết: <Kiểu>: …)`, sau câu chính), che theo thứ tự:
+      1. Mọi đoạn trong nháy đơn thành `'…'`, trừ tên khóa được chấp nhận của lệnh, đường dẫn khóa đứng sau `at` và tên kiểu `System.*`.
+      2. Ngoài nháy, các giá trị đã biết bị thay: giá trị trên dòng lệnh, giá trị biến môi trường của các khóa được chấp nhận, đường dẫn đầy đủ đã chuẩn hóa, `MSA_ADMIN_PASSWORD`, mật khẩu trong chuỗi kết nối.
+      3. `Password=`/`Pwd=` luôn bị che.
+    - **Thư mục hoặc tệp không có** (`DirectoryNotFoundException`, lỗi nạp tệp cấu hình): chỉ in `(Chi tiết: DirectoryNotFoundException: không in đường dẫn)` hoặc
+      `(Chi tiết: FileNotFoundException: không in tên tệp)`. Câu chính đã nêu khóa cần kiểm.
+
+    Vì vậy phần chi tiết thường **không còn** đường dẫn hay giá trị. Khi chẩn đoán, đối chiếu theo tên khóa trong câu chính. Phần chi tiết không bao giờ chứa mật khẩu.
+
+    Hạn chế đã biết:
+    - BUG-074 (S4, sửa ở DEV-FIX-073): giá trị có từ hai dấu nháy đơn trở lên có thể lộ đoạn giữa trong phần chi tiết. Mật khẩu và `Password=` không lộ.
+    - Lỗi mã 1 (không lường trước) của `create-admin` và `recompute-study-status` chưa đi qua bộ che (ADR-004 §4.7 mục 7 và mục 12(b), còn mở).
+
+    Ứng dụng **không** nhận mật khẩu trên dòng lệnh (`--password` → mã 2).
   - Khóa ứng dụng khác (`Authentication:*`, `RateLimiting:*`, `Kestrel:*`, `Reports:*`, `Hsts:*`, `Cookies:*`, `AllowedHosts`…) không ảnh hưởng tới lệnh nên không được nhận trên dòng lệnh của lệnh;
     nếu cần thì đặt qua biến môi trường.
   - **Ranh giới:** danh sách trắng chỉ áp cho lệnh một lần (`create-admin`, `recompute-study-status`). Khởi động ứng dụng web bình thường (không có tên lệnh) vẫn nhận mọi khóa cấu hình như trước.
@@ -420,7 +459,12 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   3. còn lại: lệnh hỏi "Mật khẩu:" và "Nhập lại mật khẩu:" trên console, không hiện ký tự. Hai lần khác nhau → mã 2.
 
   Mật khẩu theo chính sách ADR-002 §4.5: tối thiểu 10 ký tự, không trùng tên đăng nhập. Không ghi mật khẩu vào script, lịch sử lệnh hay biên bản.
-- **Mã thoát:** `0` đã tạo; `2` tham số, giá trị cấu hình (DEV-FIX-057) hoặc mật khẩu không hợp lệ, mật khẩu nhập lại không khớp, tên đăng nhập đã tồn tại; `1` lỗi khác (ví dụ không mở được CSDL; câu chính tiếng Việt "Không tạo được tài khoản Quản trị: …", sau đó là chi tiết .NET, ADR-004 §4.7).
+- **Mã thoát:**
+  - `0`: đã tạo tài khoản.
+  - `2`: tham số, giá trị cấu hình (DEV-FIX-057) hoặc mật khẩu không hợp lệ; mật khẩu nhập lại không khớp; tên đăng nhập đã tồn tại.
+  - `1`, một trong hai trường hợp:
+    - không tạo được thư mục CSDL: câu "Không tạo được thư mục CSDL …", giống khi khởi động web (mục 4; DEV-FIX-067);
+    - lỗi không lường trước, ví dụ không mở được CSDL: câu chính tiếng Việt "Không tạo được tài khoản Quản trị: …", tiếp theo là `e.Message` của .NET. Phần này **chưa qua bộ che** (ADR-004 §4.7 mục 12(b)).
 - **Script:** `Deploy-MsaRelease.ps1 -CreateAdminUserName … [-CreateAdminDisplayName …]` chạy lệnh này đúng lúc (App Pool đã dừng, sau khi đổi `current`), truyền
   `--environment Production` và chuỗi kết nối, mật khẩu qua stdin (hỏi bằng `Read-Host -AsSecureString` hoặc tham số `SecureString`; không đặt
   `MSA_ADMIN_PASSWORD`, che trong nhật ký) ([runbook-trien-khai.md](runbook-trien-khai.md) §5). Diễn tập TASK-033: mã 0 sau 2,1 s trên CSDL 105 MB bản 6 migration.
@@ -611,14 +655,23 @@ icacls D:\Apps\MSA; icacls D:\Apps\MSA\releases\<phiên bản>; icacls D:\MSADat
 
 - Tệp `-wal`/`-shm` do tài khoản sao lưu tạo kế thừa ACL của `D:\MSAData`, nên App Pool vẫn ghi được.
 - Sau khi khôi phục (backup-restore.md §5), tệp CSDL mới kế thừa ACL thư mục; chạy lại `icacls D:\MSAData\msa-analyzer.db` để kiểm.
-- **F-033-01 (TASK-033): thư mục `App_Data` rỗng trong mỗi bản phát hành.** Ứng dụng luôn gọi `Directory.CreateDirectory(<content root>\App_Data)`
-  khi khởi động, kể cả khi CSDL ở `D:\MSAData` (`src\MSA.Analyzer.Web\Program.cs`). Với thư mục gói chỉ Read & Execute, ứng dụng **dừng ngay**:
+- **F-033-01 / BUG-067 (TASK-033; đã sửa ở DEV-FIX-067, nghiệm thu 27/12/2026): thư mục `App_Data` trong bản phát hành.**
+  - **Bản từ DEV-FIX-067:** ứng dụng chỉ tạo thư mục chứa tệp CSDL (mục 4). Vì vậy gói chỉ Read & Execute chạy được **mà không cần** `App_Data` khi CSDL ở `D:\MSAData` (QC-RETEST-033: F2, D2).
+  - **Bản trước DEV-FIX-067** (gói build từ commit không chứa `74df710`, ví dụ `83cf76e`, `accept/TASK-041`): phần mô tả dưới đây áp cho các bản này. Chúng luôn gọi `Directory.CreateDirectory(<content root>\App_Data)`
+  khi khởi động, kể cả khi CSDL ở `D:\MSAData`. Với thư mục gói chỉ Read & Execute, bản cũ **dừng ngay**:
   `Unhandled exception. System.UnauthorizedAccessException: Access to the path '…\App_Data' is denied.` (diễn tập: ACE Deny "tạo thư mục con"
   trên bản sao gói). Tạo sẵn `App_Data` rỗng thì chạy bình thường (`/healthz` 200, CSDL/`-wal`/`.instance`/khóa nằm ở thư mục dữ liệu).
   `Deploy-MsaRelease.ps1` và `Invoke-MsaRollback.ps1` tạo sẵn thư mục này (quyền Administrator) trước khi khởi động; kiểm tĩnh P-29 cho phép
   `App_Data` rỗng, không cho có tệp. Đã đề nghị `developer` chỉ tạo `App_Data` khi CSDL thật sự nằm trong đó (báo cáo TASK-033; BUG-067,
-  sửa ở DEV-FIX-067). **Cách né này là tạm:** sau khi DEV-FIX-067 vào `main` **và** mọi phiên bản còn giữ trong `releases\` để rollback đều đã có bản sửa,
-  có thể bỏ dòng tạo `App_Data` trong `Deploy-MsaRelease.ps1`/`Invoke-MsaRollback.ps1` (giữ P-29). Trước đó không bỏ: rollback về bản cũ sẽ dừng ngay.
+  sửa ở DEV-FIX-067). **Cách né này là tạm** và không gây hại cho bản mới. DEV-FIX-067 đã vào `main` (`a65cde0`).
+  **Điều kiện bỏ cách né:** mọi phiên bản còn giữ trong `releases\` để rollback (ADR-004 §4.8: 3 bản gần nhất) đều build từ commit chứa `74df710` (`accept/DEV-FIX-067`).
+  Cách kiểm: tra nhật ký triển khai hoặc tag `release/…` của từng bản, rồi chạy `git merge-base --is-ancestor 74df710 <commit>` trên máy build; mã 0 là đạt.
+  Khi đạt, security-devops:
+  - bỏ dòng `New-Item … App_Data` trong `Deploy-MsaRelease.ps1` và `Invoke-MsaRollback.ps1`;
+  - giữ P-29 và bước kiểm "App_Data có tệp" sau khởi động;
+  - cập nhật mục này, §10 và [backup-restore.md](backup-restore.md) §5.1 (QS-R33-2).
+
+  Chưa đạt thì không bỏ: rollback về bản cũ sẽ dừng ngay (QC-RETEST-033, O2).
   Diễn tập DEV-FIX-069: `D:\Apps\MSA` bỏ kế thừa, tài khoản chạy ứng dụng chỉ RX trên gói, `App_Data` rỗng tạo sẵn → `/healthz` 200, `App_Data` vẫn rỗng.
 - `Install-MsaIisServer.ps1` đặt các ACL trên bằng SID (`*S-1-5-32-544` Administrators, `*S-1-5-18` SYSTEM) để chạy được trên Windows không phải tiếng Anh,
   `/inheritance:r` và `/grant:r` (lũy đẳng). Diễn tập trên máy phát triển với tài khoản người dùng thay `IIS AppPool\MSA` (`-AppPoolAccount`):
@@ -711,9 +764,10 @@ default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; f
   Nếu có vi phạm thì báo `developer`, vì đó là lỗi mã hoặc gói thiếu tệp. **Không** nới CSP.
 - **NOT VERIFIED:** IIS thật, reverse proxy, chứng chỉ thật (TASK-033); trình duyệt khác Edge (ADR-005 §11).
 
-### 8.3 Host rỗng, sai dạng hoặc lặp (QS-3, QS-4 của QC-TASK-039; TASK-033)
+### 8.3 Host rỗng, sai dạng hoặc lặp (QS-3, QS-4 của QC-TASK-039; TASK-033; DEV-FIX-067)
 
-Đo bằng yêu cầu HTTP/1.1 thô qua TLS (`drill\js\rawhost.mjs`, bằng chứng `Report_progress\TASK-033\Test_Evidence\https\C-06-07-*`):
+**Bảng dưới là số đo của TASK-033, trước DEV-FIX-067.** Đo bằng yêu cầu HTTP/1.1 thô qua TLS (`drill\js\rawhost.mjs`; bằng chứng `Report_progress\TASK-033\Test_Evidence\https\C-06-07-*`).
+Hành vi hiện hành của Kestrel ở bảng thứ hai, cuối mục.
 
 | Yêu cầu | Kestrel trực tiếp (`AllowedHosts=msa-drill.test`) | IIS Express in-process (http.sys, binding có tên máy) |
 |---|---|---|
@@ -725,8 +779,31 @@ default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; f
 
 - Trên IIS với binding theo tên DNS (`Install-MsaIisServer.ps1` luôn đặt tên), http.sys chặn mọi trường hợp trên trước khi tới ứng dụng: trang 400 tiếng Anh
   ngắn của Windows ("Bad Request - Invalid Hostname"), không lộ thông tin. Rủi ro QS-3/QS-4 chỉ còn ở phương án C (Kestrel trực tiếp).
-- QS-3 không cho truy cập gì thêm (vẫn phải đăng nhập; trình duyệt luôn gửi Host). Đề nghị `developer` đặt `HostFilteringOptions.AllowEmptyHosts=false`
-  để phương án C cũng trả 400 (báo cáo TASK-033). QS-4: trang 400 trần của Kestrel chấp nhận được (chỉ máy khách viết tay gửi được).
+- QS-3 (trước DEV-FIX-067) không cho truy cập gì thêm (vẫn phải đăng nhập; trình duyệt luôn gửi Host). QS-4: trang 400 trần của Kestrel chấp nhận được,
+  vì chỉ máy khách viết tay mới gửi được (F-033-04, đã chấp nhận).
+- **Từ DEV-FIX-067 (BUG-068, nghiệm thu 27/12/2026):** ứng dụng đặt `HostFilteringOptions.AllowEmptyHosts = false` ở **mọi môi trường**, kể cả Development.
+  Hành vi hiện hành khi chạy Kestrel trực tiếp (phương án C, hoặc khi tầng trước cho qua):
+
+  | Yêu cầu | Kestrel từ DEV-FIX-067 |
+  |---|---|
+  | Host đúng (kể cả `localhost:<cổng>`, `127.0.0.1` nếu có trong `AllowedHosts`) | 200 / 302, như trước |
+  | `Host:` rỗng, toàn khoảng trắng hoặc tab (HTTP/1.1) | **400**, trang tĩnh tiếng Việt "Địa chỉ truy cập không hợp lệ", `Cache-Control: no-store`, đủ header mục 8.1, không có `Set-Cookie` |
+  | HTTP/1.0 **không có** Host, hoặc có Host rỗng | **400**, trang tiếng Việt như trên. Trước DEV-FIX-067: được cho qua |
+  | HTTP/1.1 không có Host; hai header Host; Host có `<`, `"` hoặc ký tự điều khiển | 400 trần của Kestrel (không đổi, QS-4) |
+  | Host lạ | 400 trang tiếng Việt (không đổi) |
+
+  Bằng chứng: QC-DEV-FIX-067 `b068\raw-*.tsv`, đo ở cả Production và Development.
+- **Hệ quả vận hành:** mọi công cụ gọi ứng dụng phải gửi `Host:` là **một tên có trong `AllowedHosts`** và dùng HTTP/1.1 trở lên. Gồm:
+  - giám sát `/healthz` (mục 6.4, [monitoring.md](monitoring.md) M-01);
+  - healthcheck của bộ cân bằng tải hoặc reverse proxy;
+  - script kiểm (`Test-MsaHealth.ps1` gửi Host theo `-BaseUrl`);
+  - công cụ đo tải.
+
+  Bộ kiểm HTTP/1.0 không gửi Host (một số healthcheck mặc định của bộ cân bằng tải) sẽ nhận 400 và báo nhầm ứng dụng "down". Khi đó cấu hình cho bộ kiểm gửi Host, hoặc chuyển sang HTTP/1.1.
+  Gọi theo địa chỉ IP thì chọn một trong hai cách: thêm IP đó vào `AllowedHosts`, hoặc giữ URL theo tên DNS và trỏ tên tới IP bằng `curl.exe --resolve <tên>:443:<IP>`.
+  Proxy phía trước (không khuyến nghị với phương án A) phải chuyển tiếp nguyên Host của máy khách.
+- Trên IIS với binding theo tên, http.sys đã chặn các trường hợp này trước khi tới ứng dụng (bảng đầu mục). Vì vậy thay đổi chủ yếu có tác dụng ở phương án C.
+- **NOT VERIFIED:** HTTP/2 với `:authority` rỗng; proxy chuyển tiếp Host rỗng; IIS thật; HTTP/1.0 đi qua http.sys.
 
 ## 9. Bản trước TASK-034: chưa có đăng nhập và phân quyền
 
@@ -767,6 +844,7 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] Kiểm tra trình duyệt: CSS/JS tải đủ (DevTools → Network, kích thước khác 0, gồm `js/pages/*.js` và `css/report-preview.css`); Console không có vi phạm CSP ("Refused to …").
 - [ ] (TASK-032) `DataProtection__KeysPath` và `Logging__File__Path` đã đặt; log khởi động **không** có Warning "Chưa cấu hình …"; thư mục khóa/log chỉ App Pool + Administrators.
 - [ ] (TASK-032) `GET https://<tên DNS>/healthz` → `200 Healthy`; giám sát gọi mỗi phút.
+- [ ] (DEV-FIX-067) Giám sát và healthcheck của bộ cân bằng tải (nếu có) gửi `Host` đúng một tên trong `AllowedHosts`, dùng HTTP/1.1 (mục 6.4, 8.3); thử `Host:` rỗng → 400 trang tiếng Việt.
 - [ ] (TASK-032) Log tệp `msa-yyyyMMdd.log` có dòng khởi động, đọc đúng tiếng Việt; log không có dòng "Thiếu tệp tĩnh trong webroot".
 - [ ] (TASK-032) Qua HTTPS: header `Strict-Transport-Security: max-age=86400` (sau 2 tuần ổn định đặt `Hsts__MaxAgeDays=365`); cookie antiforgery có `secure`.
 - [ ] (TASK-032) `web.config` trong thư mục site là bản của gói (`maxAllowedContentLength=30000000`, `removeServerHeader`); biến môi trường đặt ở cấp App Pool.
@@ -774,7 +852,8 @@ không có nhật ký kiểm toán theo người dùng. Trong khi chờ ADR:
 - [ ] Không có công cụ ngoài nào ghi trực tiếp vào CSDL khi ứng dụng chạy (mục 6.1).
 - [ ] (TASK-033) Máy chủ có tính năng **Application Initialization** (`Web-AppInit`); site `MSA` có `preloadEnabled=true` (mục 7.2); recycle App Pool, không mở trang: log khởi động xuất hiện trong ≤ 1 phút.
 - [ ] (TASK-033) `Install-MsaIisServer.ps1 -CheckOnly` 0 FAIL; chạy thật hai lần, lần 2 không đổi gì; `Test-MsaPublishPackage.ps1 -ApplicationHostConfig …` 0 FAIL.
-- [ ] (TASK-033) `releases\<phiên bản>\App_Data` có nhưng rỗng (F-033-01, mục 7.3); log khởi động không có "Chưa cấu hình …" (biến môi trường App Pool đã áp).
+- [ ] (TASK-033, DEV-FIX-067) `releases\<phiên bản>\App_Data` không có, hoặc có nhưng rỗng (không có tệp). Bản từ DEV-FIX-067 không cần thư mục này (mục 7.3).
+  Log khởi động không có "Chưa cấu hình …" (biến môi trường App Pool đã áp) và không có dòng Critical "Không tạo được thư mục CSDL" (mục 4).
 - [ ] (TASK-033) Tác vụ `\MSA\Backup-*` đã đăng ký, `Backup-Verify` mã 0; `Test-MsaHealth.ps1` mã 0 ([monitoring.md](monitoring.md)).
 - [ ] (TASK-033) `Qr__Enabled=false` ở App Pool tới khi có tên DNS cố định (ADR-007 Phần C).
 - [ ] (TASK-033) Danh mục đầy đủ có chỗ ký: [go-live-checklist.md](go-live-checklist.md).

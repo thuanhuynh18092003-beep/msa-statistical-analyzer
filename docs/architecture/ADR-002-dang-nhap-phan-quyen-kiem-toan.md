@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Ghi chú 25/12/2026 (§4.5, §4.7, §12): không đổi quyết định; đánh giá đăng xuất ở trạng thái **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**. Ghi chú 26/12/2026 (§4.6 quy tắc 2, `<> -1` từ TASK-041; tham chiếu quyền in QR mới, §12): không đổi quyết định |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Ghi chú 25/12/2026 (§4.5, §4.7, §12): không đổi quyết định; đánh giá đăng xuất ở trạng thái **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**. Ghi chú 26/12/2026 (§4.6 quy tắc 2, `<> -1` từ TASK-041; tham chiếu quyền in QR mới, §12): không đổi quyết định. Ghi chú 27/12/2026 (§4.5 đăng xuất: giữ L0, chuyển điểm xem lại sang go-live; §4.7 kết quả TASK-033 phần cục bộ): không đổi quyết định, **Đề xuất** |
 | Ngày đề xuất | 06/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-02 (High) trong `TASK-027_Security_Performance_Report.md`; QC-RETEST-027B §4.3 ("bộ đọc bỏ chạy trước kiểm antiforgery") và §7.1, §7.4; DEV-FIX-027B §3.3, §7.6 |
@@ -164,6 +164,12 @@ Cookie đăng nhập được mã hóa bằng Data Protection. Khóa phải bề
 >
 > - **Khuyến nghị: L0**, ghi vào danh sách hạn chế đã biết trong hướng dẫn quản trị (technical-writer). Quản trị cần chấm dứt mọi phiên của một tài khoản ngay thì dùng "Vô hiệu hóa" hoặc "Đặt lại mật khẩu" (≤ 61 s).
 >   Xem lại ở đánh giá bảo mật TASK-033. Chuyển sang **L1** (một DEV-FIX nhỏ) nếu: có yêu cầu kiểm định/khách hàng về thu hồi phiên khi đăng xuất, hoặc nhà máy cho phép truy cập ứng dụng từ ngoài VLAN sản xuất.
+>
+> - **Bổ sung 27/12/2026 (solution-architect; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner).**
+>   - TASK-033 phần cục bộ (nghiệm thu 27/12/2026) không có hạng mục đánh giá thu hồi phiên.
+>   - Chưa có điều kiện nào để chuyển sang L1: truy cập vẫn chỉ trong VLAN sản xuất (`deployment.md` §9) và chưa có yêu cầu kiểm định.
+>   - **Giữ L0.** Điểm xem lại chuyển sang lúc go-live. security-devops thêm vào `go-live-checklist.md` một dòng có chỗ ký: "Truy cập chỉ từ VLAN sản xuất; không có yêu cầu kiểm định về thu hồi phiên khi đăng xuất → giữ L0". Không xác nhận được dòng này thì mở DEV-FIX L1 trước go-live.
+>   - Hạn chế này đã ghi ở `deployment.md` §6.5.3. technical-writer đưa vào hướng dẫn quản trị.
 
 ### 4.6 Nhật ký kiểm toán
 
@@ -229,6 +235,12 @@ Mọi con số trong bảng là **đề xuất ban đầu**; security-devops đo
 > Lý do chấp nhận: một trang có 5–10 tệp tĩnh. Nếu đếm cả tệp tĩnh, 300/phút tương đương 30–60 lần mở trang/phút, dễ chặn nhầm người dùng thật khi có bộ đệm nguội.
 > Nếu đếm trang lỗi thì trang 429 cũng bị 429. `/healthz` do giám sát gọi mỗi phút. Rủi ro còn lại: tệp tĩnh không bị giới hạn tần suất. Chấp nhận được: tệp tĩnh không chạm CSDL,
 > có nén sẵn, và vẫn chịu giới hạn kết nối của Kestrel/IIS (`MaxConcurrentConnections`). Số đo trên máy chủ thật để ở TASK-033.
+>
+> **Bổ sung 27/12/2026 (sau TASK-033 phần cục bộ; không đổi quyết định).**
+> 1. Công cụ tự động dùng chung một tài khoản sẽ chịu chung phân vùng `global` (300/phút) và `analysis` (1 phân tích đồng thời) (F-033-07). Ở diễn tập: bộ tạo tải khi sao lưu (B1a) nhận 429; PERF-05 phải nới `RateLimiting__*` mới đo được.
+>    Đây là hành vi đúng. Mỗi công cụ tự động dùng **tài khoản riêng**, hoặc chỉ gọi `/healthz` (được miễn). Không nới giới hạn ở Production để phục vụ công cụ.
+> 2. Văn bản hiệu lực của dòng `global` (ghi chú 25/12/2026) giữ nguyên: miễn tệp tĩnh, `/healthz` và trang lỗi dựng lại.
+> 3. Số đo trên LAN và máy chủ thật vẫn NOT VERIFIED (chờ TASK-033 phần máy chủ thật).
 
 Bộ đệm xem trước GR&R: sau khi có đăng nhập, khóa bản xem trước gắn thêm UserId (người A không xác nhận được bản xem trước của người B).
 Thêm hạn mức mỗi người ≤ 4 bản xem trước, để một người không đẩy bản của người khác ra khỏi bộ đệm.
@@ -322,3 +334,5 @@ Giả định: ≤ 50 tài khoản, ≤ 20 người dùng đồng thời; một 
 | 26/12/2026 | solution-architect | §4.6 quy tắc 2 (ghi chú) | `TR_AuditEvents_NoReplace` dùng điều kiện rowid `<> -1` từ TASK-041 (QS-2) | Ghi nhận hiện trạng đã nghiệm thu, không đổi quyết định | `TASK-041_Development_Report.md` §6; nghiệm thu TASK-041 26/12/2026 |
 | 26/12/2026 | solution-architect | §4.3 (tham chiếu, không sửa bảng) | Đề xuất ba quyền mới cho in QR: `qr.revoke` (Approver), `printqueue.read` (Admin, MsaEngineer, Approver), `printqueue.manage` (Admin); `qr.print` thêm thao tác xác nhận/phát hành/tải tệp tem. Chi tiết ở `SPEC-QR-PRINT-v1.0.md` §2 và ADR-007 §13. Bảng §4.3 chỉ được sửa khi đặc tả được duyệt | Đề xuất | TASK-038 bước 2 |
 | 25/12/2026 | solution-architect | §4.5 (ghi chú sau bảng) | Đánh giá "đăng xuất không thu hồi cookie phía máy chủ": S4, khuyến nghị L0 (giữ), điều kiện chuyển L1 | Đánh giá, Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner | QC-TASK-034 phát hiện ngoài phạm vi mục 4; quyết định 25/12/2026 |
+| 27/12/2026 | solution-architect | §4.5 (bổ sung sau đánh giá đăng xuất) | TASK-033 phần cục bộ không xem lại; giữ L0; điểm xem lại chuyển sang `go-live-checklist.md` (security-devops) | Ghi chú, Đề xuất | `TASK-033_Nghiem_thu.md`; quyết định 21/12/2026 (hẹn ghi chú ADR-002) |
+| 27/12/2026 | solution-architect | §4.7 (bổ sung sau ghi chú 25/12/2026) | Công cụ tự động dùng chung tài khoản chịu chung giới hạn (F-033-07); miễn giới hạn cho tệp tĩnh và `/healthz` giữ nguyên | Ghi chú, không đổi quyết định | `TASK-033_Development_Report.md` (F-033-07); `backup-restore.md` §6.1 B1a |
