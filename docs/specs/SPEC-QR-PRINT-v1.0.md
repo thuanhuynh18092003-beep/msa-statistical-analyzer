@@ -91,7 +91,7 @@ Hàm quyết định ([CRIT] §1, §3, §5) chạy lại ở: đề nghị, phê
 - Thao tác là **POST có antiforgery** (không phải GET), quyền `qr.print`, theo `LabelId`. Lý do: mỗi lần mở là một sự kiện ghi CSDL và có giới hạn; GET có tác dụng phụ dễ bị trình duyệt tải trước hoặc trang khác kích hoạt.
 - Mỗi lần thành công: một dòng `LabelRenderEvents` và một `AuditEvents` `Label.Render` trong **cùng giao dịch ngắn**, ghi **trước** khi trả nội dung. Dựng HTML/PDF/QR **sau** giao dịch, ngoài cổng ghi (ADR-003 §4.5.5).
 - Giới hạn: ≤ 10 lần/giờ/người (vượt → 429 tiếng Việt). Phản hồi có `Cache-Control: no-store`.
-- Nội dung tem dựng từ bản chụp `ContentJson` của tem và mã tem; không đọc lại số liệu từ run để vẽ tem.
+- Nội dung tem dựng từ ba cột bất biến của tem: `ContentJson` (chữ), `DisplayNumber` (số tem), `QrPayload` (URL trong QR); không đọc lại số liệu từ run để vẽ tem.
 - Ứng dụng **không** biết tem đã được in ra giấy hay chưa. Mở/tải nhiều lần có thể sinh nhiều bản giấy **cùng mã**; điều này được ghi nhận (số lần mở/tải hiện trên trang tra cứu), không ngăn được bằng phần mềm. In hỏng (sai tỉ lệ, kẹt giấy): mở/tải lại cùng tem. Tem đã dán bị mất/hỏng: in lại (tem mới) để tem cũ thành "Đã thay thế".
 
 ### 3.5 In lại (tem mới)
@@ -134,16 +134,18 @@ Hàm quyết định ([CRIT] §1, §3, §5) chạy lại ở: đề nghị, phê
 | Tiêu đề | `MSA GR&R` | |
 | Kết luận | `ĐẠT` / `ĐẠT CÓ ĐIỀU KIỆN` | Tiếng Việt có dấu ở trang tem và PDF (phông `Reports:FontPath` cho PDF). Lý do của mặc định ASCII ở bản 1.0 là phông trên máy in ZPL; lý do này không có ở chế độ web/PDF. ASCII giữ cho giai đoạn sau |
 | Mã Study | Cắt ≤ 20 ký tự trên tem (đủ trên trang tra cứu) | Razor mã hóa HTML; PDF in chuỗi thuần |
-| Số tem đọc bằng mắt | `QR-yyyyMMdd-nnnn` | Không dùng làm khóa tra cứu, không giả định duy nhất sau khôi phục ([OPS] Q3) |
+| Số tem đọc bằng mắt | `QR-yyyyMMdd-nnnn` | Lưu ở cột `DisplayNumber`. `yyyyMMdd` là ngày phê duyệt, giờ địa phương máy chủ. Không dùng làm khóa tra cứu, không giả định duy nhất sau khôi phục ([OPS] Q3) |
 | Run | 8 ký tự đầu của RunId | [CRIT] §7 |
-| Ngày phân tích | `dd/MM/yyyy` | [CRIT] §7 "ngày chạy" |
-| Ngày phê duyệt | `dd/MM/yyyy` | Giờ địa phương máy chủ |
+| Ngày phân tích | `dd/MM/yyyy` | [CRIT] §7 "ngày chạy". Giờ địa phương máy chủ, có nhãn múi giờ (OBS-5) |
+| Ngày phê duyệt | `dd/MM/yyyy` | Giờ địa phương máy chủ, có nhãn múi giờ (OBS-5) |
 | Chỉ số GR&R | %GRR (`P4`), ndc (số nguyên), %Tolerance Total GR&R (`P4` hoặc `N/A`) | [CRIT] §7. Bỏ được bằng `Qr:Label:IncludeMetrics=false` nếu tem quá nhỏ |
 | QR | §4.1 | Cạnh QR mặc định = chiều cao tem − 2 × lề |
 | Tên người | **Không in** | PO-QR-14 |
 | Hạn hiệu lực | **Không in** | PO-QR-15 |
 
-Chữ trên tem là bản chụp tại lúc tạo tem, lưu cùng tem (`ContentJson`, bất biến). Tem không bao giờ "đổi nội dung"; in lại tạo tem mới. Định dạng số theo vi-VN, không đặt quy tắc làm tròn mới ([CRIT] §7).
+Chữ trên tem là bản chụp tại lúc tạo tem, lưu cùng tem và bất biến: số tem ở cột `DisplayNumber`, các chữ còn lại ở `ContentJson`. Tem không bao giờ "đổi nội dung"; in lại tạo tem mới. Định dạng số theo vi-VN, không đặt quy tắc làm tròn mới ([CRIT] §7).
+
+**Múi giờ (OBS-5, điều phối viên chấp nhận 27/12/2026 theo ủy quyền Project Owner):** Ngày phân tích và Ngày phê duyệt cùng dùng giờ địa phương của máy chủ và có nhãn múi giờ (ví dụ `UTC+7`), trên tem cũng như trên trang tra cứu. Trang tra cứu hiện hai ngày này trùng chữ trên tem. Các thời điểm khác giữ UTC, có nhãn "UTC". Thiết kế: ADR-007 §30.4.
 
 ### 4.3 Trang tem và PDF tem
 
@@ -212,7 +214,7 @@ Bảng `AuditEvents` hiện có (chỉ thêm, ADR-002 §4.6). Sự kiện ghi **
 | Khóa | Mặc định | Ràng buộc |
 |---|---|---|
 | `Qr:Enabled` | `false` | `false`: ẩn và chặn ở máy chủ mọi handler đề nghị/phê duyệt/mở tem/in lại/thu hồi (404); tra cứu tem đã có vẫn chạy |
-| `Qr:PublicBaseUrl` | (trống) | Bắt buộc khi `Qr:Enabled=true`: `https://` + tên có trong `AllowedHosts`, không đường dẫn con, không cổng lạ trừ khi cấu hình |
+| `Qr:PublicBaseUrl` | (trống) | Bắt buộc khi `Qr:Enabled=true`: `https://` + tên có trong `AllowedHosts`, không đường dẫn con. `AllowedHosts` luôn phải có mục tên máy chủ **không cổng**; cổng khác 443 cần **thêm** mục `tên:cổng` làm dấu xác nhận (BUG-081, quyết định 27/12/2026; ADR-007 §31) |
 | `Qr:Criteria:Grr:*`, `Qr:Criteria:Arr:*` | Đúng tên và mặc định [CRIT] §3.3, §4.4 | |
 | `Qr:Criteria:RequireExecutor` | `true` | §3.8; quy tắc quy trình, không thuộc dấu vân tay [CRIT] §5.3 |
 | `Qr:Approval:ReasonMinLength`, `Qr:Approval:ConditionalReasonMinLength` | `10`, `20` | |
@@ -250,7 +252,7 @@ Cột "v1.1": **Giữ** (như bản 1.0), **Sửa** (nội dung đã đổi theo
 | AC-QR-09 | Giữ | `RequiresConditionalApproval` (bật `AllowConditional`): thiếu lý do hoặc < 20 ký tự → từ chối; đủ → tem ghi kết luận "ĐẠT CÓ ĐIỀU KIỆN", lý do hiện trên trang tra cứu |
 | AC-QR-10 | Giữ | Dữ liệu Study đổi giữa đề nghị và phê duyệt → phê duyệt bị từ chối `QR-C-HISTORICAL`, 0 dòng; chỉ sửa mô tả Study → phê duyệt vẫn được (E15) |
 | AC-QR-11 | Sửa | Sau mọi thao tác phê duyệt, tạo tem, **mở/tải tem**, in lại, thu hồi: `AnalysisStudies` và hai bảng run trùng byte trước/sau (cả rowid, `ConcurrencyToken`, token phân tích, `Status`, `DatasetVersion`) |
-| AC-QR-12 | Sửa | Mã tem: 26 ký tự `[A-Z2-7]`, sinh bằng `RandomNumberGenerator`; 10.000 tem thử không trùng; trùng chỉ mục (giả lập) → thử lại một lần với mã mới; URL tra cứu của tem = `Qr:PublicBaseUrl + "/q/" + mã`; `Qr:Enabled=true` mà `Qr:PublicBaseUrl` trống, không phải `https://` hoặc không thuộc `AllowedHosts` → lỗi khởi động nêu tên khóa |
+| AC-QR-12 | Sửa | Mã tem: 26 ký tự `[A-Z2-7]`, sinh bằng `RandomNumberGenerator`; 10.000 tem thử không trùng; trùng chỉ mục (giả lập) → thử lại một lần với mã mới; URL tra cứu của tem = `Qr:PublicBaseUrl + "/q/" + mã`; `Qr:Enabled=true` mà `Qr:PublicBaseUrl` trống, không phải `https://` hoặc không thuộc `AllowedHosts` → lỗi khởi động nêu tên khóa. *Bổ sung 27/12/2026 (BUG-081, kiểm ở TASK-045):* cổng khác 443 mà `AllowedHosts` thiếu mục tên không cổng, hoặc thiếu mục `tên:cổng` → lỗi khởi động nêu đủ các mục cần có; cấu hình được chấp nhận thì yêu cầu có `Host` của `Qr:PublicBaseUrl` không bị trả 400 (tiến trình thật) |
 | AC-QR-13 | Sửa | Trigger chỉ thêm trên **mọi bảng mới của bản đầu** (ADR-007 §27–§28: 5 bảng): ma trận DML (UPDATE, DELETE, REPLACE, INSERT OR REPLACE, UPSERT, trùng rowid kể cả 0/âm, `UPDATE OR REPLACE` đổi khóa/rowid) × 4 tổ hợp `foreign_keys`/`recursive_triggers` bị chặn, các bảng khác không đổi; mọi ràng buộc duy nhất §28 (gồm "một tem đầu cho mỗi lần phê duyệt", "mỗi tem bị thay thế tối đa một lần", "thu hồi một lần") giữ khi đua; test tập tên trigger sau migrate **bằng đúng** danh sách mới |
 | AC-QR-14 | Giữ | Migration chỉ tạo bảng/chỉ mục/trigger mới, không `ALTER`/`DROP`/dựng lại bảng cũ. Nâng cấp CSDL có dữ liệu từ bản nghiệm thu mới nhất lúc làm (hiện `accept/DEV-FIX-062` hoặc mới hơn): mọi bảng cũ trùng byte, `integrity_check`/`foreign_key_check` ok. Bản nghiệm thu trước chạy được trên CSDL đã migrate (đọc, phân tích, phát hành báo cáo) |
 | AC-QR-15 | Giai đoạn sau | (`Printing:Mode=Disabled`, lệnh `Held`, "Phát hành") |
@@ -261,7 +263,7 @@ Cột "v1.1": **Giữ** (như bản 1.0), **Sửa** (nội dung đã đổi theo
 
 | AC | v1.1 | Tiêu chí |
 |---|---|---|
-| AC-QR-39 | Mới | Trang tem: bố cục và trường đúng §4.2 (đọc từ `ContentJson`), kích thước theo `Qr:Label:*` qua `@page` (§4.3); nút In gọi `window.print()` từ tệp JS tĩnh; cảnh báo tỉ lệ 100 %; thanh công cụ ẩn khi in; phản hồi `Cache-Control: no-store`; test quét HTML: 0 script/style nội tuyến, 0 thuộc tính `style`/`on*`; E2E Edge: 0 vi phạm CSP, không nới CSP |
+| AC-QR-39 | Mới | Trang tem: bố cục và trường đúng §4.2 (số tem từ `DisplayNumber`, chữ còn lại từ `ContentJson`; hai ngày có nhãn múi giờ), kích thước theo `Qr:Label:*` qua `@page` (§4.3); nút In gọi `window.print()` từ tệp JS tĩnh; cảnh báo tỉ lệ 100 %; thanh công cụ ẩn khi in; phản hồi `Cache-Control: no-store`; test quét HTML: 0 script/style nội tuyến, 0 thuộc tính `style`/`on*`; E2E Edge: 0 vi phạm CSP, không nới CSP |
 | AC-QR-40 | Mới | QR quét được: QC giải mã độc lập (công cụ trong thư mục QC) QR từ (a) SVG của trang tem, (b) PDF khổ tem, (c) PDF A4, dựng raster 300 dpi, ở khổ mặc định **và** khổ nhỏ nhất cho phép → nội dung đúng URL tra cứu của tem, không thêm ký tự |
 | AC-QR-41 | Mới | Mở/tải tem: POST có antiforgery, `qr.print`; đánh giá lại (§3.3); mỗi lần thành công đúng 1 `LabelRenderEvents` + 1 `Label.Render` cùng giao dịch, ghi trước khi trả nội dung; lần thứ 11 trong giờ của cùng người → 429 tiếng Việt, 0 dòng; tem thu hồi / đã thay thế / run lịch sử / Study lưu trữ / phê duyệt thu hồi → từ chối có mã quy tắc, không trả nội dung tem, 0 dòng; GET tới đường mở tem không trả nội dung tem |
 | AC-QR-42 | Mới | Cấu hình `Qr:Label:*` ngoài phạm vi §4.4 hoặc module QR < 0,5 mm với `Qr:PublicBaseUrl` hiện hành → lỗi khởi động nêu tên khóa, không in giá trị |
@@ -274,7 +276,7 @@ Cột "v1.1": **Giữ** (như bản 1.0), **Sửa** (nội dung đã đổi theo
 
 | AC | v1.1 | Tiêu chí |
 |---|---|---|
-| AC-QR-16 | Sửa | Trang tra cứu: ẩn danh → đăng nhập → quay lại đúng tem; đủ 6 dòng trạng thái §6 (mỗi dòng một ca; dòng 5 theo `LabelRenderEvents`); số lần mở/tải đúng; mã sai mẫu và mã không tồn tại cho cùng trang 404; hiện `G9` theo E7; tra cứu không ghi CSDL; 0 vi phạm CSP; không đọc dữ liệu từ QR |
+| AC-QR-16 | Sửa | Trang tra cứu: ẩn danh → đăng nhập → quay lại đúng tem; đủ 6 dòng trạng thái §6 (mỗi dòng một ca; dòng 5 theo `LabelRenderEvents`); số lần mở/tải đúng; Ngày phân tích và Ngày phê duyệt trùng chữ trên tem, có nhãn múi giờ (§4.2); mã sai mẫu và mã không tồn tại cho cùng trang 404; hiện `G9` theo E7; tra cứu không ghi CSDL; 0 vi phạm CSP; không đọc dữ liệu từ QR |
 | AC-QR-18 | Sửa | Thu hồi tem / thu hồi phê duyệt (`qr.revoke`, lý do): tem không mở/tải được nữa; tra cứu hiện "Đã thu hồi"; thu hồi phê duyệt thu hồi mọi tem của lần đó trong một giao dịch; đề nghị lại sau thu hồi phê duyệt được, bốn mắt lại; thu hồi hai lần đồng thời → 1 dòng |
 | AC-QR-29 | Sửa | In lại: thiếu lý do/lý do ngắn → từ chối; đủ → tem mới mã mới, tem cũ "Đã thay thế", trong cùng giao dịch; chỉ in lại được từ tem hiệu lực; hai lần in lại đồng thời cùng tem → 1 tem mới; 11 lần/giờ/người → lần 11 nhận 429 tiếng Việt; lần 4 trong 24 giờ của một run → thông báo nghiệp vụ, 0 dòng; sau mọi chuỗi thao tác mỗi run có tối đa một tem hiệu lực |
 | AC-QR-32 | Sửa | Khối "Tem QR" trên trang Kết quả hiện đúng trạng thái phê duyệt, danh sách tem, trạng thái tem, số lần mở/tải, lý do tiếng Việt; không hiện mã QR; nút chỉ hiện theo quyền (máy chủ vẫn kiểm) |
@@ -399,3 +401,4 @@ AC-QR-22 (cổng ghi) và AC-QR-23 (đánh giá lại) ở giai đoạn sau đư
 |---|---|---|---|
 | 1.0 | 26/12/2026 | solution-architect | Bản đề xuất đầu tiên (TASK-038 bước 2), commit `35a1f26` |
 | 1.1 | 26/12/2026 | solution-architect | Theo quyết định Project Owner 26/12/2026: chế độ duy nhất của bản đầu là tem web/PDF (trang tem, PDF khổ tem, PDF A4), không gửi lệnh tới máy in; in trực tiếp ZPL/TCP 9100, hàng đợi, worker, `Uncertain`, tạm dừng chuyển Phụ lục A (giai đoạn sau). Mở/tải tem là POST có kiểm toán và giới hạn; `LabelRenderEvents`; `Qr:PublicBaseUrl` thay `Printing:Lookup:BaseUrl`; khóa `Qr:Label:*`; bỏ quyền `printqueue.*`; kết luận tiếng Việt có dấu trên tem web/PDF; thêm "Ngày phân tích" theo [CRIT] §7; rà AC-QR-01..38 (giữ/sửa/giai đoạn sau), thêm AC-QR-39..43; §10 ghi câu trả lời của Project Owner. Trạng thái: Đã duyệt 26/12/2026 |
+| 1.1 (làm rõ) | 27/12/2026 | solution-architect | Giữ số phiên bản 1.1. (1) §3.4, §4.2, AC-QR-39: số tem lấy từ cột `DisplayNumber`, không từ `ContentJson`. (2) §4.2, AC-QR-16, AC-QR-39: OBS-5, hai ngày dùng giờ địa phương máy chủ, có nhãn múi giờ. (3) §8, AC-QR-12: BUG-081, quy tắc `AllowedHosts` khi dùng cổng khác 443. (2) và (3) theo quyết định của điều phối viên 27/12/2026 (ủy quyền Project Owner) |

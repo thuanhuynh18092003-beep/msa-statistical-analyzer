@@ -184,6 +184,7 @@ Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phầ
 | Bổ sung phạm vi 27/12/2026 (QC-TASK-043 §10) | **QS-43-1:** `QrCriteriaOptions.FromConfiguration` báo cả lỗi phạm vi (`Validate`) trong cùng lần với lỗi cú pháp và khóa lạ. Ví dụ `Grr:MinParts=1` + `Arr:KappaMin=2` + khóa `Zzz` phải báo đủ 3 lỗi trong một lần. **QS-43-2:** khóa lạ dưới `Qr:Criteria:*` cũng bị báo khi giá trị rỗng (ví dụ `Qr__Criteria__Grr__AllowConditonal=`). **QS-43-3:** thêm 3 ca vào `QrEligibilityUnitTests`: QM02 (trùng Total GR&R ở run Failed), QM16 (biên trên Marginal của False alarm), QM18 (kappa thấp chỉ ở một người trong khi kappa hệ thống > 0,75). **QS-43-4:** `QrApprovalService` chọn `EvaluateGrr`/`EvaluateArr` theo `Study.Type` đọc lại từ CSDL ở pha 1 và so lại ở pha 3. Run không thuộc Study hoặc khác loại → `QR-C-RUN-MISMATCH`, không gọi nhánh còn lại. **QS-43-7:** thêm vào Core hàm thuần kiểm mẫu mã tem `[A-Z2-7]{26}` (ADR-007 §26.2). `LabelCodeGenerator` dùng hàm này để khẳng định đầu ra; trang `/q/{mã}` dùng lại ở TASK-046. **QS-43-5:** câu lý do của `QR-G-TOL-GT30` khi %Tolerance không biểu diễn được, theo ADR-007 §34 (không đổi quyết định) |
 | Tiêu chí bổ sung | Mỗi mục trên có test. Các đột biến sau phải bị test của repo bắt: QM02, QM16, QM18; bỏ kiểm `Study.Type`; bỏ kiểm mẫu mã. Mọi fixture [CRIT] §9 cho đúng mã và kết quả như ở TASK-043 |
 | Baseline | `main` sau lượt tài liệu 27/12/2026 (bản nghiệm thu `a65cde0` + `docs/`). Nếu TASK-049 được nghiệm thu khi TASK-044 đang làm: theo ADR-004 §4.10 bước 5 |
+| Trạng thái | **Đã nghiệm thu 27/12/2026** (tag `accept/TASK-044`), cùng DEV-FIX-076 (tag `accept/DEV-FIX-076`), merge `main` = `99cb088`. Hồ sơ: `Report_progress\TASK-044\TASK-044_Nghiem_thu.md`, `Report_progress\DEV-FIX-076\DEV-FIX-076_Nghiem_thu.md`. Việc mở BUG-081, BUG-082, QS-44-1..4 (đều S4) chuyển TASK-045 |
 
 #### TASK-045: Trang tem, PDF tem, QR
 
@@ -194,7 +195,12 @@ Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phầ
 | AC | AC-QR-23, 31, 33, 39, 40, 41, 42, 43; AC-QR-17, AC-QR-22 phần mở tem |
 | Phụ thuộc | TASK-044 |
 | Vai trò | developer; qc-tester (giải mã QR độc lập từ SVG/PDF, đo kích thước PDF, quét HTML/CSP, E2E Edge in ra PDF) |
-| Bổ sung 27/12/2026: OBS-5 ([CRIT] §12) | "Ngày phân tích" và "Ngày phê duyệt" trên tem, và các ngày đó khi hiện trên trang tra cứu, dùng **cùng một** múi giờ. **Đề xuất: giờ địa phương của máy chủ** cho cả hai ngày. Lý do: khớp [SPEC] §4.2 đã duyệt ("Ngày phê duyệt: giờ địa phương máy chủ"), và người đọc tem ở xưởng dùng giờ Việt Nam. Nhãn ghi rõ múi giờ. Các thời điểm khác trên trang tra cứu (nếu có) có thể giữ UTC theo quy ước hiện hành (`DisplayFormat.cs`), kèm nhãn "UTC". **Quyết định cần điều phối viên chấp nhận.** Nếu chấp nhận: msa-statistician cập nhật câu ở [CRIT] §7.2 cho khớp; security-devops kiểm múi giờ máy chủ (SE Asia Standard Time) trong go-live checklist. Tiêu chí: run chạy lúc 00:30 giờ Việt Nam (17:30Z hôm trước) → ngày phân tích trên tem trùng ngày trên trang tra cứu, và không muộn hơn ngày phê duyệt khi phê duyệt diễn ra sau phân tích |
+| Baseline | `main` = `99cb088`, phạm vi TASK-049: 465 tệp `DC67F335EF1AE2C5FC7B676018EF7B6C5027D131893102C4AF816BCA8D4E4FCF` (`Report_progress\TASK-044\source-manifest-main-99cb088-TASK-049.txt`). Các commit sau đó trên `main` chỉ được khác ở tài liệu |
+| Bổ sung 27/12/2026: số tem | Trang tem và PDF lấy số tem từ cột `DisplayNumber`, không tìm trong `ContentJson` (ADR-007 §14.3) |
+| Gộp BUG-081 (S4) | Sửa `QrOptions.ValidateBaseUrl` và thông điệp theo ADR-007 §31: luôn cần mục tên không cổng; cổng khác 443 cần thêm mục `tên:cổng`. **Bắt buộc trước khi bật `Qr:Enabled`.** Tiêu chí: chỉ có `tên:8443` → dừng khởi động, nêu đủ các mục cần có; chỉ có tên không cổng → dừng; có cả hai → chạy và `Host: tên:8443` trả 200, Host lạ trả 400 (tiến trình thật). Đổi ca `cong.local:8443` trong `QrOptionsTests` |
+| Gộp BUG-082 (S4, chỉ `tests/`) | `ConcurrentWriters_OnEveryWritePath_AllSucceed_WithoutBusy` dùng cấu hình kết nối gần sản phẩm (`Pooling=True`) hoặc bớt phụ thuộc tốc độ đĩa. Không tăng hạn cổng ghi 15 s của sản phẩm. Tiêu chí: đạt dưới tải chép tệp của BUG-082; tắt cổng ghi thì ca này phải FAIL |
+| Gộp QS-44-1..4 (S4) | **QS-44-1:** lý do (cả hai mức tối thiểu 10 và 20) không được đạt nhờ ký tự vô hình; 12 × U+200B bị từ chối, 0 dòng. **QS-44-2:** gửi đề nghị cho run AR&R qua đường dẫn GR&R vẫn 409, 0 dòng, nhưng thông điệp nêu đúng lý do kèm mã quy tắc (AC-QR-06), không báo "không tìm thấy". **QS-44-3:** lý do quá ngắn thì trang giữ nội dung đã gõ. **QS-44-4** (tùy chọn): test loại Study đổi giữa pha 1 và pha 3 mà token không đổi |
+| Bổ sung 27/12/2026: OBS-5 ([CRIT] §12) | **ĐÃ CHẤP NHẬN 27/12/2026** (điều phối viên theo ủy quyền Project Owner): "Ngày phân tích" và "Ngày phê duyệt" trên tem, và khi hiện trên trang tra cứu, cùng dùng **giờ địa phương của máy chủ**, có nhãn múi giờ. Các thời điểm khác giữ UTC, có nhãn "UTC". Ghi ở [SPEC] §4.2, ADR-007 §30.4, [CRIT] v1.2 §7. Đã có từ TASK-044: đổi hai ngày sang giờ địa phương. Còn lại: nhãn múi giờ trên tem (TASK-045); hai ngày trên trang tra cứu (TASK-046); kiểm múi giờ máy chủ SE Asia Standard Time (security-devops, TASK-047). Tiêu chí: run chạy lúc 00:30 giờ Việt Nam (17:30Z hôm trước) → ngày phân tích trên tem trùng ngày trên trang tra cứu, và không muộn hơn ngày phê duyệt khi phê duyệt diễn ra sau phân tích |
 
 #### TASK-046: Tra cứu, in lại, thu hồi, kiểm toán, E2E
 
@@ -209,7 +215,7 @@ Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phầ
 
 | Mục | Nội dung |
 |---|---|
-| Phạm vi | Trên staging của TASK-033: đặt `Qr:PublicBaseUrl` theo tên DNS cố định, bật `Qr:Enabled`; in trang tem và PDF trên máy in có sẵn; quét bằng thiết bị của xưởng tới trang tra cứu qua HTTPS; diễn tập khôi phục có tem; cập nhật `deployment.md` (khóa `Qr:*`, migration `AddQrLabels`) và `backup-restore.md` §5 |
+| Phạm vi | Trên staging của TASK-033: đặt `Qr:PublicBaseUrl` theo tên DNS cố định, bật `Qr:Enabled`; in trang tem và PDF trên máy in có sẵn; quét bằng thiết bị của xưởng tới trang tra cứu qua HTTPS; diễn tập khôi phục có tem; cập nhật `deployment.md` (khóa `Qr:*`, migration `AddQrLabels`) và `backup-restore.md` §5. *Bổ sung 27/12/2026:* kiểm múi giờ máy chủ (OBS-5); ở `deployment.md` §6, sửa câu "`AllowedHosts` … (không ghi cổng)" để nêu ngoại lệ mục `tên:cổng` khi tem dùng cổng khác 443 (BUG-081); sửa số trigger 20 thành 35 ở phần mô tả bản hiện hành |
 | AC | AC-QR-35, 38 (dòng nào không có máy in/thiết bị ghi NOT VERIFIED) |
 | Phụ thuộc | TASK-046; TASK-033 nghiệm thu; tên DNS cố định của nhà máy |
 | Vai trò | security-devops (chủ trì); qc-tester |
@@ -336,6 +342,18 @@ giai đoạn sau    TASK-048 in trực tiếp ZPL (khi có máy in thật và th
 - Khi có máy chủ, phần còn lại của TASK-033 dùng baseline mới nhất lúc đó và thêm hai ca: nâng cấp có migration `AddQrLabels`; rollback về bản trước `AddQrLabels` (ADR-007 §32.1 R2). **Quyết định cần điều phối viên chấp nhận.** Điểm 5 ghi đây là quyết định của Project Owner; điều phối viên ghi theo ủy quyền 16–17/12 và 25/12/2026.
 - TASK-047 vẫn cần TASK-033 phần máy chủ thật và tên DNS cố định.
 - Thứ tự TASK-044 → TASK-045 → TASK-046 → TASK-047 giữ nguyên.
+
+*Cập nhật 27/12/2026 (solution-architect, sau khi nghiệm thu TASK-044 và DEV-FIX-076). Sơ đồ này thay sơ đồ trên; các gạch đầu dòng ở trên vẫn áp dụng:*
+
+```text
+developer        TASK-045 (+ OBS-5, BUG-081, BUG-082, QS-44-1..4) ─► TASK-046
+security-devops  TASK-033 phần máy chủ thật (khi có PO-T1/T2/T6) ─► TASK-047 (sau TASK-046, cần tên DNS cố định)
+giai đoạn sau    TASK-048 in trực tiếp ZPL (khi có máy in thật và thông tin nhà máy)
+lần sửa dòng lệnh kế tiếp   QS-076-1: gợi ý theo mã lỗi SQLite (ADR-004 §4.7 mục 15, phương án P3, đã chấp nhận 27/12/2026)
+```
+
+- Đã nghiệm thu 27/12/2026: DEV-FIX-073, TASK-049, TASK-044, DEV-FIX-076. Baseline cho TASK-045: `main` = `99cb088` (xem mục TASK-045).
+- TASK-045 nên tách commit: phần tem, phần sửa lỗi `src/` (BUG-081, QS-44-1..3), phần chỉ `tests/` (BUG-082, QS-44-4), để QC khoanh nguyên nhân dễ hơn.
 
 Lý do:
 - Git trước tiên: mọi TASK sau có commit/tag, rollback source dễ, nâng gói tách commit.

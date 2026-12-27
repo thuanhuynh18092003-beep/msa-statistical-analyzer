@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. Bổ sung 26/12/2026 (§4.1 `preloadEnabled`; §4.7 mục 7–9 lỗi mã 1 và che giá trị, BUG-060; §9 mục 12): **Đề xuất**. Sửa 27/12/2026 (§4.2, §9 mục 4: IIS trả **413.1** cho yêu cầu > 30.000.000 B, F-033-06): sửa lỗi văn bản, **không đổi quyết định**. Bổ sung 27/12/2026 (§4.7 mục 10–13: đối chiếu che giá trị của DEV-FIX-067; §4.10 mới: phạm vi manifest nghiệm thu gồm `scripts\` và dữ liệu test, F-033-08, QS-43-6): **APPROVED 27/12/2026** (điều phối viên duyệt theo ủy quyền Project Owner; §4.10 đã thực hiện ở TASK-049, nghiệm thu 27/12/2026, tag `accept/TASK-049`). |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. Bổ sung 26/12/2026 (§4.1 `preloadEnabled`; §4.7 mục 7–9 lỗi mã 1 và che giá trị, BUG-060; §9 mục 12): **Đề xuất**. Sửa 27/12/2026 (§4.2, §9 mục 4: IIS trả **413.1** cho yêu cầu > 30.000.000 B, F-033-06): sửa lỗi văn bản, **không đổi quyết định**. Bổ sung 27/12/2026 (§4.7 mục 10–13: đối chiếu che giá trị của DEV-FIX-067; §4.10 mới: phạm vi manifest nghiệm thu gồm `scripts\` và dữ liệu test, F-033-08, QS-43-6): **APPROVED 27/12/2026** (điều phối viên duyệt theo ủy quyền Project Owner; §4.10 đã thực hiện ở TASK-049, nghiệm thu 27/12/2026, tag `accept/TASK-049`). Sửa 27/12/2026 sau DEV-FIX-073 và DEV-FIX-076 (§4.7 mục 7, 12, 14: khớp hành vi hiện tại, QS-073-2): làm rõ, **Đề xuất**. §4.7 mục 15 (gợi ý theo mã lỗi SQLite, QS-076-1): **Đề xuất**, chưa quyết định. |
 | Ngày đề xuất | 06/12/2026; sửa lỗi văn bản 21/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-08, SP-09, SP-10, SP-15 (`TASK-027_Security_Performance_Report.md`); BUG-019; QC-RETEST-027B §9 (IIS/limits NOT VERIFIED); DEV-FIX-027B §3.3 (bảng giới hạn theo tầng); bản nháp `docs/operations/deployment.md`, `docs/operations/backup-restore.md`. Sửa lỗi 21/12/2026: SR-032-06, SR-032-10 (`Security_Review_TASK-032.md`); QC-RETEST-032 §3.6, §6 mục 3 |
@@ -204,7 +204,11 @@ Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo
 
 **Bổ sung 26/12/2026 (sau DEV-FIX-057; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner): lỗi không lường trước (mã 1) và việc che giá trị (BUG-060).**
 
-7. **Lỗi mã 1** (ngoại lệ không thuộc nhóm đã phân loại) của `create-admin`, `recompute-study-status` và `MSA.Backup`: câu chính tiếng Việt chung nêu thao tác và việc phải làm (ví dụ "Lệnh recompute-study-status gặp lỗi không lường trước. Không có thay đổi nào được ghi. Gửi dòng này cho bộ phận phát triển."), rồi `(Chi tiết: <Kiểu>: <e.Message>)`. Chi tiết **phải đi qua cùng bộ che** với thông điệp cấu hình (`CommandHostFailure.Mask` hoặc tương đương dùng chung), không in nguyên văn. Hiện mã 1 của `AdminCommand`/`RecomputeStatusCommand` in `e.Message` nguyên văn (DEV-FIX-057 §6): chưa thấy lộ bí mật trong 46 ca QC, nhưng là khoảng trống của mục 4.
+7. **Lỗi mã 1** (ngoại lệ không thuộc nhóm đã phân loại) của `create-admin` và `recompute-study-status`: câu chính tiếng Việt cố định nêu **thao tác** hỏng, rồi `(Chi tiết: <Kiểu>: <e.Message đã che>)`, tất cả trên một dòng. Chi tiết **phải đi qua cùng bộ che** với thông điệp cấu hình, không in nguyên văn.
+   - `create-admin`: `Không tạo được tài khoản Quản trị (Chi tiết: …).`
+   - `recompute-study-status`: `Không tính lại được trạng thái Study (Chi tiết: …).`
+
+   Câu chính của mã 1 **không** bắt buộc nêu việc phải làm (ngoại lệ của mục 1), vì nguyên nhân chưa được phân loại. Việc phải làm theo từng nguyên nhân nằm ở `deployment.md` §6.5.2. *(Sửa 27/12/2026, QS-073-2: bản trước đòi câu chính nêu việc phải làm, trái với mục 12(b) "câu chính không đổi". `MSA.Backup`: xem mục 14.)*
 8. **Phân loại giá trị khi che.** (a) **Bí mật** (mật khẩu, `MSA_ADMIN_PASSWORD`, `Password=`/`Pwd=` trong chuỗi kết nối, giá trị của tham số có tên chứa `password`/`secret`/`key`): **không bao giờ** xuất hiện, dù đến từ dòng lệnh, biến môi trường hay tệp cấu hình. Đây là yêu cầu cứng, có test. (b) **Giá trị không bí mật** (đường dẫn, mức log, số): được phép xuất hiện trong phần "(Chi tiết: …)" (mục 4 đã cho phép đường dẫn); che chúng là nỗ lực tốt nhất, không bắt buộc. (c) **Tên khóa và câu quy tắc** trong câu chính **không bao giờ** bị che (H13 của BUG-060 là lỗi thật, dù S4).
 9. Hướng xử lý BUG-060 theo mục 8: sửa phần (c) — chỉ thay giá trị ngoài phần `'khóa'`, hoặc che theo vị trí (đoạn trong nháy đơn sau `=`); **không** bắt buộc che giá trị không bí mật đến từ biến môi trường hay đường dẫn chuẩn hóa (S40, S51, S53). Quyết định (3) ngày 26/12/2026 ("che cả giá trị không bí mật") vì vậy áp cho **câu chính** do ứng dụng sinh; phần chi tiết .NET theo mục 8(b). security-devops/technical-writer sửa `deployment.md` §6.5.2 cho khớp ("Giá trị trong câu chính được thay bằng `'…'`; phần chi tiết có thể chứa đường dẫn hoặc giá trị không bí mật, không bao giờ chứa mật khẩu"). Mục 7 và 9 gộp vào lần sửa dòng lệnh kế tiếp (cùng BUG-060, QS-14), không mở DEV-FIX riêng.
 
@@ -217,14 +221,62 @@ Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo
     - `DirectoryNotFoundException` và lỗi nạp tệp cấu hình chỉ in `(Chi tiết: <Kiểu>: không in đường dẫn)` hoặc `(… không in tên tệp)`.
 
     Cách làm này **phù hợp** mục 4 và 8: mục 8(b) *cho phép* giá trị không bí mật xuất hiện, không *bắt buộc* phải hiện. Đổi lại, phần chi tiết ít thông tin chẩn đoán hơn. Mục 1 vẫn đạt, vì câu chính nêu thao tác, tên khóa và việc phải làm. Từ nay mục 2 được đọc là: chi tiết là `e.Message` **sau khi qua bộ che**; tiếng Anh hoặc ngôn ngữ của Windows vẫn được phép. Mục 6 giữ nguyên: test khẳng định câu chính, mã thoát và việc chuỗi thử bí mật không xuất hiện, không khẳng định phần còn lại của `e.Message`.
-12. **Còn mở:**
-    - (a) **BUG-074** (S4, giao DEV-FIX-073): giá trị có từ hai dấu nháy đơn trở lên lộ đoạn giữa trong "(Chi tiết: …)". Đây là khoảng hở của nỗ lực 8(b). Trong các ca QC, yêu cầu cứng 8(a) vẫn giữ: mật khẩu, `Password=` và đối số vị trí không lộ. Tiêu chí sửa: đoạn giữa trong ví dụ của QC (`"ab'Lo-Secret-Part'cd"`) không xuất hiện; H13 và ma trận 118 ca vẫn đạt.
-    - (b) **Mục 7 chưa làm.** Đọc mã ngày 27/12/2026: mã 1 của `create-admin` (`"Không tạo được tài khoản Quản trị: " + e.Message`) và của `recompute-study-status` (`LogText.Escape(e.Message)`) vẫn in `e.Message` không qua bộ che. Đề xuất: gộp vào DEV-FIX-073 nếu điều phối viên đồng ý mở rộng phạm vi (cùng `CommandHostFailure`, cùng loại thay đổi); nếu không đồng ý thì làm ở lần sửa dòng lệnh kế tiếp. Tiêu chí:
+12. **Việc còn mở lúc đối chiếu DEV-FIX-067. Cả ba đã xong** ở DEV-FIX-073 và DEV-FIX-076 (nghiệm thu 27/12/2026). Nội dung dưới đây giữ để đối chiếu; hành vi hiện tại ở mục 14.
+    - (a) *Đã xong, DEV-FIX-073.* **BUG-074** (S4, giao DEV-FIX-073): giá trị có từ hai dấu nháy đơn trở lên lộ đoạn giữa trong "(Chi tiết: …)". Đây là khoảng hở của nỗ lực 8(b). Trong các ca QC, yêu cầu cứng 8(a) vẫn giữ: mật khẩu, `Password=` và đối số vị trí không lộ. Tiêu chí sửa: đoạn giữa trong ví dụ của QC (`"ab'Lo-Secret-Part'cd"`) không xuất hiện; H13 và ma trận 118 ca vẫn đạt.
+    - (b) *Đã xong, DEV-FIX-073; lỗi mở và migrate CSDL của `create-admin` (BUG-076) xong ở DEV-FIX-076.* **Mục 7 chưa làm** (lúc đó). Đọc mã ngày 27/12/2026, trước DEV-FIX-073: mã 1 của `create-admin` (`"Không tạo được tài khoản Quản trị: " + e.Message`) và của `recompute-study-status` (`LogText.Escape(e.Message)`) vẫn in `e.Message` không qua bộ che. Đề xuất: gộp vào DEV-FIX-073 nếu điều phối viên đồng ý mở rộng phạm vi (cùng `CommandHostFailure`, cùng loại thay đổi); nếu không đồng ý thì làm ở lần sửa dòng lệnh kế tiếp. Tiêu chí:
       - ngoại lệ mã 1 có `e.Message` chứa chuỗi kết nối có `Password=…`, giá trị dòng lệnh hoặc giá trị biến môi trường của khóa được chấp nhận → các giá trị đó không xuất hiện;
       - câu chính tiếng Việt, mã thoát 1 và định dạng một dòng không đổi;
       - dạng thông điệp theo mục 7: `(Chi tiết: <Kiểu>: <e.Message đã che>)`.
-    - (c) **Mục 5 (một dòng) cho `MSA.Backup`:** DEV-FIX-067 thêm thông điệp mới (BUG-045) nhưng chưa có test về ký tự xuống dòng trong `e.Message`. QC kiểm ở lần sửa `MSA.Backup` kế tiếp.
+    - (c) *Đã xong, DEV-FIX-076 (QS-073-5).* **Mục 5 (một dòng) cho `MSA.Backup`:** DEV-FIX-067 thêm thông điệp mới (BUG-045) nhưng chưa có test về ký tự xuống dòng trong `e.Message`. QC kiểm ở lần sửa `MSA.Backup` kế tiếp.
 13. **Lỗi khởi động web với cấu hình sai** (ngoại lệ chưa bắt, mã `0xE0434352`, QC-DEV-FIX-067 §6) **không** thuộc §4.7, vì §4.7 chỉ áp cho lệnh một lần và `MSA.Backup`. Giữ hành vi TASK-032: dừng ngay, thông điệp nêu tên khóa. Riêng lỗi không tạo được thư mục CSDL (BUG-067) nay đã theo mục 1 và 5: một dòng tiếng Việt trên stderr, log Critical, mã 1 (`deployment.md` §4).
+
+**Bổ sung 27/12/2026 (sau DEV-FIX-073 và DEV-FIX-076).**
+
+14. **Hành vi hiện tại** (đọc mã `99cb088`; QC-DEV-FIX-076: ma trận lệnh 151/151, bộ che 239 ca, 0 lộ). Làm rõ, không đổi quyết định; chấp nhận 27/12/2026 (điều phối viên theo ủy quyền Project Owner), cùng mục 7 và 12.
+    - **Mã 1 của hai lệnh một lần** theo mục 7. Với `create-admin`, lỗi mở, migrate hoặc chuyển WAL cũng ra mã 1 trên một dòng, không còn stack trace (BUG-076). Khởi động web giữ hành vi của mục 13.
+    - **Bộ che**, thêm vào mục 11: đoạn trong nháy dạng tên khóa hay tên kiểu chỉ được giữ khi đứng riêng **và** không chứa bí mật nhóm 8(a), so không phân biệt hoa thường (BUG-077, QS-073-1).
+    - **Log EF Core trên console:** lệnh một lần tắt mọi log `Microsoft.EntityFrameworkCore` trên console. Trước đó, khi lưu CSDL lỗi, stdout có stack trace và văn bản lỗi SQLite chưa qua bộ che, có thể chứa mật khẩu. Log khác của ứng dụng trên console, log tệp và Windows Event Log giữ nguyên. Log tệp và Event Log **không** qua bộ che của lệnh, nên phải xem lại nội dung trước khi gửi ra ngoài bộ phận IT.
+    - **`MSA.Backup`:** mỗi thông điệp lỗi một dòng, nhưng `e.Message` **không** qua bộ che. Chấp nhận: công cụ chỉ nhận đường dẫn tệp và tùy chọn, không nhận chuỗi kết nối hay mật khẩu, và đường dẫn được phép xuất hiện (mục 4). Nếu sau này công cụ nhận bí mật thì phải dùng bộ che.
+15. **QS-076-1: người vận hành không biết nguyên nhân lỗi SQLite. CHẤP NHẬN phương án P3 27/12/2026 (điều phối viên theo ủy quyền Project Owner); chưa có TASK, chưa có trong mã.**
+
+    **Vấn đề.** Chi tiết hiện là `SqliteException: SQLite Error 26: '…'`, chỉ còn mã số. Tệp CSDL đã có ở dòng `CSDL:` trên stdout, nên phần thiếu là *nguyên nhân*. QC đề xuất giữ các câu lỗi chuẩn của SQLite.
+
+    **Rủi ro lộ mật khẩu.** Đoạn trong nháy không phải lúc nào cũng là câu chuẩn. `Microsoft.Data.Sqlite` thường lấy nguyên văn lỗi của kết nối (`sqlite3_errmsg`). Văn bản này có thể chứa thông điệp `RAISE` của trigger, tên bảng, tên cột hay một phần câu SQL. Ca M06, M07 của QC cho thấy trigger đưa được mật khẩu Quản trị vào đúng vị trí đó.
+
+    | | Cách | Đánh giá |
+    |---|---|---|
+    | P0 | Giữ nguyên | Không rủi ro mới. Người vận hành phải tra mã; `deployment.md` §6.5.2 đã có bảng tra |
+    | P1 | Giữ mọi văn bản sau `SQLite Error N:` | **Loại.** Lộ mật khẩu như ca M06, M07 |
+    | P2 | Giữ đoạn trong nháy khi trùng **hoàn toàn** một câu trong danh sách cố định | An toàn nếu so trùng cả đoạn và vẫn che khi đoạn chứa bí mật. Nhược: thêm ngoại lệ vào bộ che, phụ thuộc câu chữ của SQLite, kết quả là tiếng Anh |
+    | **P3** | Bộ che không đổi. Thêm một câu gợi ý tiếng Việt là **hằng số trong mã**, chọn chỉ theo **mã số** `SqliteErrorCode` | Không văn bản nào của SQLite được in thêm. Nêu được nguyên nhân và việc phải làm. Dùng được cả khi `SqliteException` nằm trong `DbUpdateException` |
+
+    **Khuyến nghị: P3; không giữ văn bản của SQLite.** Câu chính và phần chi tiết giữ nguyên, gợi ý đứng cuối dòng:
+
+    `Không tạo được tài khoản Quản trị (Chi tiết: SqliteException: SQLite Error 26: '…'.). Gợi ý: tệp ở dòng "CSDL:" không phải CSDL SQLite; kiểm lại đường dẫn.`
+
+    | Mã | Gợi ý (developer chỉnh câu chữ) |
+    |---|---|
+    | 5, 6 | CSDL đang bị khóa; dừng ứng dụng và công cụ khác đang mở tệp rồi chạy lại |
+    | 8 | CSDL chỉ đọc; kiểm quyền ghi và `Mode=` trong chuỗi kết nối |
+    | 10, 13 | Lỗi đọc/ghi ổ đĩa hoặc đầy ổ; kiểm ổ đĩa |
+    | 11 | Tệp CSDL hỏng; không sửa tay, khôi phục theo `backup-restore.md` |
+    | 14 | Không mở được tệp; kiểm đường dẫn và quyền |
+    | 19 | CSDL từ chối ghi do ràng buộc hoặc trigger; báo bộ phận phát triển |
+    | 26 | Tệp không phải CSDL SQLite; kiểm đường dẫn |
+    | Mã khác | Không có gợi ý, dòng lỗi như hiện nay |
+
+    **Phạm vi:** mã 1 của `create-admin` và `recompute-study-status`. Không đổi khởi động web, `MSA.Backup`, mã thoát hay `CommandHostFailure.Mask`. Rollback: bỏ câu gợi ý.
+
+    **Tiêu chí test:**
+    1. Tiến trình thật, năm ca đã có của QC (mã 26, 14, 11, 5, 8): mã thoát 1, đúng một dòng stderr, phần đầu dòng như hiện nay, có đúng gợi ý, đoạn trong nháy vẫn là `'…'`.
+    2. Trigger `RAISE(ABORT, …)` chứa mật khẩu, và chứa một câu chuẩn ghép với mật khẩu (`file is not a database <mật khẩu>`): mật khẩu không xuất hiện ở stdout và stderr; gợi ý theo mã 19, không theo văn bản.
+    3. `DbUpdateException` bọc `SqliteException`: có gợi ý theo mã; văn bản của ngoại lệ bên trong không xuất hiện.
+    4. Bí mật nhóm 8(a) trùng một phần câu gợi ý: bỏ cả câu gợi ý, bí mật không xuất hiện.
+    5. Mã ngoài bảng: dòng lỗi trùng từng ký tự với hiện nay.
+    6. Bộ che 239 ca và ma trận 151 ca của QC: không ca nào lộ. Kỳ vọng chỉ đổi ở phần gợi ý thêm vào.
+    7. Đột biến phải bị bắt: chọn gợi ý theo `e.Message`; in văn bản SQLite; bỏ kiểm ở tiêu chí 4.
+
+    Mức S4. Gộp vào lần sửa dòng lệnh kế tiếp, không gộp TASK-045 vì khác chủ đề. NOT VERIFIED: năm mã 5, 8, 11, 14, 26 đã có bằng chứng của QC; các mã 6, 10, 13 chưa tái hiện trên lệnh thật.
 
 ### 4.8 Quy trình phát hành và rollback
 
@@ -393,6 +445,8 @@ Giả định: có một máy chủ Windows Server 2019+ trong LAN nhà máy, �
 | 27/12/2026 | solution-architect | §4.7 mục 10–13 | Đối chiếu cách che giá trị của DEV-FIX-067 với mục 1–9. Còn mở: BUG-074, mục 7 (mã 1 chưa qua bộ che), mục 5 cho `MSA.Backup` | Làm rõ, Đề xuất | `DEV-FIX-067_Development_Report.md` §2.6, §6 Q4; QC-DEV-FIX-067 §3, §4; `DEV-FIX-067_Nghiem_thu.md` |
 | 27/12/2026 | solution-architect | §4.10 (mới) | Phạm vi manifest `TASK-049` thêm `scripts\`, `*.json` của test và tools, `Fixtures\`, `.gitattributes`/`.gitignore`; kế hoạch chuyển tiếp baseline | Bổ sung, Đề xuất | F-033-08 (`TASK-033_Development_Report.md`, bảng phát hiện); QS-43-6 (QC-TASK-043 §10) |
 | 27/12/2026 | solution-architect | Bảng trạng thái | Ghi các bổ sung ngày 27/12/2026 | Ghi chú | |
+| 27/12/2026 | solution-architect | §4.7 mục 7, 12, 14 | Bỏ mâu thuẫn giữa mục 7 và 12(b): câu chính của mã 1 nêu thao tác, việc phải làm nằm ở `deployment.md`. Ghi mục 12(a)–(c) đã xong. Mục 14: hành vi sau DEV-FIX-073 và DEV-FIX-076, gồm tắt log EF Core trên console | Làm rõ; chấp nhận 27/12/2026 (điều phối viên theo ủy quyền Project Owner) | QS-073-2 (QC-DEV-FIX-073); QC-DEV-FIX-076 §2, §5 |
+| 27/12/2026 | solution-architect | §4.7 mục 15 | Gợi ý tiếng Việt theo mã lỗi SQLite; không giữ văn bản lỗi SQLite | Chấp nhận P3 27/12/2026 (điều phối viên theo ủy quyền Project Owner) | QS-076-1 (QC-DEV-FIX-076 §7) |
 | 21/12/2026 | developer (TASK-040) | Bảng trạng thái | Chép vào repo; ghi nhận bản sửa lỗi văn bản và APPROVED bổ sung §4.7/§9 mục 11 theo quyết định điều phối viên 21/12/2026 (lệnh Project Owner 17/12/2026) | Ghi chú | `TASK-027_Quyet_dinh_Project_Owner.md`, dòng 21/12/2026 mở TASK-040 |
 
 Các sửa đổi ngày 21/12/2026 không đổi quyết định nào đã APPROVED, không đổi mã hay cấu hình mặc định, và không cần TASK phát triển. Developer chép tệp này vào `docs/architecture/` trong task kế tiếp. Manifest đổi vì tệp `.md` dưới `docs/` thuộc phạm vi manifest.

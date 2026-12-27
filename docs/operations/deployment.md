@@ -433,10 +433,11 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   - **Thông điệp lỗi không in giá trị** (DEV-FIX-057, BUG-058; ADR-004 §4.7 mục 4): thông điệp lỗi dòng lệnh chỉ nêu tên tham số hoặc khóa (phần trước `=`), không in
     giá trị (mật khẩu, chuỗi kết nối). Đối số không có tiền tố `--` được nêu theo vị trí và độ dài, ví dụ
     `Tham số không hợp lệ: đối số thứ 6 không có tiền tố -- (17 ký tự, không in nội dung vì có thể là mật khẩu).`; đối số dạng `tên=giá trị` thì chỉ in `tên=…`.
-    Từ DEV-FIX-067 (BUG-060, QS-14), giá trị được che **theo vị trí** (ADR-004 §4.7 mục 8–11):
+    Từ DEV-FIX-067 (BUG-060, QS-14), giá trị được che **theo vị trí** (ADR-004 §4.7 mục 8–11, 14):
     - **Câu chính** do ứng dụng sinh: giá trị luôn hiện thành `'khóa' = '…'` hoặc `'khóa' (…)`. Tên khóa và câu quy tắc giữ nguyên, không bao giờ bị che một phần.
     - **Phần chi tiết .NET** (`(Chi tiết: <Kiểu>: …)`, sau câu chính), che theo thứ tự:
       1. Mọi đoạn trong nháy đơn thành `'…'`, trừ tên khóa được chấp nhận của lệnh, đường dẫn khóa đứng sau `at` và tên kiểu `System.*`.
+         Ba loại này cũng bị che khi chứa mật khẩu đã biết hoặc dính liền phần khác của một giá trị (DEV-FIX-076).
       2. Ngoài nháy, các giá trị đã biết bị thay: giá trị trên dòng lệnh, giá trị biến môi trường của các khóa được chấp nhận, đường dẫn đầy đủ đã chuẩn hóa, `MSA_ADMIN_PASSWORD`, mật khẩu trong chuỗi kết nối.
       3. `Password=`/`Pwd=` luôn bị che.
     - **Thư mục hoặc tệp không có** (`DirectoryNotFoundException`, lỗi nạp tệp cấu hình): chỉ in `(Chi tiết: DirectoryNotFoundException: không in đường dẫn)` hoặc
@@ -444,9 +445,11 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
 
     Vì vậy phần chi tiết thường **không còn** đường dẫn hay giá trị. Khi chẩn đoán, đối chiếu theo tên khóa trong câu chính. Phần chi tiết không bao giờ chứa mật khẩu.
 
-    Hạn chế đã biết:
-    - BUG-074 (S4, sửa ở DEV-FIX-073): giá trị có từ hai dấu nháy đơn trở lên có thể lộ đoạn giữa trong phần chi tiết. Mật khẩu và `Password=` không lộ.
-    - Lỗi mã 1 (không lường trước) của `create-admin` và `recompute-study-status` chưa đi qua bộ che (ADR-004 §4.7 mục 7 và mục 12(b), còn mở).
+    Quy tắc che áp cho cả lỗi mã 2 (cấu hình) và lỗi mã 1 (không lường trước) của `create-admin` và `recompute-study-status` (DEV-FIX-073, DEV-FIX-076).
+    Văn bản lỗi SQLite trong nháy cũng bị che, chỉ còn mã số, ví dụ `SQLite Error 26: '…'`. Tra mã ở phần "Mã thoát" bên dưới.
+
+    **Log EF Core** (DEV-FIX-076): hai lệnh này không in log `Microsoft.EntityFrameworkCore` ra console. Log khác của ứng dụng vẫn ra stdout.
+    Log tệp (nếu cấu hình) và Windows Event Log vẫn nhận lỗi EF Core, **không qua bộ che**: xem lại nội dung trước khi gửi ra ngoài bộ phận IT.
 
     Ứng dụng **không** nhận mật khẩu trên dòng lệnh (`--password` → mã 2).
   - Khóa ứng dụng khác (`Authentication:*`, `RateLimiting:*`, `Kestrel:*`, `Reports:*`, `Hsts:*`, `Cookies:*`, `AllowedHosts`…) không ảnh hưởng tới lệnh nên không được nhận trên dòng lệnh của lệnh;
@@ -481,7 +484,19 @@ dotnet MSA.Analyzer.Web.dll create-admin --username <tên> [--display-name "<tê
   - `2`: tham số, giá trị cấu hình (DEV-FIX-057) hoặc mật khẩu không hợp lệ; mật khẩu nhập lại không khớp; tên đăng nhập đã tồn tại.
   - `1`, một trong hai trường hợp:
     - không tạo được thư mục CSDL: câu "Không tạo được thư mục CSDL …", giống khi khởi động web (mục 4; DEV-FIX-067);
-    - lỗi không lường trước, ví dụ không mở được CSDL: câu chính tiếng Việt "Không tạo được tài khoản Quản trị: …", tiếp theo là `e.Message` của .NET. Phần này **chưa qua bộ che** (ADR-004 §4.7 mục 12(b)).
+    - lỗi không lường trước, gồm lỗi khi mở, migrate hay ghi CSDL (DEV-FIX-073, DEV-FIX-076): một dòng trên stderr, không stack trace,
+      `Không tạo được tài khoản Quản trị (Chi tiết: <Kiểu>: <chi tiết đã che>).` Tệp CSDL là tệp ở dòng `CSDL:` trên stdout. Việc cần làm theo chi tiết:
+
+      | Chi tiết | Nguyên nhân | Việc cần làm |
+      |---|---|---|
+      | `SQLite Error 5` | Tiến trình khác đang khóa CSDL | Dừng App Pool và công cụ khác đang mở tệp, rồi chạy lại |
+      | `SQLite Error 8` | CSDL mở ở chế độ chỉ đọc | Bỏ `Mode=ReadOnly` trong chuỗi kết nối; kiểm quyền ghi trên tệp và thư mục |
+      | `SQLite Error 11` | Tệp CSDL hỏng | Không sửa tay. Khôi phục theo [backup-restore.md](backup-restore.md) §5 |
+      | `SQLite Error 14` | Không mở được tệp, ví dụ đường dẫn là thư mục | Kiểm đường dẫn và quyền |
+      | `SQLite Error 26` | Tệp không phải CSDL SQLite | Kiểm đường dẫn |
+      | `InvalidOperationException: You specified a password…` | Chuỗi kết nối có `Password=`; ứng dụng không hỗ trợ CSDL mã hóa | Bỏ `Password=` |
+      | `DbUpdateException` | Mở được CSDL nhưng không ghi được tài khoản | Chạy lại với `--Logging:File:Path "<tệp log>"`, rồi gửi lỗi trong log cho bộ phận phát triển (log không qua bộ che) |
+      | Khác | Chưa phân loại | Gửi nguyên dòng lỗi cho bộ phận phát triển |
 - **Script:** `Deploy-MsaRelease.ps1 -CreateAdminUserName … [-CreateAdminDisplayName …]` chạy lệnh này đúng lúc (App Pool đã dừng, sau khi đổi `current`), truyền
   `--environment Production` và chuỗi kết nối, mật khẩu qua stdin (hỏi bằng `Read-Host -AsSecureString` hoặc tham số `SecureString`; không đặt
   `MSA_ADMIN_PASSWORD`, che trong nhật ký) ([runbook-trien-khai.md](runbook-trien-khai.md) §5). Diễn tập TASK-033: mã 0 sau 2,1 s trên CSDL 105 MB bản 6 migration.
@@ -546,7 +561,7 @@ dotnet MSA.Analyzer.Web.dll recompute-study-status --environment Production --Co
   Không đổi dữ liệu đo, run, báo cáo, token chống ghi đè, ngày cập nhật. Không có `--yes` thì lệnh hỏi "Gõ CO để tiếp tục"; trả lời khác → mã 2, không ghi.
 - `--apply` **từ chối** (mã 2) khi ứng dụng còn chạy trên CSDL này (đọc tệp dấu vết `<tên CSDL>.instance`, cùng quy tắc với `MSA.Backup restore`, mục 6.1).
 - CSDL chưa nâng cấp lên phiên bản này → mã 2, thông điệp "CSDL chưa được nâng cấp lên phiên bản này. Khởi động ứng dụng một lần (hoặc chạy create-admin) rồi chạy lại."
-- **Mã thoát:** `0` thành công (kể cả không có gì để đổi); `2` tham số sai, giá trị cấu hình sai (DEV-FIX-057, mục 6.5.2), không có tệp CSDL, chưa nâng cấp, ứng dụng còn chạy, không xác nhận; `1` lỗi khác (câu tiếng Việt kèm chi tiết .NET trong ngoặc).
+- **Mã thoát:** `0` thành công (kể cả không có gì để đổi); `2` tham số sai, giá trị cấu hình sai (DEV-FIX-057, mục 6.5.2), không có tệp CSDL, chưa nâng cấp, ứng dụng còn chạy, không xác nhận; `1` lỗi khác: một dòng `Không tính lại được trạng thái Study (Chi tiết: <Kiểu>: <chi tiết đã che>).`, tra mã SQLite ở bảng của mục 6.5.2.
 - Chạy lại lần hai: 0 Study đổi (lũy đẳng).
 
 Trình tự:

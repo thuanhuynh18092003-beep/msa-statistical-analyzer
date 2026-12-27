@@ -184,11 +184,11 @@ Trạng thái hiện tại của run = `Action` của dòng có `Sequence` lớn
 |---|---|
 | `Id`, `StudyId`, `GrrRunId?`, `ArrRunId?` | |
 | `LookupCode` | TEXT 26 `[A-Z2-7]`, chữ hoa, **duy nhất** |
-| `DisplayNumber` | `QR-yyyyMMdd-nnnn`; chỉ mục **không** duy nhất ([OPS] Q3) |
+| `DisplayNumber` | Số tem in trên tem, `QR-yyyyMMdd-nnnn`; chỉ mục **không** duy nhất ([OPS] Q3). Chỉ nằm ở cột này, không nằm trong `ContentJson`: phần đếm `nnnn` chỉ biết trong giao dịch ghi (§29.1), còn `ContentJson` dựng trước giao dịch. Bất biến nhờ trigger §28. `yyyyMMdd` là ngày phê duyệt theo giờ địa phương máy chủ (§30.4) |
 | `ApprovalEventId` | FK `QrApprovalEvents` (dòng `Approved`) |
 | `EligibilityDecisionId` | FK; quyết định tại lúc tạo tem |
 | `Outcome`, `ResultText` | `Eligible`/`RequiresConditionalApproval`; chữ kết luận đã in |
-| `ContentJson` | ≤ 2 KB: bản chụp mọi trường in trên tem ([SPEC] §4.2) sau khi lọc ký tự |
+| `ContentJson` | ≤ 2 KB: bản chụp các trường chữ in trên tem ([SPEC] §4.2) sau khi lọc ký tự, **trừ số tem** (cột `DisplayNumber`) và nội dung QR (cột `QrPayload`, §27.1) *(sửa 27/12/2026)* |
 | `TemplateVersion` | Ví dụ `zpl-v1`; mẫu cố định trong mã, có phiên bản |
 | `SupersedesLabelId?` | FK self; **duy nhất khi khác null** (mỗi tem bị thay thế tối đa một lần) |
 | `CreatedAtUtc`, `CreatedByUserId?` | |
@@ -400,6 +400,9 @@ Câu hỏi riêng của bản chi tiết (ngoài [SPEC] §10): **PO-QR-26** ch�
 |---|---|---|---|---|
 | 26/12/2026 | solution-architect | Bảng trạng thái, §1 (ghi chú), §2 (ghi chú), §12–§25 (mới) | Bản chi tiết TASK-038 bước 2: lược đồ, trigger, trạng thái, worker, giao thức, thư viện QR, migration, rollback, chia TASK, xử lý Q9. §1–§11 giữ nguyên, chỉ thêm ghi chú | Bổ sung, Đề xuất |
 | 26/12/2026 | solution-architect | Bảng trạng thái, bảng đầu Phần B, tiêu đề §14.5–§14.7, §17–§24, Phần C §26–§33 (mới) | Theo quyết định Project Owner 26/12/2026: bản đầu là tem web/PDF. Phần C chấp nhận; các mục in trực tiếp của Phần B hoãn sang giai đoạn sau. Lược đồ bản đầu 5 bảng chỉ thêm, 15 trigger, migration `AddQrLabels`; chia lại TASK-043..047, TASK-048 (in trực tiếp) giai đoạn sau | Sửa, Chấp nhận (Phần C) |
+| 27/12/2026 | solution-architect | §14.3, §27.1 | Số tem nằm ở cột `DisplayNumber`, không nằm trong `ContentJson` (QC-TASK-044 §5 mục 1) | Sửa câu chữ, không đổi lược đồ |
+| 27/12/2026 | solution-architect | §30.4 (mới) | OBS-5: hai ngày dùng giờ địa phương máy chủ, có nhãn múi giờ. Nhãn lưu trong `ContentJson` | Quyết định của điều phối viên theo ủy quyền Project Owner |
+| 27/12/2026 | solution-architect | §31 | BUG-081: quy tắc `AllowedHosts` khi `Qr:PublicBaseUrl` có cổng khác 443 | Quyết định của điều phối viên theo ủy quyền Project Owner |
 
 ---
 
@@ -435,7 +438,7 @@ Quy ước như §14: khóa `Guid` lưu TEXT; thời gian UTC; FK tới bảng c
 |---|---|---|
 | `QrEligibilityDecisions` | §14.1 | `Stage` chỉ còn `Request`, `Approve`, `Reprint` (kết quả đánh giá lúc mở/tải tem ghi ở `LabelRenderEvents`, không ghi dòng quyết định) |
 | `QrApprovalEvents` | §14.2 | Không đổi |
-| `Labels` | §14.3 | `TemplateVersion` = `web-v1`. Thêm `QrPayload` (TEXT ≤ 200, URL đầy đủ chụp lúc tạo tem; QR mọi lần dựng lại dùng đúng chuỗi này, nên đổi `Qr:PublicBaseUrl` sau này không làm đổi QR của tem đã có). `ApprovalEventId` = lần phê duyệt đang hiệu lực (tem in lại cũng trỏ cùng lần phê duyệt). `ContentJson` theo [SPEC] §4.2, kết luận tiếng Việt có dấu |
+| `Labels` | §14.3 | `TemplateVersion` = `web-v1`. Thêm `QrPayload` (TEXT ≤ 200, URL đầy đủ chụp lúc tạo tem; QR mọi lần dựng lại dùng đúng chuỗi này, nên đổi `Qr:PublicBaseUrl` sau này không làm đổi QR của tem đã có). `ApprovalEventId` = lần phê duyệt đang hiệu lực (tem in lại cũng trỏ cùng lần phê duyệt). `ContentJson` theo [SPEC] §4.2, kết luận tiếng Việt có dấu, không có số tem: trang tem và PDF ghép từ ba cột `ContentJson`, `DisplayNumber`, `QrPayload` |
 | `LabelRevocations` | §14.4 | Không đổi |
 
 ### 27.2 Bảng mới `LabelRenderEvents` (chỉ thêm)
@@ -517,9 +520,35 @@ Sau commit tạo tem và mở/tải tem: một dòng Serilog mức Information (
 - Trang tem trả về trực tiếp từ POST (không chuyển hướng sang GET có mã tem). Tải lại trang làm trình duyệt hỏi gửi lại biểu mẫu; gửi lại là một lần mở mới (kiểm toán, tính giới hạn). Ghi trong hướng dẫn người dùng (technical-writer).
 - PDF: `Content-Disposition: attachment`, tên tệp ASCII an toàn.
 
+### 30.4 Múi giờ của ngày trên tem và trang tra cứu (bổ sung 27/12/2026, OBS-5)
+
+**Quyết định (điều phối viên chấp nhận 27/12/2026 theo ủy quyền Project Owner):** "Ngày phân tích" và "Ngày phê duyệt" trên tem, và khi hiện trên trang tra cứu, cùng dùng **giờ địa phương của máy chủ**, có nhãn múi giờ. Khớp [CRIT] v1.2 §7.1, §7.2.
+
+Hiện trạng (TASK-044): `LabelContentBuilder` đã đổi cả hai ngày và phần `yyyyMMdd` của số tem sang giờ địa phương máy chủ. Nhãn múi giờ chưa có. CSDL vẫn lưu UTC.
+
+Cách làm cho TASK-045 (điều phối viên chấp nhận 27/12/2026):
+1. Thêm nhãn múi giờ (ví dụ `UTC+7`) vào `ContentJson` lúc tạo tem. Không cần migration. Nếu lấy nhãn từ múi giờ máy chủ lúc mở tem, đổi múi giờ máy chủ sẽ làm nhãn của tem cũ sai.
+2. Trang tra cứu (TASK-046) lấy hai ngày và nhãn từ `ContentJson`, không tính lại từ UTC, để luôn trùng chữ trên tem.
+3. Tem tạo bằng bản TASK-044 (chỉ có thể ở CSDL thử, vì `Qr:Enabled=false` mặc định) không có nhãn trong `ContentJson`: phải mở được, không suy đoán nhãn.
+
+Các thời điểm khác (khối "Tem QR", trang tra cứu) giữ UTC, có nhãn "UTC". Tem phê duyệt từ 00:00 đến 06:59 giờ Việt Nam vì vậy có ngày khác ngày UTC trên khối "Tem QR"; hai nhãn múi giờ giải thích chênh lệch này.
+
 ## 31. Cấu hình (thay §20 cho bản đầu)
 
 Danh sách khóa và mặc định: [SPEC] §8. `Qr:Enabled=false` mặc định tới khi có `Qr:PublicBaseUrl` với tên DNS cố định của nhà máy (PO-QR-27, nay không còn chờ máy in). Kiểm lúc khởi động khi `Qr:Enabled=true`: `Qr:PublicBaseUrl`, `Qr:Label:*` và kích thước module QR ([SPEC] §4.4). **Không** thêm khóa `Printing:*` ở bản đầu.
+
+**`AllowedHosts` và cổng (bổ sung 27/12/2026, BUG-081; điều phối viên quyết định theo ủy quyền Project Owner).** Khi `Qr:Enabled=true`, kiểm lúc khởi động:
+
+| `Qr:PublicBaseUrl` | `AllowedHosts` phải có |
+|---|---|
+| Cổng 443 (mặc định) | Mục tên máy chủ **không cổng** |
+| Cổng khác 443 | Mục tên máy chủ **không cổng**, **và** mục `tên:cổng` làm dấu xác nhận |
+
+- Lý do: bộ lọc Host của ASP.NET Core không khớp mục có cổng. QC đo: chỉ có `tên:8443` thì mọi yêu cầu tới tên đó nhận 400; có cả hai mục thì nhận 200. Mục `tên:cổng` không có tác dụng lọc; nó chỉ xác nhận người vận hành cố ý dùng cổng lạ, vì URL đã in trên tem không sửa được.
+- Dấu xác nhận chỉ là mục đúng `tên:cổng`; dạng `*.miền:cổng` không được tính (điều phối viên quyết định 27/12/2026).
+- Thiếu mục nào thì dừng khởi động. Thông điệp nêu tên khóa và **đủ các mục cần có**, không in giá trị.
+- Ví dụ hợp lệ cho `https://msa.nhamay.local:8443`: `AllowedHosts=msa.nhamay.local;msa.nhamay.local:8443`.
+- Mã hiện tại (`99cb088`) chưa theo quy tắc này: `QrOptions.ValidateBaseUrl` bỏ cổng của mục trước khi so tên, nên riêng `tên:cổng` cũng đạt. Sửa ở TASK-045, bắt buộc trước khi bật `Qr:Enabled`.
 
 ## 32. Rollback, rủi ro
 
