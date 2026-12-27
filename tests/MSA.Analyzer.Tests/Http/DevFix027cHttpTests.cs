@@ -80,6 +80,7 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             ["/Pages/Reports/Download.cshtml"] = new($"/Reports/Versions/{version}/Download", Expect.MethodNotAllowed, HttpStatusCode.OK),
             // TASK-045: Qr:Enabled=false (mặc định) → trang tem trả 404; ca bật QR ở Task045.LabelHttpTests.
             ["/Pages/Labels/Label.cshtml"] = new($"/Labels/{Guid.NewGuid()}", Expect.NotFound, HttpStatusCode.NotFound),
+            ["/Pages/Labels/Lookup.cshtml"] = new("/q/ABCDEFGHIJKLMNOPQRSTUV2345", Expect.MethodNotAllowed, HttpStatusCode.NotFound), // TASK-046: mã không có
             // TASK-034
             ["/Pages/Account/Login.cshtml"] = new("/Account/Login", Expect.UnnamedPostHandler, HttpStatusCode.Redirect),
             ["/Pages/Account/Logout.cshtml"] = new("/Account/Logout", Expect.UnnamedPostHandler, HttpStatusCode.OK),

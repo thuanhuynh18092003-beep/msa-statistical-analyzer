@@ -107,7 +107,11 @@ public sealed partial class PermissionDeclarationTests
         // TASK-044 (SPEC-QR-PRINT v1.1 §2): đề nghị/rút = analysis.run; phê duyệt/từ chối = result.approve.
         ["/Pages/GRR/Results.cshtml|OnPostQrApproveAsync"] = Permissions.ResultApprove,
         ["/Pages/GRR/Results.cshtml|OnPostQrRejectAsync"] = Permissions.ResultApprove,
+        // TASK-046: in lại = qr.print; thu hồi tem/phê duyệt = qr.revoke.
+        ["/Pages/GRR/Results.cshtml|OnPostQrReprintAsync"] = Permissions.QrPrint,
         ["/Pages/GRR/Results.cshtml|OnPostQrRequestAsync"] = Permissions.AnalysisRun,
+        ["/Pages/GRR/Results.cshtml|OnPostQrRevokeApprovalAsync"] = Permissions.QrRevoke,
+        ["/Pages/GRR/Results.cshtml|OnPostQrRevokeLabelAsync"] = Permissions.QrRevoke,
         ["/Pages/GRR/Results.cshtml|OnPostQrWithdrawAsync"] = Permissions.AnalysisRun,
         ["/Pages/GRR/Worksheet.cshtml|OnGetAsync"] = Permissions.StudyRead,
         ["/Pages/GRR/Worksheet.cshtml|OnGetExportAsync"] = Permissions.WorksheetExport,
@@ -122,6 +126,8 @@ public sealed partial class PermissionDeclarationTests
         ["/Pages/Labels/Label.cshtml|OnPostOpenAsync"] = Permissions.QrPrint,
         ["/Pages/Labels/Label.cshtml|OnPostPdfA4Async"] = Permissions.QrPrint,
         ["/Pages/Labels/Label.cshtml|OnPostPdfLabelAsync"] = Permissions.QrPrint,
+        // TASK-046: tra cứu tem, mọi vai trò.
+        ["/Pages/Labels/Lookup.cshtml|OnGetAsync"] = Permissions.StudyRead,
         ["/Pages/Index.cshtml|OnGet"] = Permissions.SignedIn, // trang gốc chuyển hướng theo quyền
         ["/Pages/Reports/Download.cshtml|OnGetAsync"] = Permissions.ReportExport,
         ["/Pages/Reports/Index.cshtml|OnGetAsync"] = Permissions.StudyRead,

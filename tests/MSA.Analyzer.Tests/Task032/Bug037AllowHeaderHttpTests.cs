@@ -61,6 +61,7 @@ public sealed class Bug037AllowHeaderHttpTests(WebAppFixture fixture)
             ["/Pages/Reports/Preview.cshtml"] = ($"/Reports/grr/{grr}/{grrRun}", true, false),
             ["/Pages/Reports/Download.cshtml"] = ($"/Reports/Versions/{version}/Download", false, false),
             ["/Pages/Labels/Label.cshtml"] = ($"/Labels/{Guid.NewGuid()}", true, false), // TASK-045
+            ["/Pages/Labels/Lookup.cshtml"] = ("/q/ABCDEFGHIJKLMNOPQRSTUV2345", false, false), // TASK-046
             // TASK-034 (trang quản trị gửi bằng client Quản trị)
             ["/Pages/Account/Login.cshtml"] = ("/Account/Login", true, false),
             ["/Pages/Account/Logout.cshtml"] = ("/Account/Logout", true, false),
