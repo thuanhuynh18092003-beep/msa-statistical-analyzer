@@ -167,7 +167,7 @@ if (-not $SkipPrecheck) {
     else { Pre 'P-03' 'FAIL' 'Thiếu IIS Application Initialization. Máy chủ: Install-WindowsFeature Web-AppInit; Windows 10/11: Enable-WindowsOptionalFeature -Online -FeatureName IIS-ApplicationInit (cần đồng ý của IT)' }
     if (Test-Path -LiteralPath (Join-Path $inet 'modrqflt.dll')) { Pre 'P-04' 'PASS' 'Có Request Filtering (modrqflt.dll)' } else { Pre 'P-04' 'FAIL' 'Thiếu Request Filtering (Web-Filtering)' }
     $ancm = Join-Path $env:ProgramFiles 'IIS\Asp.Net Core Module\V2\aspnetcorev2.dll'
-    if (Test-Path -LiteralPath $ancm) { Pre 'P-05' 'PASS' ("ASP.NET Core Module V2 {0}" -f (Get-Item $ancm).VersionInfo.FileVersion) }
+    if (Test-Path -LiteralPath $ancm) { Pre 'P-05' 'PASS' ("ASP.NET Core Module V2 {0}" -f (Get-Item -LiteralPath $ancm).VersionInfo.FileVersion) }
     else { Pre 'P-05' 'FAIL' 'Thiếu ASP.NET Core Module V2: cài ASP.NET Core 10 Hosting Bundle bản mới nhất (deployment.md §2).' }
     $rt = ''
     try { $rt = (& dotnet --list-runtimes 2>$null) -join "`n" } catch { }

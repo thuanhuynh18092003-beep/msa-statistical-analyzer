@@ -52,6 +52,10 @@ Import-Module (Join-Path $PSScriptRoot 'MsaDeploy.Common.psm1') -Force
 $started = Get-Date
 if (-not $Version) { $Version = [IO.Path]::GetFileNameWithoutExtension($PackageZip) -replace '^MSA-', '' }
 if ($Version -notmatch '^[0-9A-Za-z._-]+$') { throw "Tên phiên bản không hợp lệ: $Version" }
+# QS-49-2: -AppRoot không tồn tại (gõ sai hoặc máy chưa dựng) thì dừng trước khi mở nhật ký, không tạo thư mục nào ở đường dẫn đó.
+if (-not (Test-Path -LiteralPath $AppRoot -PathType Container)) {
+    throw ("Không có thư mục -AppRoot '{0}'. Kiểm lại đường dẫn; máy chủ mới thì chạy Install-MsaIisServer.ps1 trước (runbook-trien-khai.md §4). Chưa thay đổi gì trên máy chủ." -f $AppRoot)
+}
 if (-not $LogFile) { $LogFile = Join-Path $AppRoot ("deploy-logs\deploy-{0}-{1:yyyyMMdd_HHmmss}.log" -f $Version, (Get-Date)) }
 Start-MsaLog -Path $LogFile
 $releases = Join-Path $AppRoot 'releases'
