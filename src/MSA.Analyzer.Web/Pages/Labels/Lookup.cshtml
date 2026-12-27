@@ -31,7 +31,7 @@ else
                         <div>Thu hồi lúc @(view.RevokedAtUtc is { } at ? DisplayFormat.UtcTimestampWithZone(at) : "không rõ"). Lý do: @(string.IsNullOrWhiteSpace(view.RevocationReason) ? "không ghi" : view.RevocationReason)</div>
                         break;
                     case LabelLookupState.Superseded when view.Successor is { } next:
-                        <strong class="@(main ? "fs-4" : "")">Đã thay thế bởi tem <a class="alert-link" id="lookup-successor" asp-page="/Labels/Lookup" asp-route-code="@next.LookupCode">@next.Label.DisplayNumber</a></strong>
+                        <strong class="@(main ? "fs-4" : "")">Đã thay thế bởi tem <a class="alert-link text-decoration-underline" id="lookup-successor" asp-page="/Labels/Lookup" asp-route-code="@next.LookupCode">@next.Label.DisplayNumber</a></strong>
                         break;
                     case LabelLookupState.StudyArchived:
                         <strong class="@(main ? "fs-4" : "")">Nghiên cứu đã lưu trữ</strong>
