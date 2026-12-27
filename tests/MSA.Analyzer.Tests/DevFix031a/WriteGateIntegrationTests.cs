@@ -435,7 +435,11 @@ public sealed class WriteGateIntegrationTests
     public async Task ConcurrentWriters_OnEveryWritePath_AllSucceed_WithoutBusy()
     {
         // Default Timeout=1: không có cổng, 30+ người ghi cùng lúc sẽ gặp "database is locked".
-        await using var database = await GateDb.CreateAsync();
+        // BUG-082: pooling như ứng dụng, và một kết nối giữ mở suốt ca (ClearAllPools của ca khác chạy song song có thể đóng kết nối trong pool), nên
+        // không có lần "đóng kết nối cuối" nào kéo theo checkpoint WAL ngoài cổng. Ca này kiểm việc xếp hàng, không đo tốc độ đĩa. Hạn cổng 15 s giữ nguyên.
+        await using var database = await GateDb.CreateAsync(pooling: true);
+        await using var keeper = new SqliteConnection(database.ConnectionString);
+        await keeper.OpenAsync();
         const int each = 4;
         var grr = new List<(Guid, Guid)>(); var arr = new List<(Guid, Guid)>(); var analysisGrr = new List<(Guid, Guid)>();
         var analysisArr = new List<(Guid, Guid)>(); var reports = new List<(Guid, Guid)>(); var edits = new List<(Guid, Guid)>();
@@ -547,7 +551,7 @@ public sealed class WriteGateIntegrationTests
         Assert.False((await check.ArrReferences.SingleAsync(x => x.StudyId == import.Item1 && x.PartId == 1)).IsAccepted);
         var s = database.Gate.Snapshot();
         Assert.True(s.MaxQueue >= 2, $"Không có tranh chấp cổng (MaxQueue = {s.MaxQueue}).");
-        Assert.Equal(0, s.Timeouts);
+        Assert.Equal((0, 0), (s.Timeouts, s.GuardViolations)); // không ai hết hạn chờ, không lệnh ghi nào ngoài cổng
         database.AssertGateFree();
     }
 

@@ -532,6 +532,9 @@ public sealed class QrApprovalServiceTests
     [InlineData("archive", "approve")]
     [InlineData("data", "request")]
     [InlineData("archive", "request")]
+    // QS-44-4: loại Study bị sửa trực tiếp trong CSDL mà token không đổi.
+    [InlineData("type", "approve")]
+    [InlineData("type", "request")]
     public async Task ChangeBetweenPreparationAndWrite_IsChanged_WritesNothing(string change, string action)
     {
         await using var database = await GateDb.CreateAsync();
@@ -549,6 +552,13 @@ public sealed class QrApprovalServiceTests
             await using var other = database.Context();
             var study = await other.AnalysisStudies.AsNoTracking().SingleAsync(x => x.Id == studyId);
             if (change == "archive") await new StudyService(other).ArchiveAsync(studyId, study.ConcurrencyToken);
+            else if (change == "type")
+            {
+                Assert.Equal(1, await other.ExecuteSqlRawInWriteTransactionAsync($"UPDATE AnalysisStudies SET Type = 'Arr' WHERE Id = '{studyId.ToString().ToUpperInvariant()}'"));
+                var changed = await other.AnalysisStudies.AsNoTracking().SingleAsync(x => x.Id == studyId);
+                Assert.Equal((MSA.Analyzer.Core.Studies.StudyType.Arr, study.ConcurrencyToken, study.AnalysisDataToken, study.AnalysisDataTokenBase),
+                    (changed.Type, changed.ConcurrencyToken, changed.AnalysisDataToken, changed.AnalysisDataTokenBase));
+            }
             else
             {
                 var request = Task031Db.GrrRequest("QR-P3", usl: 20m);
