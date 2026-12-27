@@ -59,11 +59,19 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<AuditFailureThrottle>();
         services.AddScoped<AuditQueryService>();
         // TASK-043 (SPEC-QR-PRINT v1.1 §8, AC-QR-05): tiêu chí tem QR Qr:Criteria:*; cấu hình sai thì dừng khi khởi động (nêu tên khóa,
-        // không in giá trị). Không có khóa nào: mặc định QR-PASS-CRITERIA v1.1. Hàm quyết định thuần, chưa có nơi gọi (TASK-044).
+        // không in giá trị). Không có khóa nào: mặc định QR-PASS-CRITERIA v1.1. Hàm quyết định thuần; nơi gọi: QrApprovalService (TASK-044).
         var qrCriteria = MSA.Analyzer.Core.Qr.QrCriteriaOptions.FromConfiguration(
             configuration.GetSection(MSA.Analyzer.Core.Qr.QrCriteriaOptions.SectionName).AsEnumerable(makePathsRelative: true));
         services.AddSingleton(qrCriteria);
         services.AddSingleton(new MSA.Analyzer.Core.Qr.QrEligibilityService(qrCriteria));
+        // TASK-044 (SPEC-QR-PRINT v1.1 §8, ADR-007 §31, AC-QR-12): Qr:Enabled, Qr:PublicBaseUrl, Qr:Approval:*; sai thì dừng khi khởi động.
+        services.AddSingleton(MSA.Analyzer.Infrastructure.Qr.QrOptions.FromConfiguration(configuration));
+        services.AddSingleton<MSA.Analyzer.Infrastructure.Qr.LabelCodeGenerator>();
+        services.AddScoped(sp => new MSA.Analyzer.Infrastructure.Qr.QrApprovalService(sp.GetRequiredService<AnalyzerDbContext>(),
+            sp.GetRequiredService<MSA.Analyzer.Core.Qr.QrEligibilityService>(), sp.GetRequiredService<MSA.Analyzer.Infrastructure.Qr.QrOptions>(),
+            sp.GetRequiredService<AuditTrail>(), sp.GetRequiredService<AuditLog>(), sp.GetRequiredService<MSA.Analyzer.Infrastructure.Qr.LabelCodeGenerator>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<MSA.Analyzer.Infrastructure.Qr.QrApprovalService>>()));
 
         return services;
     }

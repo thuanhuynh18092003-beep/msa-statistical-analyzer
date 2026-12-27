@@ -67,6 +67,12 @@ public sealed partial class WriteGateHttpTests
     }
 
     /// <summary>Kết nối ngoài ứng dụng giữ khóa ghi; một yêu cầu ghi của ứng dụng lấy cổng rồi chờ khóa đó.</summary>
+    /// <summary>DEV-FIX-076 (BUG-080): dòng log Debug của EF Core (RelationalEventId.TransactionStarting) ghi ngay trước khi bộ chặn giao dịch xin cổng ghi.</summary>
+    private const string BeginTransaction = "Beginning transaction";
+
+    /// <summary>DEV-FIX-076 (BUG-080): bật log Debug giao dịch của EF Core cho tiến trình test (chỉ để có tín hiệu; không đổi hành vi).</summary>
+    private static readonly string[] TransactionLogArgs = ["--Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Transaction", "Debug"];
+
     private sealed class BusyScope : IAsyncDisposable
     {
         private readonly SqliteConnection outsider;
@@ -80,14 +86,24 @@ public sealed partial class WriteGateHttpTests
             Holder = holder;
         }
 
+        /// <remarks>DEV-FIX-076 (BUG-080): trước đây chờ cố định 1,5 s rồi coi như yêu cầu giữ đã lấy cổng; khi thread pool của tiến trình web bị chiếm,
+        /// 1,5 s không đủ. Nay chờ dòng log Debug "Beginning transaction" của EF Core (ghi ngay trước khi bộ chặn giao dịch lấy cổng, cùng luồng; cổng đang
+        /// rảnh nên được cấp đồng bộ) xuất hiện sau mốc — ứng dụng phải chạy với <see cref="TransactionLogArgs"/>.</remarks>
         public static async Task<BusyScope> StartAsync(WebAppProcess app, Func<Task<HttpResponseMessage>> holderRequest)
         {
             var outsider = new SqliteConnection($"Data Source={app.DatabasePath};Pooling=False");
             await outsider.OpenAsync();
             var transaction = (SqliteTransaction)await outsider.BeginTransactionAsync();
+            var mark = app.Log.Length;
             var holder = holderRequest();
-            // Đợi yêu cầu giữ cổng tới bước BEGIN IMMEDIATE (đang chờ khóa SQLite trong lúc giữ cổng).
-            await Task.Delay(1500);
+            // Đợi yêu cầu giữ cổng tới bước BEGIN IMMEDIATE (đang chờ khóa SQLite trong lúc giữ cổng): tín hiệu của máy chủ, hạn mức 2 phút.
+            var deadline = Environment.TickCount64 + 120_000;
+            while (app.Log.IndexOf(BeginTransaction, mark, StringComparison.Ordinal) < 0)
+            {
+                Assert.True(Environment.TickCount64 < deadline && !holder.IsCompleted, "Yêu cầu giữ cổng chưa tới bước bắt đầu giao dịch.");
+                await Task.Delay(50);
+            }
+            await Task.Delay(200);
             Assert.False(holder.IsCompleted, "Yêu cầu giữ cổng đã kết thúc sớm.");
             return new BusyScope(outsider, transaction, holder);
         }
@@ -103,7 +119,12 @@ public sealed partial class WriteGateHttpTests
     [Fact]
     public async Task GateTimeout_OnEveryPage_ShowsBusyMessage_KeepsForm_WritesNothing_ReportIs503()
     {
-        await using var app = await WebAppProcess.StartAsync(["--Database:WriteGate:Enabled", "true", "--Database:WriteGate:TimeoutSeconds", "1"]);
+        // DEV-FIX-076 (BUG-080): "Default Timeout=600" (chỉ ở test) — yêu cầu giữ cổng chờ khóa SQLite suốt khi kết nối ngoài còn giữ, thay vì 30 s mặc định:
+        // khi tiến trình web bị chiếm thread pool, chuỗi yêu cầu bận dưới đây dài hơn 30 s và yêu cầu giữ cổng kết thúc sớm (FAIL giả ở "Holder.IsCompleted").
+        // Hạn chờ cổng của các yêu cầu bị kiểm (1 s) không đổi.
+        using var temp = new Task032.Task032Support.TempDir();
+        await using var app = await WebAppProcess.StartAsync(["--Database:WriteGate:Enabled", "true", "--Database:WriteGate:TimeoutSeconds", "1", .. TransactionLogArgs],
+            $"Data Source={temp.Combine("cong-ghi.db")};Default Timeout=600");
         Guid arrAnalysis, holderStudy, grr, grrImport, analysis, arr, arrImport, edit, archive, reportStudy, reportRun;
         await using (var db = app.CreateDbContext())
         {
@@ -268,7 +289,7 @@ public sealed partial class WriteGateHttpTests
         }
 
         // Khóa ngoài được nhả: yêu cầu giữ cổng hoàn tất (thử lại dự phòng của SQLite), các thao tác thử lại thành công.
-        using (var holder = await holderTask!.WaitAsync(TimeSpan.FromSeconds(40)))
+        using (var holder = await holderTask!.WaitAsync(TimeSpan.FromMinutes(5)))
             Assert.Equal(HttpStatusCode.Redirect, holder.StatusCode);
         Assert.Contains("Hết thời gian chờ cổng ghi", await app.WaitForLogAsync("Hết thời gian chờ cổng ghi"));
         Assert.Contains("tác nhân ngoài cổng ghi", await app.WaitForLogAsync("tác nhân ngoài cổng ghi"));

@@ -201,6 +201,9 @@ public sealed class WriteGuardTests
         // AnalyzerDbContext). Ghi của đăng nhập (đếm sai, khóa) đi qua override SaveChangesAsync của AnalyzerDbContext (cổng tự động).
         // TASK-035 (review 25/12/2026): sự kiện kiểm toán quản trị ghi bằng SaveChangesAsync trong chính giao dịch của thao tác.
         ["MSA.Analyzer.Infrastructure/Identity/UserAdministrationService.cs"] = "BeginWriteTransactionAsync(×6, SaveChangesAsync(×1",
+        // TASK-044 (review 27/12/2026, ADR-007 §29.1): đề nghị/rút/phê duyệt/từ chối tem QR — pha 1 đọc qua AnalysisTransactions.ReadSnapshotAsync,
+        // pha 3 một giao dịch ghi ngắn qua cổng (đọc lại + đếm số tem trong ngày + INSERT); hàm quyết định Core, mã tem, ContentJson dựng trước pha 3.
+        ["MSA.Analyzer.Infrastructure/Qr/QrApprovalService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×1",
         ["MSA.Analyzer.Infrastructure/Services/ArrWorksheetFiles.cs"] =
             "BeginTransaction(deferred×1, BeginWriteTransactionAsync(×1, UseTransactionAsync(×1",
         // TASK-035: lưu/nhập không đổi ô vẫn ghi đúng một sự kiện (SaveChangesAsync chỉ sự kiện) trong cùng giao dịch qua cổng.

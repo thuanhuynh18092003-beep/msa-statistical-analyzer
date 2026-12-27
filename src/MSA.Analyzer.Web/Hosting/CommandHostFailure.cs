@@ -21,6 +21,11 @@ namespace MSA.Analyzer.Web.Hosting;
 /// và giá trị trong mẫu <c>value '…' is not supported</c> / <c>value '…' at '</c> của .NET; đoạn bị che kéo dài tới dấu nháy cuối cùng trước đoạn
 /// được giữ kế tiếp;</item>
 /// <item><see cref="DirectoryNotFoundException"/>, lỗi nạp tệp: không in nội dung chi tiết .NET (chỉ đường dẫn/tên tệp; câu chính đã đủ rõ).</item>
+/// <item>DEV-FIX-076 (BUG-077, ADR-004 §4.7 mục 8(a)): đoạn trong nháy chỉ được giữ khi <b>không chứa</b> (không chỉ "không trùng hệt") bí mật đã biết
+/// — mật khẩu Quản trị, <c>MSA_ADMIN_PASSWORD</c>, mật khẩu trong chuỗi kết nối, chuỗi kết nối thật của lệnh, giá trị của tham số có tên chứa
+/// <c>password</c>/<c>secret</c>/<c>key</c>; so sánh không phân biệt hoa thường; cả đoạn thành <c>'…'</c>. QS-073-1: đoạn dạng khóa/kiểu chỉ được giữ
+/// khi đứng riêng (trước nó là đầu chuỗi, khoảng trắng hoặc <c>( [ "</c>; sau nó là cuối chuỗi, khoảng trắng hoặc dấu câu đứng cuối) — đoạn dính
+/// liền chữ/dấu nháy khác (<c>'System.X'&lt;đoạn&gt;'y'</c>) là một phần của giá trị nên bị che.</item>
 /// </list>
 /// </summary>
 public static partial class CommandHostFailure
@@ -37,7 +42,7 @@ public static partial class CommandHostFailure
     /// <param name="environment">Đọc biến môi trường (để che <c>MSA_ADMIN_PASSWORD</c> và giá trị của các khóa được chấp nhận nếu xuất hiện).</param>
     public static string Describe(ParsedCommandLine parsed, Exception exception, Func<string, string?> environment)
     {
-        var secrets = Secrets(parsed, environment);
+        var (secrets, strict) = Secrets(parsed, environment);
         var name = parsed.Command?.Name ?? "?";
         var raw = exception.Message ?? "";
         string cause;
@@ -45,7 +50,7 @@ public static partial class CommandHostFailure
         if (exception is InvalidOperationException && raw.StartsWith(AppReaderPrefix, StringComparison.Ordinal))
         {
             // Thông điệp của bộ đọc cấu hình trong ứng dụng (DeploymentSettings, SqliteWriteGateOptions…): đã là tiếng Việt, nêu khóa và quy tắc.
-            cause = Mask(raw, secrets).TrimEnd('.');
+            cause = Mask(raw, secrets, strict).TrimEnd('.');
             detail = false;
         }
         else
@@ -67,7 +72,7 @@ public static partial class CommandHostFailure
             {
                 DirectoryNotFoundException => "không in đường dẫn",
                 FileNotFoundException or FileLoadException or BadImageFormatException => "không in tên tệp",
-                _ => Mask(raw, secrets)
+                _ => Mask(raw, secrets, strict)
             };
             message += $" (Chi tiết: {exception.GetType().Name}: {text})";
         }
@@ -79,26 +84,40 @@ public static partial class CommandHostFailure
     /// <c>(Chi tiết: &lt;Kiểu&gt;: &lt;e.Message đã che&gt;)</c>, một dòng. Chi tiết đi qua cùng bộ che với thông điệp cấu hình (<see cref="Mask"/>):
     /// giá trị dòng lệnh, giá trị biến môi trường của khóa được chấp nhận, <c>MSA_ADMIN_PASSWORD</c>, mật khẩu trong chuỗi kết nối, cùng
     /// <paramref name="extraSecrets"/> (mật khẩu đã đọc, chuỗi kết nối thật của lệnh — kể cả từ appsettings) không xuất hiện.
+    /// DEV-FIX-076 (BUG-077): <paramref name="extraSecrets"/> và mật khẩu trong chúng là bí mật nhóm 8(a) — không xuất hiện ở bất kỳ vị trí nào,
+    /// kể cả khi là một phần của đoạn trong nháy dạng khóa/kiểu.
     /// </summary>
     /// <param name="sentence">Câu chính tiếng Việt (không có dấu chấm cuối).</param>
     public static string DescribeUnexpected(string sentence, Exception exception, ParsedCommandLine parsed, Func<string, string?> environment,
         params string?[] extraSecrets)
     {
-        var secrets = Secrets(parsed, environment);
+        var (secrets, strict) = Secrets(parsed, environment);
         foreach (var value in extraSecrets)
         {
             if (string.IsNullOrEmpty(value)) continue;
             secrets.Add(value);
-            if (ConnectionPassword(value) is { Length: > 0 } connectionPassword) secrets.Add(connectionPassword);
+            strict.Add(value);
+            if (ConnectionPassword(value) is { Length: > 0 } connectionPassword)
+            {
+                secrets.Add(connectionPassword);
+                strict.Add(connectionPassword);
+            }
         }
-        return OneLine($"{sentence} (Chi tiết: {exception.GetType().Name}: {Mask(exception.Message ?? "", secrets)}).");
+        return OneLine($"{sentence} (Chi tiết: {exception.GetType().Name}: {Mask(exception.Message ?? "", secrets, strict)}).");
     }
 
     /// <summary>
     /// Che giá trị theo vị trí (xem mô tả lớp). <paramref name="secrets"/>: giá trị đã biết (dòng lệnh, biến môi trường, mật khẩu) để thay chuỗi con
     /// ở phần ngoài nháy của chi tiết .NET; giá trị ngắn hơn 4 ký tự không thay chuỗi con (để không làm hỏng số trong câu, ví dụ "tối đa 1000").
     /// </summary>
-    public static string Mask(string text, IReadOnlyCollection<string> secrets)
+    public static string Mask(string text, IReadOnlyCollection<string> secrets) => Mask(text, secrets, []);
+
+    /// <summary>
+    /// Như <see cref="Mask(string, IReadOnlyCollection{string})"/>; <paramref name="strict"/>: bí mật nhóm 8(a) (DEV-FIX-076, BUG-077) — đoạn trong nháy
+    /// <b>chứa</b> một giá trị này (không phân biệt hoa thường) không bao giờ được giữ. Giá trị trong <paramref name="strict"/> cũng nên có trong
+    /// <paramref name="secrets"/> để được thay ở phần ngoài nháy.
+    /// </summary>
+    public static string Mask(string text, IReadOnlyCollection<string> secrets, IReadOnlyCollection<string> strict)
     {
         var appReader = text.StartsWith(AppReaderPrefix, StringComparison.Ordinal);
         // DEV-FIX-073 (BUG-074): chi tiết .NET — che trọn giá trị có dấu nháy TRƯỚC khi tách theo nháy (xem MaskValueSpans).
@@ -124,7 +143,7 @@ public static partial class CommandHostFailure
                 continue;
             }
             var content = match.Groups["quoted"].Value;
-            if (appReader || Kept(match, text, secrets))
+            if (appReader || Kept(match, text, secrets, strict))
             {
                 output.Append('\'').Append(content).Append('\'');
                 continue;
@@ -132,7 +151,7 @@ public static partial class CommandHostFailure
             // DEV-FIX-073 (BUG-074): đoạn bị che kéo dài tới dấu nháy cuối cùng trước đoạn được giữ kế tiếp (hoặc cuối chuỗi). Giá trị có dấu nháy
             // làm regex ghép sai cặp nháy; phần giữa hai dấu nháy của giá trị trước đây rơi ra "ngoài nháy" và được in nguyên văn.
             var next = i + 1;
-            while (next < matches.Count && !Kept(matches[next], text, secrets)) next++;
+            while (next < matches.Count && !Kept(matches[next], text, secrets, strict)) next++;
             var limit = next < matches.Count ? matches[next].Index : text.Length;
             position = text.LastIndexOf('\'', limit - 1) + 1;
             i = next - 1;
@@ -142,11 +161,32 @@ public static partial class CommandHostFailure
         return output.ToString();
     }
 
-    /// <summary>Đoạn trong nháy của chi tiết .NET được giữ nguyên: dạng tên khóa/kiểu (<see cref="IsKeyLike"/>) và không trùng hệt giá trị đã biết.</summary>
-    private static bool Kept(Match match, string text, IReadOnlyCollection<string> secrets)
+    /// <summary>
+    /// Đoạn trong nháy của chi tiết .NET được giữ nguyên: dạng tên khóa/kiểu (<see cref="IsKeyLike"/>), đứng riêng (<see cref="StandsAlone"/>, QS-073-1),
+    /// không trùng hệt giá trị đã biết và (DEV-FIX-076, BUG-077) không chứa bí mật nhóm 8(a).
+    /// </summary>
+    private static bool Kept(Match match, string text, IReadOnlyCollection<string> secrets, IReadOnlyCollection<string> strict)
     {
         var content = match.Groups["quoted"].Value;
-        return IsKeyLike(content, text[..match.Index]) && !secrets.Any(s => string.Equals(s, content, StringComparison.OrdinalIgnoreCase));
+        return IsKeyLike(content, text[..match.Index]) && StandsAlone(text, match) &&
+            !secrets.Any(s => string.Equals(s, content, StringComparison.OrdinalIgnoreCase)) &&
+            !strict.Any(s => s.Length > 0 && content.Contains(s, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// QS-073-1: đoạn <c>'…'</c> đứng riêng như trong thông điệp .NET (<c>at 'Khóa:Con'.</c>, <c>type 'System.Int32',</c>), không dính liền phần khác của
+    /// một giá trị (<c>'System.X'&lt;đoạn&gt;'y'</c>, <c>x'Khóa'</c>). Trước: đầu chuỗi, khoảng trắng, <c>( [ "</c>. Sau: cuối chuỗi, khoảng trắng,
+    /// <c>, ; ) ] "</c>, hoặc <c>. : ! ?</c> rồi tới cuối chuỗi/khoảng trắng.
+    /// </summary>
+    private static bool StandsAlone(string text, Match match)
+    {
+        var start = match.Index;
+        if (start > 0 && text[start - 1] is var before && !char.IsWhiteSpace(before) && before is not ('(' or '[' or '"')) return false;
+        var end = match.Index + match.Length;
+        if (end >= text.Length) return true;
+        var after = text[end];
+        if (char.IsWhiteSpace(after) || after is ',' or ';' or ')' or ']' or '"') return true;
+        return after is '.' or ':' or '!' or '?' && (end + 1 >= text.Length || char.IsWhiteSpace(text[end + 1]));
     }
 
     /// <summary>
@@ -185,14 +225,24 @@ public static partial class CommandHostFailure
         return PasswordPair().Replace(masked, "${key}=" + Hidden);
     }
 
-    private static List<string> Secrets(ParsedCommandLine parsed, Func<string, string?> environment)
+    /// <summary>
+    /// Giá trị đã biết (<c>All</c>) và bí mật nhóm 8(a) trong số đó (<c>Strict</c>, DEV-FIX-076/BUG-077): <c>MSA_ADMIN_PASSWORD</c>, mật khẩu trong
+    /// chuỗi kết nối, giá trị của khóa có tên chứa <c>password</c>/<c>secret</c>/<c>key</c> (dòng lệnh hoặc biến môi trường).
+    /// </summary>
+    private static (List<string> All, List<string> Strict) Secrets(ParsedCommandLine parsed, Func<string, string?> environment)
     {
         var secrets = new List<string>();
-        void Add(string? value)
+        var strict = new List<string>();
+        void Add(string? value, bool secret = false)
         {
             if (string.IsNullOrEmpty(value)) return;
             secrets.Add(value);
-            if (value.Trim() is { Length: > 0 } trimmed && trimmed.Length != value.Length) secrets.Add(trimmed);
+            if (secret) strict.Add(value);
+            if (value.Trim() is { Length: > 0 } trimmed && trimmed.Length != value.Length)
+            {
+                secrets.Add(trimmed);
+                if (secret) strict.Add(trimmed);
+            }
             // DEV-FIX-067 (BUG-060, S40): .NET có thể đưa đường dẫn đã chuẩn hóa (dấu '/' → '\', thêm '\' cuối) vào thông điệp.
             if (FullPath(value) is { } full)
             {
@@ -200,23 +250,32 @@ public static partial class CommandHostFailure
                 secrets.Add(Path.TrimEndingDirectorySeparator(full));
             }
         }
-        foreach (var value in parsed.HostSettings.Values) Add(value);
-        Add(environment(AdminCommand.PasswordVariable));
+        foreach (var (key, value) in parsed.HostSettings) Add(value, IsSecretKey(key));
+        Add(environment(AdminCommand.PasswordVariable), secret: true);
         // DEV-FIX-067 (BUG-060, S51/S53): giá trị của các khóa được chấp nhận lấy từ biến môi trường (Khóa__Con, ASPNETCORE_/DOTNET_ cho khóa host).
         foreach (var key in CommandLineArguments.CommandHostKeys)
         {
-            Add(environment(key.Replace(":", "__", StringComparison.Ordinal)));
+            Add(environment(key.Replace(":", "__", StringComparison.Ordinal)), IsSecretKey(key));
             if (!key.Contains(':', StringComparison.Ordinal))
             {
-                Add(environment("ASPNETCORE_" + key.ToUpperInvariant()));
-                Add(environment("DOTNET_" + key.ToUpperInvariant()));
+                Add(environment("ASPNETCORE_" + key.ToUpperInvariant()), IsSecretKey(key));
+                Add(environment("DOTNET_" + key.ToUpperInvariant()), IsSecretKey(key));
             }
         }
         // Mật khẩu trong chuỗi kết nối (dòng lệnh hoặc biến môi trường), phòng khi chi tiết .NET trích riêng giá trị này.
         foreach (var connection in new[] { parsed.HostSettings.GetValueOrDefault(CommandLineArguments.DatabaseKey), environment("ConnectionStrings__AnalyzerDatabase") })
-            if (ConnectionPassword(connection) is { Length: > 0 } connectionPassword) secrets.Add(connectionPassword);
-        return secrets;
+            if (ConnectionPassword(connection) is { Length: > 0 } connectionPassword)
+            {
+                secrets.Add(connectionPassword);
+                strict.Add(connectionPassword);
+            }
+        return (secrets, strict);
     }
+
+    /// <summary>ADR-004 §4.7 mục 8(a): tham số có tên chứa <c>password</c>/<c>secret</c>/<c>key</c> là bí mật.</summary>
+    private static bool IsSecretKey(string key) =>
+        key.Contains("password", StringComparison.OrdinalIgnoreCase) || key.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
+        key.Contains("key", StringComparison.OrdinalIgnoreCase);
 
     private static string? FullPath(string value)
     {

@@ -188,6 +188,11 @@ public sealed class DevFix026aHttpTests(WebAppFixture fixture)
         var (grr, grrRun) = await GrrAsync(App, "F26A-WARN-G");
         var (arr, arrRun) = await ArrAsync(App, "F26A-WARN-A");
         using var client = App.CreateClient();
+        // DEV-FIX-076 (BUG-079): HttpsRedirectionMiddleware ghi một lần mỗi tiến trình "warn: … Failed to determine the https port" ở request đầu
+        // tiên (tiến trình test chỉ nghe HTTP). Khi test này chạy đầu tiên (chạy riêng), cảnh báo đó rơi sau mốc và test FAIL dù BUG-029 đã sửa.
+        // Làm nóng: một request qua cùng pipeline và chờ dòng log mốc của nó (log console theo thứ tự), rồi mới lấy mốc — vẫn khẳng định không có
+        // "warn:" nào do các GET xem trước sinh ra.
+        await LogUntilSentinelAsync(App, client, App.Log.Length, "F26A-WARN-PRE");
         var mark = App.Log.Length;
         for (var i = 0; i < 3; i++)
         foreach (var url in new[] { $"/Reports/grr/{grr}/{grrRun}", $"/Reports/arr/{arr}/{arrRun}", $"/Reports/grr/{grr}/{grrRun}?pageNumber=2" })

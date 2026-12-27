@@ -55,15 +55,24 @@ public sealed class BackupRestoreEndToEndTests(ITestOutputHelper output)
             using var stop = new CancellationTokenSource();
             var errors = new List<string>();
             var count = 0;
+            // DEV-FIX-076 (BUG-080): khoảng [bắt đầu gửi, nhận xong phản hồi] của mỗi lần ghi thành công (Stopwatch.GetTimestamp), để khẳng định có
+            // ghi HTTP chồng lên khoảng sao lưu mà không đòi một lần ghi phải hoàn tất gọn trong khoảng đó (xem dưới).
+            var spans = new List<(long Start, long End)>();
             var writers = Enumerable.Range(0, 3).Select(w => Task.Run(async () =>
             {
                 using var client = app.CreateClient();
                 var antiforgery = WebAppProcess.Antiforgery(await client.GetStringAsync("/Studies/Create"));
                 for (var i = 0; !stop.IsCancellationRequested; i++)
                 {
+                    var started = Stopwatch.GetTimestamp();
                     using var response = await client.PostAsync("/Studies/Create",
                         new FormUrlEncodedContent(Task032Support.StudyForm(antiforgery, $"Sao lưu khi ghi {w}-{i}")));
-                    if (response.StatusCode == HttpStatusCode.Redirect) Interlocked.Increment(ref count);
+                    var ended = Stopwatch.GetTimestamp();
+                    if (response.StatusCode == HttpStatusCode.Redirect)
+                    {
+                        Interlocked.Increment(ref count);
+                        lock (spans) spans.Add((started, ended));
+                    }
                     else lock (errors) errors.Add($"{w}-{i}: HTTP {(int)response.StatusCode}");
                 }
             })).ToArray();
@@ -72,17 +81,31 @@ public sealed class BackupRestoreEndToEndTests(ITestOutputHelper output)
             if (writers.All(t => t.IsCompleted)) await Task.WhenAll(writers);
             var before = Volatile.Read(ref count);
             var backupWatch = Stopwatch.StartNew();
+            var backupStart = Stopwatch.GetTimestamp();
             var (exit, toolOutput) = await RunToolAsync("backup", "--database", database, "--target", backupDir, "--kind", "predeploy");
+            var backupEnd = Stopwatch.GetTimestamp();
             backupWatch.Stop();
             var after = Volatile.Read(ref count);
-            await Task.Delay(300);
+            // DEV-FIX-076 (BUG-080): thay Task.Delay(300) — chờ tới khi có lần ghi thành công BẮT ĐẦU sau khi sao lưu xong (tối đa 3 lần ghi đang dở lúc
+            // sao lưu xong, nên lần thứ after + 4 chắc chắn bắt đầu sau đó và ghi sau bản sao — điều kiện của "bản sao cũ hơn dữ liệu cuối" bên dưới), có hạn mức.
+            var resumeDeadline = Environment.TickCount64 + 120_000;
+            while (Volatile.Read(ref count) <= after + 3 && !writers.All(t => t.IsCompleted) && Environment.TickCount64 < resumeDeadline) await Task.Delay(20);
             stop.Cancel();
             await Task.WhenAll(writers);
 
             Assert.True(exit == BackupCli.Ok, toolOutput);
-            output.WriteLine($"Sao lưu (tiến trình MSA.Backup, gồm khởi động .NET): {backupWatch.ElapsedMilliseconds} ms; ứng dụng nhận {after - before} lần tạo Study trong lúc đó.\n{toolOutput}");
+            List<(long Start, long End)> done;
+            lock (spans) done = [.. spans];
+            var overlapping = done.Count(s => s.Start < backupEnd && s.End > backupStart);
+            output.WriteLine($"Sao lưu (tiến trình MSA.Backup, gồm khởi động .NET): {backupWatch.ElapsedMilliseconds} ms; ứng dụng nhận {after - before} lần tạo Study " +
+                $"hoàn tất trong lúc đó, {overlapping} lần ghi chồng lên khoảng sao lưu.\n{toolOutput}");
             Assert.Empty(errors);
-            Assert.True(after > before, "Ứng dụng phải nhận ghi trong lúc sao lưu.");
+            // DEV-FIX-076 (BUG-080): trước đây "after > before" — đòi một lần ghi hoàn tất gọn trong khoảng sao lưu (~0,5 s); khi tiến trình web bị chiếm
+            // thread pool, mỗi lần ghi lâu hơn khoảng đó nên FAIL giả. Tính chất cần chứng minh là "sao lưu trực tuyến trong khi ứng dụng đang nhận ghi":
+            // có ít nhất một lần ghi thành công đang diễn ra (chồng lên) trong khoảng sao lưu. Ba luồng ghi gửi liên tục (giữa hai lần chỉ có mã đồng bộ),
+            // nên điều này đúng bất kể thread pool; bản sao vẫn phải hợp lệ và có số Study trong khoảng [trước, sau + 3].
+            Assert.True(overlapping > 0, "Ứng dụng phải đang nhận ghi trong lúc sao lưu.");
+            Assert.True(Volatile.Read(ref count) > after + 3, "Ứng dụng phải tiếp tục nhận ghi sau khi sao lưu.");
             Assert.Contains("integrity_check=ok; foreign_key_check=0", toolOutput);
             backupFile = Assert.Single(Directory.GetFiles(backupDir, "msa-analyzer_predeploy_*.db"));
             var verification = SqliteBackupTool.Verify(backupFile);

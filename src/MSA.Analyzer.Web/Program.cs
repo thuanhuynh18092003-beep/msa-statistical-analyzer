@@ -35,7 +35,7 @@ DeploymentSettings deployment;
 bool fileLogging;
 try
 {
-    (app, deployment, fileLogging) = BuildApplication(hostArgs);
+    (app, deployment, fileLogging) = BuildApplication(hostArgs, oneShotCommand: commandLine.Command is not null);
 }
 catch (Exception e) when (commandLine.Command is not null)
 {
@@ -43,7 +43,7 @@ catch (Exception e) when (commandLine.Command is not null)
     return CommandHostFailure.ExitCode;
 }
 
-static (WebApplication App, DeploymentSettings Deployment, bool FileLogging) BuildApplication(string[] hostArgs)
+static (WebApplication App, DeploymentSettings Deployment, bool FileLogging) BuildApplication(string[] hostArgs, bool oneShotCommand)
 {
     // SP-07: content root theo vị trí ứng dụng, không theo thư mục làm việc (trừ khi được chỉ định rõ).
     var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -85,6 +85,11 @@ static (WebApplication App, DeploymentSettings Deployment, bool FileLogging) Bui
         options.Cookie.SecurePolicy = deployment.CookieSecurePolicy);
     // ADR-004 §4.5 bước 2 (PO-T4, PO-T5): log tệp Serilog UTF-8 xoay vòng, giữ 90 ngày (Logging:File:Path).
     var fileLogging = builder.Logging.AddFileLogging(deployment);
+    // DEV-FIX-076 (QS-073-4, ADR-004 §4.7 mục 3–4): lệnh một lần không in log của EF Core ra console — khi lưu/mở CSDL lỗi, log mức Error của EF chứa
+    // stack trace và văn bản lỗi SQLite chưa qua bộ che (ví dụ thông điệp RAISE của trigger). Dòng lỗi tiếng Việt trên stderr vẫn đủ; log tệp và
+    // Windows Event Log giữ nguyên. Khởi động web không đổi.
+    if (oneShotCommand)
+        builder.Logging.AddFilter<Microsoft.Extensions.Logging.Console.ConsoleLoggerProvider>("Microsoft.EntityFrameworkCore", LogLevel.None);
     // ADR-004 §4.6: /healthz.
     builder.Services.AddAnalyzerHealthChecks();
 
@@ -104,6 +109,8 @@ static (WebApplication App, DeploymentSettings Deployment, bool FileLogging) Bui
         // TASK-034 (ADR-002 §4.4 mục 2–3): quyền cấp trang trước UploadRequestGuard (800 < 950), quyền theo handler sau khi chọn handler.
         options.Filters.Add<PagePermissionAuthorizationFilter>(PagePermissionAuthorizationFilter.FilterOrder);
         options.Filters.Add<HandlerPermissionPageFilter>(-1000);
+        // TASK-044 (SPEC-QR-PRINT v1.1 §8): Qr:Enabled=false → handler tem QR trả 404 trước kiểm quyền (700 < 800), không ghi gì.
+        options.Filters.Add<MSA.Analyzer.Web.Security.QrFeatureFilter>(MSA.Analyzer.Web.Security.QrFeatureFilter.FilterOrder);
         // SP-01: Worksheet GR&R gắn tới 10.000 ô vào một danh sách; giới hạn mặc định của MVC là 1.024 phần tử.
         options.MaxModelBindingCollectionSize = MSA.Analyzer.Web.Pages.GRR.WorksheetModel.MaxFormFields;
         var messages = options.ModelBindingMessageProvider;
@@ -172,20 +179,27 @@ if (AppPaths.EnsureDatabaseDirectory(app.Configuration.GetConnectionString("Anal
     return 1;
 }
 
-await using (var scope = app.Services.CreateAsyncScope())
-{
-    var dbContext = scope.ServiceProvider.GetRequiredService<AnalyzerDbContext>();
-    await dbContext.Database.MigrateAsync();
-}
-
-// DEV-FIX-067 (BUG-071, ADR-003): CSDL có sẵn ở chế độ journal khác WAL (bản sao VACUUM INTO, tệp cũ) → chuyển sang WAL; không đổi dữ liệu.
-SqliteJournalMode.EnsureWal(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "",
-    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(SqliteJournalMode.LoggerCategory));
-
 // TASK-034 (ADR-002 §4.5): lệnh một lần tạo tài khoản Quản trị; chạy xong thì thoát, không mở cổng HTTP.
+// DEV-FIX-076 (BUG-076, ADR-004 §4.7 mục 7): migrate/WAL của create-admin chạy trong AdminCommand.CompleteAsync — lỗi ở bước này là mã 1 một dòng
+// tiếng Việt đã che (trước: ngoại lệ chưa bắt, stack trace, 0xE0434352). Dòng lệnh, biến môi trường và chuỗi kết nối để che đã nằm trong adminRequest.
 if (adminRequest is not null)
-    return await AdminCommand.ExecuteAsync(app.Services, adminRequest, Console.Out, Console.Error, args, Environment.GetEnvironmentVariable,
-        app.Configuration.GetConnectionString("AnalyzerDatabase")); // DEV-FIX-073 (ADR-004 §4.7 mục 7): để che chi tiết lỗi mã 1
+    return await AdminCommand.CompleteAsync(app.Services, adminRequest, () => PrepareDatabaseAsync(app), Console.Out, Console.Error);
+
+// Khởi động web: lỗi migrate/WAL vẫn dừng tiến trình như TASK-032 (ADR-004 §4.7 mục 13).
+await PrepareDatabaseAsync(app);
+
+static async Task PrepareDatabaseAsync(WebApplication app)
+{
+    await using (var scope = app.Services.CreateAsyncScope())
+    {
+        var dbContext = scope.ServiceProvider.GetRequiredService<AnalyzerDbContext>();
+        await dbContext.Database.MigrateAsync();
+    }
+
+    // DEV-FIX-067 (BUG-071, ADR-003): CSDL có sẵn ở chế độ journal khác WAL (bản sao VACUUM INTO, tệp cũ) → chuyển sang WAL; không đổi dữ liệu.
+    SqliteJournalMode.EnsureWal(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "",
+        app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(SqliteJournalMode.LoggerCategory));
+}
 
 // DEV-FIX-031A (ADR-003 §4.5.7(2)): dấu vết tiến trình cạnh tệp CSDL; nhiều tiến trình cùng dùng CSDL thì log Warning (không chặn).
 // TASK-040 (ADR-003 §4.5.10, IM-D1): luôn ghi, bất kể Database:WriteGate:Enabled — MSA.Backup restore dựa vào tệp này (BUG-039).

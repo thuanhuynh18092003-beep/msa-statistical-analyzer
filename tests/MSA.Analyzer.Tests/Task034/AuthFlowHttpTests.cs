@@ -75,9 +75,22 @@ public sealed partial class AuthFlowHttpTests
         Assert.DoesNotContain("href=\"/Studies\"", login);
     }
 
-    /// <summary>§9 mục 11 + kiểm quyền trước <c>UploadRequestGuard</c>: người không có quyền gửi thân 9 MiB tới xem trước bị trả 302/403 ngay, máy chủ không đọc bỏ thân.</summary>
+    /// <summary>
+    /// §9 mục 11 + kiểm quyền trước <c>UploadRequestGuard</c>: người không có quyền gửi thân 9 MiB tới xem trước bị trả 302/403 ngay, máy chủ không đọc bỏ thân.
+    /// DEV-FIX-076 (BUG-080): tính chất "trước khi đọc thân" được khẳng định không dựa vào đồng hồ — máy khách chỉ gửi 16 KiB đầu của thân khai báo 9 MiB rồi
+    /// <b>giữ</b> phần còn lại (<see cref="OversizedUploadClient"/>), nên phản hồi 302/403 chỉ có được khi máy chủ quyết định mà không chờ thân; máy chủ
+    /// chờ/đọc bỏ thân thì không trả 302/403 (hết hạn tốc độ thân → 400/408, hoặc đọc bỏ → 413 kèm [2701]). Ngưỡng &lt; 1 s (§9 mục 4) ở
+    /// <see cref="Upload9MiB_WithoutPermission_RejectedWithinOneSecond"/> (nhóm hiệu năng).
+    /// </summary>
     [Fact]
-    public async Task Upload9MiB_WithoutPermission_RejectedBeforeBodyIsRead()
+    public Task Upload9MiB_WithoutPermission_RejectedBeforeBodyIsRead() => Upload9MiBWithoutPermissionAsync(measure: false);
+
+    /// <summary>DEV-FIX-076 (BUG-080): ngưỡng ADR-002 §9 mục 4 (&lt; 1 s) của cùng kịch bản — nhóm hiệu năng, không chạy ở lượt dưới tải.</summary>
+    [Trait(Hosting.TestCategories.Name, Hosting.TestCategories.Performance)]
+    [Fact]
+    public Task Upload9MiB_WithoutPermission_RejectedWithinOneSecond() => Upload9MiBWithoutPermissionAsync(measure: true);
+
+    private async Task Upload9MiBWithoutPermissionAsync(bool measure)
     {
         await using var app = await WebAppProcess.StartAsync();
         var grr = await DevFix027bHttpTests.CreateGrrStudyAsync(app);
@@ -95,7 +108,7 @@ public sealed partial class AuthFlowHttpTests
                     9 * 1024 * 1024, extraHeaders: header);
                 watch.Stop();
                 Assert.True(text.StartsWith(expected, StringComparison.Ordinal), $"{who} {path}: {text[..Math.Min(text.Length, 200)]}");
-                Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"{who} {path}: {watch.Elapsed}"); // ADR-002 §9 mục 4: < 1 s
+                if (measure) Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"{who} {path}: {watch.Elapsed}"); // ADR-002 §9 mục 4: < 1 s
             }
         // Có quyền một số handler POST của trang (Nhập liệu: Save, Preview) nhưng không có quyền handler đích (Analyze): vẫn 403 ngay,
         // vì bộ lọc cấp trang xét đúng handler theo tham số handler của URL.
@@ -105,7 +118,7 @@ public sealed partial class AuthFlowHttpTests
                 $"/GRR/{grr}/Worksheet?handler=Analyze", 9 * 1024 * 1024, extraHeaders: await app.CookieHeaderAsync(TestUser.DataEntry));
             watch.Stop();
             Assert.StartsWith("HTTP/1.1 403", text);
-            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), watch.Elapsed.ToString());
+            if (measure) Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), watch.Elapsed.ToString());
         }
         await Task.Delay(300);
         Assert.DoesNotContain("[2701]", app.Log);

@@ -49,6 +49,9 @@ public sealed class AuditTrail(ICurrentUser user, IAuditRequestContext request, 
 
     public DateTime UtcNow => clock.GetUtcNow().UtcDateTime;
 
+    /// <summary>TASK-044: mã yêu cầu hiện hành (cắt như cột <c>AuditEvents.CorrelationId</c>), "-" khi không có yêu cầu HTTP.</summary>
+    public string CorrelationId => Truncate(request.CorrelationId, AuditEvent.CorrelationIdMaxLength) ?? "-";
+
     /// <summary>
     /// Dựng một sự kiện. <paramref name="userId"/>/<paramref name="userName"/> ghi đè người dùng hiện hành (đăng nhập: người dùng chưa có trong
     /// cookie của yêu cầu; đăng nhập sai với tên không tồn tại: <paramref name="userId"/> null, tên là chuỗi đã nhập).

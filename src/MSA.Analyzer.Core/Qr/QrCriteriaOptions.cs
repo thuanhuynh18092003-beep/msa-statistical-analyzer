@@ -108,7 +108,12 @@ public sealed record QrCriteriaOptions
                 AddVersion(errors, full, aIndex, value, arrVersions);
                 continue;
             }
-            if (string.IsNullOrWhiteSpace(value)) continue;
+            // TASK-044 (QS-43-2): giá trị rỗng nghĩa là dùng mặc định, nhưng khóa lạ (viết sai tên) vẫn bị báo.
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                if (!KnownScalarKeys.Contains(key)) errors.Add(UnknownKey(full));
+                continue;
+            }
             switch (key.ToUpperInvariant())
             {
                 case "REQUIREEXECUTOR": requireExecutor = Bool(errors, full, value, requireExecutor); break;
@@ -131,7 +136,7 @@ public sealed record QrCriteriaOptions
                     errors.Add(Message(key, "phải là danh sách (khóa con :0, :1, …), không phải một giá trị đơn."));
                     break;
                 default:
-                    errors.Add($"Cấu hình '{full}' không được hỗ trợ (khóa lạ hoặc viết sai tên).");
+                    errors.Add(UnknownKey(full));
                     break;
             }
         }
@@ -139,9 +144,36 @@ public sealed record QrCriteriaOptions
         if (grrVersionsSeen) grr = grr with { AllowedAlgorithmVersions = grrVersions.Values.ToArray() };
         if (arrVersionsSeen) arr = arr with { AllowedAlgorithmVersions = arrVersions.Values.ToArray() };
         var options = new QrCriteriaOptions { Grr = grr, Arr = arr, RequireExecutor = requireExecutor };
-        if (errors.Count == 0) errors.AddRange(options.ValidateDeployment());
+        // TASK-044 (QS-43-1): báo cả lỗi phạm vi/chính sách trong cùng lần với lỗi cú pháp và khóa lạ, để người vận hành sửa một lượt.
+        // Khóa đã có lỗi cú pháp (giữ giá trị mặc định) thì không báo thêm lỗi phạm vi của chính khóa đó.
+        var parsedKeys = errors.Select(KeyOf).OfType<string>().ToList();
+        foreach (var error in options.ValidateDeployment())
+        {
+            var key = KeyOf(error);
+            if (key is not null && parsedKeys.Any(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase) ||
+                                                       k.StartsWith(key + ":", StringComparison.OrdinalIgnoreCase))) continue;
+            errors.Add(error);
+        }
         if (errors.Count > 0) throw new QrCriteriaConfigurationException(errors);
         return options;
+    }
+
+    /// <summary>Khóa hợp lệ có giá trị đơn (đường dẫn tương đối với <see cref="SectionName"/>, không phân biệt hoa thường).</summary>
+    private static readonly HashSet<string> KnownScalarKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "RequireExecutor", "Grr:AllowConditional", "Grr:ToleranceGate", "Grr:RequireTolerance", "Grr:MinParts", "Grr:MinOperators", "Grr:MinTrials",
+        "Arr:Enabled", "Arr:AllowConditional", "Arr:MinParts", "Arr:MinTrials", "Arr:MinAppraisers", "Arr:KappaMin", "Arr:RequireFleiss",
+        "Arr:UseCiLowerBound"
+    };
+
+    private static string UnknownKey(string full) => $"Cấu hình '{full}' không được hỗ trợ (khóa lạ hoặc viết sai tên).";
+
+    /// <summary>Tên khóa đầy đủ trong thông điệp lỗi (phần giữa cặp nháy đơn đầu tiên).</summary>
+    private static string? KeyOf(string error)
+    {
+        var start = error.IndexOf('\'');
+        var end = start < 0 ? -1 : error.IndexOf('\'', start + 1);
+        return end > start ? error[(start + 1)..end] : null;
     }
 
     private static bool IsList(string[] parts, string group, out string index)

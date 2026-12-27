@@ -69,6 +69,21 @@ public static class QrRuleCodes
     /// <summary>Mã quy tắc quy trình (QR-P).</summary>
     public static readonly IReadOnlyList<string> Process = [ProcessNoExecutor];
 
+    /// <summary>
+    /// TASK-044 (QS-43-5): câu lý do của <see cref="GrrToleranceAbove30"/> khi LSL/USL hợp lệ nhưng %Tolerance của Total GR&amp;R không biểu diễn
+    /// được (null). Nguyên văn câu trung tính của [CRIT] v1.2 (ghi chú dưới §3.2, APPROVED 27/12/2026), thay câu đề xuất ở ADR-007 §34 mục 2.
+    /// </summary>
+    public const string GrrToleranceUnrepresentableReason =
+        "Không tính được %Tolerance của Total GR&R: giá trị vượt giới hạn biểu diễn số (lớn hơn rất nhiều so với 30 %). " +
+        "Hệ thống xử lý như %Tolerance lớn hơn 30 % nên không tạo tem QR. Kiểm lại LSL, USL, đơn vị đo và số đo của Study.";
+
+    /// <summary>
+    /// Câu tiếng Việt của một mã trong kết quả quyết định, có xét ngữ cảnh: <see cref="GrrToleranceAbove30"/> khi %Tolerance không biểu diễn
+    /// được dùng <see cref="GrrToleranceUnrepresentableReason"/>; mọi trường hợp khác như <see cref="Describe(string)"/>.
+    /// </summary>
+    public static string Describe(string code, bool toleranceUnrepresentable) =>
+        toleranceUnrepresentable && code == GrrToleranceAbove30 ? GrrToleranceUnrepresentableReason : Describe(code);
+
     /// <summary>Câu tiếng Việt cho người dùng của một mã quy tắc (mã lạ: trả lại chính mã).</summary>
     public static string Describe(string code) => code switch
     {

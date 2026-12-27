@@ -131,17 +131,17 @@ public sealed class RateLimitHttpTests
         var id = await DevFix027bHttpTests.CreateGrrStudyAsync(app);
         using var engineer = app.CreateClient(TestUser.Engineer);
         var html = await engineer.GetStringAsync($"/GRR/{id}/Worksheet");
-        using (var held = await HeldRequest.OpenAsync(app, $"/GRR/{id}/Worksheet?handler=Analyze", await app.CookieHeaderAsync(TestUser.Engineer),
-                   "application/x-www-form-urlencoded", 2048, "Token="))
+        var cookie = await app.CookieHeaderAsync(TestUser.Engineer);
+        Task<HttpResponseMessage> Analyze() => engineer.PostAsync($"/GRR/{id}/Worksheet?handler=Analyze", new FormUrlEncodedContent([
+            new("__RequestVerificationToken", WebAppProcess.Antiforgery(html)), new("Token", WebAppProcess.StudyToken(html)), new("DatasetVersion", "0")]));
+        // DEV-FIX-076 (BUG-080): chờ yêu cầu giữ chỗ lấy chỗ bằng tín hiệu của máy chủ (429 của lượt dò), không bằng Task.Delay(500).
+        using (var held = await ConcurrencyLimitProbe.HoldAsync(() => HeldRequest.OpenAsync(app, $"/GRR/{id}/Worksheet?handler=Analyze", cookie,
+                   "application/x-www-form-urlencoded", 2048, "Token="), Analyze))
         {
-            await Task.Delay(500);
-            using var blocked = await engineer.PostAsync($"/GRR/{id}/Worksheet?handler=Analyze", new FormUrlEncodedContent([
-                new("__RequestVerificationToken", WebAppProcess.Antiforgery(html)), new("Token", WebAppProcess.StudyToken(html)), new("DatasetVersion", "0")]));
+            using var blocked = await Analyze();
             await Assert429(blocked, retryAfter: false);
         }
-        await Task.Delay(500);
-        using var again = await engineer.PostAsync($"/GRR/{id}/Worksheet?handler=Analyze", new FormUrlEncodedContent([
-            new("__RequestVerificationToken", WebAppProcess.Antiforgery(html)), new("Token", WebAppProcess.StudyToken(html)), new("DatasetVersion", "0")]));
+        using var again = await ConcurrencyLimitProbe.UntilNotLimitedAsync(Analyze);
         Assert.NotEqual(HttpStatusCode.TooManyRequests, again.StatusCode);
     }
 
@@ -217,6 +217,65 @@ internal sealed class HeldRequest : IDisposable
         tcp.Client.LingerState = new LingerOption(true, 0);
         tcp.Dispose();
         try { reader.Wait(TimeSpan.FromSeconds(5)); } catch (AggregateException) { }
+    }
+}
+
+/// <summary>
+/// DEV-FIX-076 (BUG-080): chờ trạng thái của bộ giới hạn đồng thời bằng tín hiệu từ chính máy chủ, không bằng thời gian cố định.
+/// Trước đây test chờ <c>Task.Delay(500)</c> rồi coi như yêu cầu giữ chỗ đã lấy chỗ (và sau khi đóng thì chỗ đã nhả); khi thread pool của tiến trình web
+/// bị chiếm, 500 ms không đủ và yêu cầu đáng lẽ bị chặn lại được phục vụ (FAIL giả). Nay:
+/// <list type="bullet">
+/// <item><see cref="HoldAsync"/>: mở yêu cầu giữ chỗ rồi gửi yêu cầu dò tới khi nhận <b>429 của giới hạn đồng thời</b> (không có <c>Retry-After</c>; 429 của
+/// giới hạn tần suất có <c>Retry-After</c>). Yêu cầu dò tuần tự, nên 429 chỉ có thể do yêu cầu giữ chỗ. Nếu một lượt dò lấy chỗ trước và yêu cầu giữ chỗ
+/// nhận phản hồi (bị từ chối), đóng nó và thử lại — không bỏ qua khẳng định nào.</item>
+/// <item><see cref="UntilNotLimitedAsync"/>: sau khi đóng yêu cầu giữ chỗ, gửi lại tới khi không còn 429 (chỗ đã nhả).</item>
+/// </list>
+/// Mỗi vòng có hạn mức 2 phút; hết hạn thì FAIL kèm danh sách mã trạng thái.
+/// </summary>
+internal static class ConcurrencyLimitProbe
+{
+    private static readonly TimeSpan Deadline = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(250);
+    private const int Attempts = 5;
+
+    public static bool IsConcurrencyLimited(HttpResponseMessage response) =>
+        response.StatusCode == HttpStatusCode.TooManyRequests && !response.Headers.Contains("Retry-After");
+
+    public static async Task<HeldRequest> HoldAsync(Func<Task<HeldRequest>> open, Func<Task<HttpResponseMessage>> probe)
+    {
+        var history = new List<string>();
+        for (var attempt = 1; attempt <= Attempts; attempt++)
+        {
+            var held = await open();
+            var deadline = Environment.TickCount64 + (long)Deadline.TotalMilliseconds;
+            while (!held.HasResponse)
+            {
+                using (var response = await probe())
+                {
+                    if (IsConcurrencyLimited(response) && !held.HasResponse) return held;
+                    history.Add($"{attempt}:{(int)response.StatusCode}");
+                }
+                Assert.True(Environment.TickCount64 < deadline, "Yêu cầu giữ chỗ không lấy được chỗ của bộ giới hạn đồng thời: " + string.Join(" ", history));
+                await Task.Delay(Interval);
+            }
+            history.Add($"{attempt}:giữ-chỗ-bị-từ-chối");
+            held.Dispose();
+        }
+        Assert.Fail("Yêu cầu giữ chỗ bị lượt dò chiếm chỗ ở cả " + Attempts + " lần: " + string.Join(" ", history));
+        throw new InvalidOperationException("Không tới được.");
+    }
+
+    public static async Task<HttpResponseMessage> UntilNotLimitedAsync(Func<Task<HttpResponseMessage>> send)
+    {
+        var deadline = Environment.TickCount64 + (long)Deadline.TotalMilliseconds;
+        while (true)
+        {
+            var response = await send();
+            if (!IsConcurrencyLimited(response)) return response;
+            response.Dispose();
+            Assert.True(Environment.TickCount64 < deadline, "Chỗ của bộ giới hạn đồng thời không được nhả sau khi yêu cầu giữ chỗ đóng.");
+            await Task.Delay(Interval);
+        }
     }
 }
 

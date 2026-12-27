@@ -296,7 +296,7 @@ public sealed class StudyDeleteAndKeyGuardTests
         Assert.Contains("BEFORE DELETE ON \"AnalysisStudies\"", await RunGuard.TriggerSqlAsync(connection, StudyGuardTriggers.DeleteGuardName), StringComparison.Ordinal);
         Assert.Contains("BEFORE UPDATE OF \"Code\" ON \"AnalysisStudies\"", await RunGuard.TriggerSqlAsync(connection, StudyGuardTriggers.CodeClashGuardName), StringComparison.Ordinal);
         await using var db = database.Context();
-        Assert.Equal(StudyGuardTriggers.MigrationId, (await db.Database.GetAppliedMigrationsAsync()).Last());
+        Assert.Contains(StudyGuardTriggers.MigrationId, await db.Database.GetAppliedMigrationsAsync()); // TASK-044: migration cuối là AddQrLabels (Task044)
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
     }
 
@@ -369,7 +369,7 @@ public sealed class StudyDeleteAndKeyGuardTests
 
         await using (var db = database.Context())
         {
-            Assert.Equal([StudyGuardTriggers.MigrationId], await db.Database.GetPendingMigrationsAsync());
+            Assert.Equal([StudyGuardTriggers.MigrationId, QrLabelTriggers.MigrationId], await db.Database.GetPendingMigrationsAsync()); // TASK-044 thêm AddQrLabels
             await db.Database.MigrateAsync();
             Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         }

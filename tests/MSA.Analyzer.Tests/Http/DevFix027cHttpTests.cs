@@ -70,7 +70,7 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             ["/Pages/GRR/Index.cshtml"] = new("/GRR", Expect.MethodNotAllowed, HttpStatusCode.OK),
             ["/Pages/GRR/Worksheet.cshtml"] = new($"/GRR/{grr}/Worksheet", Expect.NotFound, HttpStatusCode.OK),
             ["/Pages/GRR/History.cshtml"] = new($"/GRR/{grr}/History", Expect.MethodNotAllowed, HttpStatusCode.OK),
-            ["/Pages/GRR/Results.cshtml"] = new($"/GRR/{grr}/Results/{grrRun}", Expect.MethodNotAllowed, HttpStatusCode.OK),
+            ["/Pages/GRR/Results.cshtml"] = new($"/GRR/{grr}/Results/{grrRun}", Expect.NotFound, HttpStatusCode.OK), // TASK-044: handler POST tem QR
             ["/Pages/ARR/Index.cshtml"] = new("/ARR", Expect.MethodNotAllowed, HttpStatusCode.OK),
             ["/Pages/ARR/Import.cshtml"] = new($"/ARR/{arr}/Import", Expect.NotFound, HttpStatusCode.OK),
             ["/Pages/ARR/Worksheet.cshtml"] = new($"/ARR/{arr}/Worksheet", Expect.UnnamedPostHandler, HttpStatusCode.OK),

@@ -67,6 +67,15 @@ public sealed class AnalyzerDbContext : IdentityDbContext<ApplicationUser, Ident
     public DbSet<ArrAnalysisRun> ArrAnalysisRuns => Set<ArrAnalysisRun>();
     /// <summary>TASK-035 (ADR-002 §4.6): nhật ký kiểm toán, chỉ thêm (trigger chặn UPDATE/DELETE).</summary>
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    /// <summary>TASK-044 (ADR-007 §27): năm bảng tem QR, chỉ thêm (trigger <c>QrLabelTriggers</c> chặn UPDATE/DELETE/REPLACE).</summary>
+    public DbSet<QrEligibilityDecision> QrEligibilityDecisions => Set<QrEligibilityDecision>();
+    public DbSet<QrApprovalEvent> QrApprovalEvents => Set<QrApprovalEvent>();
+    public DbSet<Label> Labels => Set<Label>();
+    public DbSet<LabelRevocation> LabelRevocations => Set<LabelRevocation>();
+    public DbSet<LabelRenderEvent> LabelRenderEvents => Set<LabelRenderEvent>();
+
+    /// <summary>ADR-007 §27: CHECK đúng một trong hai cột run (khóa ngoại thật tới đúng bảng run).</summary>
+    public const string RunPairCheckSql = "(\"GrrRunId\" IS NULL) <> (\"ArrRunId\" IS NULL)";
 
     /// <summary>Độ dài tối đa của cột định danh người dùng (bằng khóa của <c>AspNetUsers</c> theo quy ước Identity).</summary>
     public const int UserIdMaxLength = 450;
@@ -190,6 +199,7 @@ public sealed class AnalyzerDbContext : IdentityDbContext<ApplicationUser, Ident
             entity.HasOne<ReportRecord>().WithOne().HasForeignKey<ReportRecordContent>(content => content.ReportRecordId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+        ConfigureQrLabels(modelBuilder);
         modelBuilder.Entity<GrrObservation>(entity =>
         {
             entity.HasKey(row => row.Id);
@@ -198,6 +208,107 @@ public sealed class AnalyzerDbContext : IdentityDbContext<ApplicationUser, Ident
             entity.Property(row => row.Measurement).HasConversion<string>().IsRequired();
             entity.HasIndex(row => new { row.StudyId, row.PartId, row.OperatorId, row.Trial }).IsUnique();
             entity.HasOne(row => row.Study).WithMany().HasForeignKey(row => row.StudyId).OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+
+    /// <summary>
+    /// TASK-044 (ADR-007 §27, §28): năm bảng mới, không thêm cột vào bảng cũ. Khóa ngoại tới bảng cũ và giữa các bảng mới đều
+    /// <c>ON DELETE RESTRICT</c> (không xóa dây chuyền). Ràng buộc duy nhất đúng §28 (trigger <c>TR_*_NoReplace</c> mô phỏng đúng các chỉ mục này).
+    /// </summary>
+    private static void ConfigureQrLabels(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<QrEligibilityDecision>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.ToTable(t => t.HasCheckConstraint("CK_QrEligibilityDecisions_Run", RunPairCheckSql));
+            entity.Property(x => x.AlgorithmVersion).HasMaxLength(QrEligibilityDecision.AlgorithmVersionMaxLength).IsRequired();
+            entity.Property(x => x.Stage).HasMaxLength(QrEligibilityDecision.StageMaxLength).IsRequired();
+            entity.Property(x => x.Outcome).HasMaxLength(QrEligibilityDecision.OutcomeMaxLength).IsRequired();
+            entity.Property(x => x.RuleCodes).HasMaxLength(QrEligibilityDecision.RuleCodesMaxBytes).IsRequired();
+            entity.Property(x => x.InputsJson).HasMaxLength(QrEligibilityDecision.InputsMaxBytes).IsRequired();
+            entity.Property(x => x.CriteriaVersion).HasMaxLength(QrEligibilityDecision.CriteriaVersionMaxLength).IsRequired();
+            entity.Property(x => x.ConfigFingerprint).HasMaxLength(QrEligibilityDecision.FingerprintLength).IsRequired();
+            entity.Property(x => x.ProcessRules).HasMaxLength(QrEligibilityDecision.ProcessRulesMaxBytes).IsRequired();
+            entity.Property(x => x.EvaluatedByUserId).HasMaxLength(UserIdMaxLength);
+            entity.HasOne<AnalysisStudy>().WithMany().HasForeignKey(x => x.StudyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<GrrAnalysisRun>().WithMany().HasForeignKey(x => x.GrrRunId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ArrAnalysisRun>().WithMany().HasForeignKey(x => x.ArrRunId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<QrApprovalEvent>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.ToTable(t => t.HasCheckConstraint("CK_QrApprovalEvents_Run", RunPairCheckSql));
+            entity.Property(x => x.Action).HasMaxLength(QrApprovalEvent.ActionMaxLength).IsRequired();
+            entity.Property(x => x.ActorUserId).HasMaxLength(UserIdMaxLength).IsRequired();
+            entity.Property(x => x.ActorUserName).HasMaxLength(QrApprovalEvent.UserNameMaxLength).IsRequired();
+            entity.Property(x => x.Reason).HasMaxLength(QrApprovalEvent.ReasonMaxLength);
+            entity.Property(x => x.ConditionalReason).HasMaxLength(QrApprovalEvent.ReasonMaxLength);
+            entity.Property(x => x.CorrelationId).HasMaxLength(QrApprovalEvent.CorrelationIdMaxLength).IsRequired();
+            entity.HasIndex(x => new { x.GrrRunId, x.Sequence }).IsUnique().HasFilter("\"GrrRunId\" IS NOT NULL")
+                .HasDatabaseName("IX_QrApprovalEvents_GrrRunId_Sequence");
+            entity.HasIndex(x => new { x.ArrRunId, x.Sequence }).IsUnique().HasFilter("\"ArrRunId\" IS NOT NULL")
+                .HasDatabaseName("IX_QrApprovalEvents_ArrRunId_Sequence");
+            entity.HasIndex(x => x.StudyId);
+            entity.HasOne<AnalysisStudy>().WithMany().HasForeignKey(x => x.StudyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<GrrAnalysisRun>().WithMany().HasForeignKey(x => x.GrrRunId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ArrAnalysisRun>().WithMany().HasForeignKey(x => x.ArrRunId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<QrEligibilityDecision>().WithMany().HasForeignKey(x => x.EligibilityDecisionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<QrApprovalEvent>().WithMany().HasForeignKey(x => x.RequestEventId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<Label>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.ToTable(t => t.HasCheckConstraint("CK_Labels_Run", RunPairCheckSql));
+            entity.Property(x => x.LookupCode).HasMaxLength(Label.LookupCodeLength).IsRequired();
+            entity.Property(x => x.DisplayNumber).HasMaxLength(Label.DisplayNumberMaxLength).IsRequired();
+            entity.Property(x => x.Outcome).HasMaxLength(Label.OutcomeMaxLength).IsRequired();
+            entity.Property(x => x.ResultText).HasMaxLength(Label.ResultTextMaxLength).IsRequired();
+            entity.Property(x => x.ContentJson).HasMaxLength(Label.ContentMaxBytes).IsRequired();
+            entity.Property(x => x.TemplateVersion).HasMaxLength(Label.TemplateVersionMaxLength).IsRequired();
+            entity.Property(x => x.QrPayload).HasMaxLength(Label.QrPayloadMaxLength).IsRequired();
+            entity.Property(x => x.CreatedByUserId).HasMaxLength(UserIdMaxLength);
+            entity.HasIndex(x => x.LookupCode).IsUnique().HasDatabaseName("IX_Labels_LookupCode");
+            entity.HasIndex(x => x.SupersedesLabelId).IsUnique().HasFilter("\"SupersedesLabelId\" IS NOT NULL")
+                .HasDatabaseName("IX_Labels_SupersedesLabelId");
+            // Phê duyệt lặp không sinh hai tem đầu (ADR-007 §28, thay ràng buộc PrintJobs của §15).
+            entity.HasIndex(x => x.ApprovalEventId).IsUnique().HasFilter("\"SupersedesLabelId\" IS NULL")
+                .HasDatabaseName("IX_Labels_ApprovalEventId_Initial");
+            entity.HasIndex(x => x.DisplayNumber).HasDatabaseName("IX_Labels_DisplayNumber");
+            entity.HasIndex(x => x.GrrRunId);
+            entity.HasIndex(x => x.ArrRunId);
+            entity.HasIndex(x => x.StudyId);
+            entity.HasIndex(x => x.EligibilityDecisionId);
+            entity.HasOne<AnalysisStudy>().WithMany().HasForeignKey(x => x.StudyId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<GrrAnalysisRun>().WithMany().HasForeignKey(x => x.GrrRunId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ArrAnalysisRun>().WithMany().HasForeignKey(x => x.ArrRunId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<QrApprovalEvent>().WithMany().HasForeignKey(x => x.ApprovalEventId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<QrEligibilityDecision>().WithMany().HasForeignKey(x => x.EligibilityDecisionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Label>().WithMany().HasForeignKey(x => x.SupersedesLabelId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<LabelRevocation>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Scope).HasMaxLength(LabelRevocation.ScopeMaxLength).IsRequired();
+            entity.Property(x => x.Reason).HasMaxLength(LabelRevocation.ReasonMaxLength).IsRequired();
+            entity.Property(x => x.RevokedByUserId).HasMaxLength(UserIdMaxLength).IsRequired();
+            entity.HasIndex(x => x.LabelId).IsUnique().HasDatabaseName("IX_LabelRevocations_LabelId");
+            entity.HasOne<Label>().WithMany().HasForeignKey(x => x.LabelId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<QrApprovalEvent>().WithMany().HasForeignKey(x => x.ApprovalEventId).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<LabelRenderEvent>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.ToTable(t => t.HasCheckConstraint("CK_LabelRenderEvents_Format", "\"Format\" IN ('Page', 'PdfLabel', 'PdfA4')"));
+            entity.Property(x => x.Format).HasMaxLength(LabelRenderEvent.FormatMaxLength).IsRequired();
+            entity.Property(x => x.RenderedByUserId).HasMaxLength(UserIdMaxLength).IsRequired();
+            entity.Property(x => x.RenderedByUserName).HasMaxLength(QrApprovalEvent.UserNameMaxLength).IsRequired();
+            entity.Property(x => x.EligibilityOutcome).HasMaxLength(QrEligibilityDecision.OutcomeMaxLength).IsRequired();
+            entity.Property(x => x.CriteriaVersion).HasMaxLength(QrEligibilityDecision.CriteriaVersionMaxLength).IsRequired();
+            entity.Property(x => x.ConfigFingerprint).HasMaxLength(QrEligibilityDecision.FingerprintLength).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(QrApprovalEvent.CorrelationIdMaxLength).IsRequired();
+            entity.HasIndex(x => x.LabelId);
+            entity.HasIndex(x => new { x.RenderedByUserId, x.RenderedAtUtc });
+            entity.HasOne<Label>().WithMany().HasForeignKey(x => x.LabelId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

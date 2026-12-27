@@ -1,0 +1,115 @@
+@using MSA.Analyzer.Infrastructure.Qr
+@model QrPanelBlock
+@* TASK-044 (SPEC-QR-PRINT v1.1 §5): khối "Tem QR" tối thiểu. Không hiện mã QR (TASK-045). Không có script/style nội tuyến (ADR-005). *@
+@{
+    var panel = Model.Panel;
+    var routeRun = panel.RunId;
+}
+<section class="panel detail-panel mt-4" id="qr-panel" data-qr-state="@panel.State" data-qr-sequence="@panel.LastSequence">
+    <div class="panel-heading">
+        <div><span class="eyebrow">Tem QR</span><h2>Tem QR cho kết quả đạt</h2></div>
+    </div>
+    <div class="p-3">
+        @if (Model.Message is { } message) { <div class="alert alert-success" id="qr-message" role="status">@message</div> }
+        @if (Model.Failure is { } failure)
+        {
+            <div class="alert alert-danger" id="qr-error" role="alert">
+                <p class="mb-1">@failure.Message</p>
+                @if (failure.RuleCodes.Count > 0)
+                {
+                    <ul class="mb-0" id="qr-error-reasons">
+                        @for (var i = 0; i < failure.RuleCodes.Count; i++)
+                        {
+                            <li><code>@failure.RuleCodes[i]</code>: @(i < failure.Reasons.Count ? failure.Reasons[i] : "")</li>
+                        }
+                    </ul>
+                }
+            </div>
+        }
+        <dl class="row mb-2">
+            <dt class="col-sm-3">Đánh giá</dt>
+            <dd class="col-sm-9" id="qr-outcome" data-outcome="@panel.Outcome">@Model.OutcomeText</dd>
+            <dt class="col-sm-3">Mã quy tắc</dt>
+            <dd class="col-sm-9">
+                <ul class="list-unstyled mb-0" id="qr-reasons">
+                    @for (var i = 0; i < panel.RuleCodes.Count; i++)
+                    {
+                        <li><code>@panel.RuleCodes[i]</code>: @(i < panel.Reasons.Count ? panel.Reasons[i] : "")</li>
+                    }
+                </ul>
+            </dd>
+            <dt class="col-sm-3">Trạng thái phê duyệt</dt>
+            <dd class="col-sm-9" id="qr-state">
+                @Model.StateText
+                @if (panel.Last is { } last)
+                {
+                    <span class="text-muted small">· @Model.LastActor · @DisplayFormat.UtcTimestampWithZone(last.OccurredAtUtc)</span>
+                    @if (!string.IsNullOrEmpty(last.Reason)) { <div class="small" id="qr-last-reason">Lý do: @last.Reason</div> }
+                    @if (!string.IsNullOrEmpty(last.ConditionalReason)) { <div class="small" id="qr-last-conditional">Lý do chấp nhận có điều kiện: @last.ConditionalReason</div> }
+                }
+            </dd>
+        </dl>
+
+        <div class="d-flex flex-wrap gap-3 align-items-start">
+            @if (Model.ShowRequest)
+            {
+                <form method="post" asp-page-handler="QrRequest" asp-route-studyId="@panel.StudyId" asp-route-resultId="@routeRun" id="qr-request-form">
+                    <input type="hidden" name="expectedSequence" value="@panel.LastSequence" />
+                    <button type="submit" class="btn btn-primary" id="qr-request">Đề nghị phê duyệt tem QR</button>
+                </form>
+            }
+            @if (Model.ShowWithdraw)
+            {
+                <form method="post" asp-page-handler="QrWithdraw" asp-route-studyId="@panel.StudyId" asp-route-resultId="@routeRun" id="qr-withdraw-form">
+                    <input type="hidden" name="expectedSequence" value="@panel.LastSequence" />
+                    <button type="submit" class="btn btn-light border" id="qr-withdraw">Rút đề nghị</button>
+                </form>
+            }
+            @if (Model.ShowApprove)
+            {
+                <form method="post" asp-page-handler="QrApprove" asp-route-studyId="@panel.StudyId" asp-route-resultId="@routeRun" id="qr-approve-form">
+                    <input type="hidden" name="expectedSequence" value="@panel.LastSequence" />
+                    @if (Model.Conditional)
+                    {
+                        <label class="form-label" for="qr-conditional-reason">Lý do chấp nhận có điều kiện (ít nhất @panel.ConditionalReasonMinLength ký tự)</label>
+                        <textarea class="form-control mb-2" id="qr-conditional-reason" name="conditionalReason" rows="2" maxlength="@QrOptions.ReasonMaxLength" required></textarea>
+                    }
+                    <button type="submit" class="btn btn-success" id="qr-approve">Phê duyệt và tạo tem</button>
+                </form>
+            }
+            @if (Model.ShowDecision)
+            {
+                <form method="post" asp-page-handler="QrReject" asp-route-studyId="@panel.StudyId" asp-route-resultId="@routeRun" id="qr-reject-form">
+                    <input type="hidden" name="expectedSequence" value="@panel.LastSequence" />
+                    <label class="form-label" for="qr-reject-reason">Lý do từ chối (ít nhất @panel.ReasonMinLength ký tự)</label>
+                    <textarea class="form-control mb-2" id="qr-reject-reason" name="reason" rows="2" maxlength="@QrOptions.ReasonMaxLength" required></textarea>
+                    <button type="submit" class="btn btn-outline-danger" id="qr-reject">Từ chối</button>
+                </form>
+            }
+            @if (Model.CanApprove && panel.State == QrApprovalState.Requested && Model.FourEyesBlocked)
+            {
+                <p class="text-muted small mb-0" id="qr-four-eyes">Bạn là người chạy phân tích hoặc người đề nghị nên không phê duyệt hay từ chối được đề nghị này (bốn mắt).</p>
+            }
+        </div>
+
+        <h3 class="h6 mt-3">Tem đã tạo</h3>
+        @if (panel.Labels.Count == 0)
+        {
+            <p class="text-muted mb-0" id="qr-labels-empty">Chưa có tem nào cho lần phân tích này.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table app-table align-middle mb-0" id="qr-labels">
+                    <thead><tr><th scope="col">Số tem</th><th scope="col">Kết luận</th><th scope="col">Thời điểm tạo</th><th scope="col">Trạng thái</th></tr></thead>
+                    <tbody>
+                    @foreach (var label in panel.Labels)
+                    {
+                        <tr data-label-id="@label.Id"><td class="fw-semibold">@label.DisplayNumber</td><td>@label.ResultText</td><td class="text-nowrap">@DisplayFormat.UtcTimestampWithZone(label.CreatedAtUtc)</td><td>@label.StatusText</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</section>

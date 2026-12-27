@@ -194,34 +194,59 @@ public sealed partial class DevFix027bHttpTests(WebAppFixture fixture)
     /// sau khi đã trả lời, nên nếu ứng dụng trả 413 ngay mà không đọc bỏ, kết nối bị cắt giữa chừng. Bộ chặn đọc bỏ tới 30 giây
     /// trước khi trả lời, nên máy khách vẫn nhận được trang 413.
     /// </summary>
+    /// <remarks>
+    /// DEV-FIX-076 (BUG-080): trước đây nhịp gửi là <c>await Task.Delay(48)</c> trên thread pool của tiến trình test. Khi pool bị chiếm, mỗi nhịp trễ hàng trăm ms,
+    /// việc gửi kéo dài quá 30 giây đọc bỏ của máy chủ, máy chủ trả 413 rồi đóng giữa chừng và lần ghi kế tiếp của test nhận RST (FAIL giả: sản phẩm làm đúng
+    /// quy tắc 30 s). Nay việc gửi chạy trên <b>luồng riêng</b> (không thuộc pool), ghi đồng bộ, nhịp bằng <see cref="Thread.Sleep(int)"/> — tổng thời gian gửi
+    /// được xác định (~7 s) bất kể pool; đọc phản hồi cũng đồng bộ trên luồng đó, hạn mức 2 phút (chỉ là hạn chờ của test). Khẳng định giữ nguyên.
+    /// </remarks>
     [Fact]
     public async Task Upload_NineMebibytes_SlowClient_StillReceives413VietnamesePage()
     {
         var id = await CreateGrrStudyAsync(App);
         var path = $"/GRR/{id}/Worksheet?handler=Preview";
         const int bodyLength = 9 * 1024 * 1024;
-        using var tcp = new TcpClient();
-        await tcp.ConnectAsync(App.BaseAddress.Host, App.BaseAddress.Port);
-        await using var stream = tcp.GetStream();
         var head = $"POST {path} HTTP/1.1\r\nHost: {App.BaseAddress.Authority}\r\n" + await App.CookieHeaderAsync() + // TASK-034: đăng nhập
             "Content-Type: multipart/form-data; boundary=msa\r\n" +
             $"Content-Length: {bodyLength}\r\nConnection: close\r\n\r\n";
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-        var chunk = new byte[64 * 1024];
-        Array.Fill(chunk, (byte)'a');
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        for (var sent = 0; sent < bodyLength; sent += chunk.Length)
+        var (host, port) = (App.BaseAddress.Host, App.BaseAddress.Port);
+        TimeSpan elapsed = default;
+        byte[] received = [];
+        Exception? failure = null;
+        var sender = new Thread(() =>
         {
-            await stream.WriteAsync(chunk.AsMemory(0, Math.Min(chunk.Length, bodyLength - sent)));
-            await Task.Delay(48);
-        }
-        var elapsed = watch.Elapsed;
-        var buffer = new MemoryStream();
-        var read = new byte[8192];
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        int n;
-        while ((n = await stream.ReadAsync(read, timeout.Token)) > 0) buffer.Write(read, 0, n);
-        var text = WebUtility.HtmlDecode(Encoding.UTF8.GetString(buffer.ToArray()));
+            try
+            {
+                using var tcp = new TcpClient();
+                tcp.Connect(host, port);
+                tcp.ReceiveTimeout = (int)TimeSpan.FromMinutes(2).TotalMilliseconds;
+                tcp.SendTimeout = (int)TimeSpan.FromMinutes(2).TotalMilliseconds;
+                using var stream = tcp.GetStream();
+                stream.Write(Encoding.ASCII.GetBytes(head));
+                var chunk = new byte[64 * 1024];
+                Array.Fill(chunk, (byte)'a');
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                for (var sent = 0; sent < bodyLength; sent += chunk.Length)
+                {
+                    stream.Write(chunk, 0, Math.Min(chunk.Length, bodyLength - sent));
+                    Thread.Sleep(48);
+                }
+                elapsed = watch.Elapsed;
+                var buffer = new MemoryStream();
+                var read = new byte[8192];
+                int n;
+                while ((n = stream.Read(read, 0, read.Length)) > 0) buffer.Write(read, 0, n);
+                received = buffer.ToArray();
+            }
+            catch (Exception e)
+            {
+                failure = e;
+            }
+        }) { IsBackground = true, Name = "slow-client-9MiB" };
+        sender.Start();
+        Assert.True(sender.Join(TimeSpan.FromMinutes(5)), "Máy khách chậm không kết thúc trong 5 phút.");
+        if (failure is not null) throw new InvalidOperationException($"Máy khách chậm lỗi sau {elapsed.TotalSeconds:F1} s gửi.", failure);
+        var text = WebUtility.HtmlDecode(Encoding.UTF8.GetString(received));
         Assert.True(elapsed > TimeSpan.FromSeconds(5.5), $"Thân phải được gửi chậm hơn 5 giây (thực tế {elapsed.TotalSeconds:F1} s).");
         Assert.StartsWith("HTTP/1.1 413", text);
         Assert.Contains("Dữ liệu gửi lên vượt giới hạn dung lượng", text);

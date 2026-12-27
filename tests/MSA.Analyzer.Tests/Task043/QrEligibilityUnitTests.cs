@@ -179,7 +179,12 @@ public sealed class QrEligibilityUnitTests
         Is(Eval(Grr(0.05, 20, lsl: 2m, usl: 1m)), Eligible, QrRuleCodes.GrrPass);
         Is(Eval(Grr(0.05, 20, lsl: null, usl: 1m)), Eligible, QrRuleCodes.GrrPass);
         // LSL/USL hợp lệ mà bộ tính không biểu diễn được %Tol (vượt phạm vi double) → lớn hơn mọi ngưỡng.
-        Is(Eval(Grr(0.05, 20, lsl: 0m, usl: 0.0000000000000000000000000001m), allow: true), NotEligible, QrRuleCodes.GrrToleranceAbove30);
+        // TASK-044 (QS-43-5, ADR-007 §34): cùng mã và kết quả, câu lý do trung tính của [CRIT] v1.2; cờ ToleranceUnrepresentable.
+        var overflow = Eval(Grr(0.05, 20, lsl: 0m, usl: 0.0000000000000000000000000001m), allow: true);
+        Assert.Equal(NotEligible, overflow.Outcome);
+        Assert.Equal([QrRuleCodes.GrrToleranceAbove30], overflow.RuleCodes);
+        Assert.True(overflow.ToleranceUnrepresentable);
+        Assert.Equal([QrRuleCodes.GrrToleranceUnrepresentableReason], overflow.Reasons);
         Is(Eval(Grr(0.05, 20, lsl: 0m, usl: 1m), grr: g => g with { ToleranceGate = false }), Eligible, QrRuleCodes.GrrPass);
         // Có %Tol mà payload không có LSL/USL hợp lệ, %Tol âm hoặc không hữu hạn: không toàn vẹn.
         Is(Eval(Grr(0.05, 20, 0.05, lsl: 2m, usl: 1m)), NotEvaluated, QrRuleCodes.Integrity);
@@ -380,5 +385,126 @@ public sealed class QrEligibilityUnitTests
         Assert.Equal("QR-P-NO-EXECUTOR", QrRuleCodes.ProcessNoExecutor);
         Assert.Equal("Mã phân loại GR&R: CLS-NDC-LT5.", QrRuleCodes.Describe("CLS-NDC-LT5"));
         Assert.Equal("KHAC", QrRuleCodes.Describe("KHAC"));
+    }
+
+    // ---- TASK-044 QS-43-3: ba ca bắt đột biến QM02, QM16, QM18 của QC-TASK-043 ----
+
+    /// <summary>QM02 (<c>totals.Length &gt; 1</c> → <c>&gt; 2</c>): run Failed có hai thành phần "Total GR&amp;R" phải là không toàn vẹn, không phải Failed.</summary>
+    [Fact]
+    public void QM02_FailedRun_WithTwoTotalGrrComponents_IsIntegrity()
+    {
+        var failed = Grr(0.35, 6);
+        Is(Eval(failed), NotEligible, QrRuleCodes.GrrFailed, "CLS-GRR-GT30");
+        var components = failed.Statistics!.Components;
+        var duplicated = failed with { Statistics = failed.Statistics with { Components = [.. components, components[1]] } };
+        Assert.Equal(2, duplicated.Statistics!.Components.Count(c => c.Name == QrEligibilityService.TotalGrrComponent));
+        Is(Eval(duplicated), NotEvaluated, QrRuleCodes.Integrity);
+        Is(Eval(duplicated, allow: true), NotEvaluated, QrRuleCodes.Integrity);
+    }
+
+    /// <summary>
+    /// QM16 (biên trên Marginal của False alarm 0,10 → 0,11): False alarm 0,105 (21/200) với Effectiveness ≥ 0,90 và Miss = 0 vượt biên Marginal
+    /// → <c>QR-A-FAIL-AIAG-TABLE</c> (bảng AIAG trước kappa).
+    /// </summary>
+    [Fact]
+    public void QM16_FalseAlarmJustAboveMarginal_IsFailAiagTable()
+    {
+        var m = new AttributeConfusionMatrix(179, 0, 21, 30);
+        Assert.Equal(0.105, m.FalseRejection.Ratio!.Value, 12);
+        Assert.Equal((double?)0, m.FalseAcceptance.Ratio);
+        Assert.True(m.DecisionAgreement.Ratio >= 0.90);
+        Is(EvalArr(UnitArr(m)), NotEligible, QrRuleCodes.ArrFailAiagTable);
+        Is(EvalArr(UnitArr(m), allow: true), NotEligible, QrRuleCodes.ArrFailAiagTable);
+        // Đối chứng: đúng 0,10 (20/200) là Marginal (bao gồm biên).
+        Assert.Equal(QrEligibilityService.ArrBand.Marginal, QrEligibilityService.Band(new AttributeConfusionMatrix(180, 0, 20, 30)));
+        Assert.Equal(QrEligibilityService.ArrBand.Unacceptable, QrEligibilityService.Band(m));
+    }
+
+    /// <summary>
+    /// QM18 (chỉ xét kappa hệ thống): một người đánh giá có Cohen kappa = 0,75 (không &gt; 0,75) trong khi kappa hệ thống và Fleiss đều cao →
+    /// <c>QR-A-FAIL-KAPPA</c>.
+    /// </summary>
+    [Fact]
+    public void QM18_LowKappaOfOneAppraiser_WithHighSystemKappa_IsFailKappa()
+    {
+        var perfect = new AttributeConfusionMatrix(30, 0, 0, 30);
+        var low = new AttributeConfusionMatrix(72, 0, 3, 5);
+        Assert.Equal((double?)0.75, low.CohenKappa);
+        Assert.True(perfect.CohenKappa > 0.75);
+        Assert.Equal(QrEligibilityService.ArrBand.Acceptable, QrEligibilityService.Band(low));
+        Is(EvalArr(UnitArr(perfect, first: low, system: perfect, fleiss: 0.9)), NotEligible, QrRuleCodes.ArrFailKappa);
+        Is(EvalArr(UnitArr(perfect, first: low, system: perfect, fleiss: 0.9), allow: true), NotEligible, QrRuleCodes.ArrFailKappa);
+        Is(EvalArr(UnitArr(perfect, system: perfect, fleiss: 0.9)), Eligible, QrRuleCodes.ArrPass);
+    }
+
+    /// <summary>
+    /// TASK-044 QS-43-4 (đột biến "bỏ kiểm Study.Type"): cả hai nhánh tự kiểm loại Study; run GR&amp;R với Study AR&amp;R (và ngược lại) →
+    /// <c>QR-C-RUN-MISMATCH</c> dù mọi giá trị khác đạt.
+    /// </summary>
+    [Fact]
+    public void QS43_4_EachBranch_RejectsOtherStudyType()
+    {
+        var grr = Grr(0.05, 20);
+        Is(Eval(grr), Eligible, QrRuleCodes.GrrPass);
+        Is(Eval(grr, study: ArrStudy), NotEligible, QrRuleCodes.RunMismatch);
+        var arr = UnitArr(new AttributeConfusionMatrix(30, 0, 0, 30));
+        Is(QrFixtures.Service().EvaluateArr(ArrStudy, arr), Eligible, QrRuleCodes.ArrPass);
+        Is(QrFixtures.Service().EvaluateArr(GrrStudy, arr), NotEligible, QrRuleCodes.RunMismatch);
+        Is(QrFixtures.Service().EvaluateArr(ArrStudy with { Type = StudyType.Grr }, arr), NotEligible, QrRuleCodes.RunMismatch);
+    }
+
+    /// <summary>TASK-044 QS-43-5: %Tolerance hữu hạn &gt; 30 % giữ câu cũ và cờ tắt; null với LSL/USL hợp lệ dùng câu trung tính (cùng mã).</summary>
+    [Fact]
+    public void QS43_5_ToleranceReason_DependsOnRepresentability()
+    {
+        var finite = Eval(Grr(0.05, 20, 0.5));
+        Is(finite, NotEligible, QrRuleCodes.GrrToleranceAbove30);
+        Assert.False(finite.ToleranceUnrepresentable);
+        Assert.Equal(["%Tolerance của Total GR&R lớn hơn 30 %."], finite.Reasons);
+        var overflow = Eval(Grr(0.05, 20, lsl: 0m, usl: 0.0000000000000000000000000001m));
+        Assert.True(overflow.ToleranceUnrepresentable);
+        Assert.Equal([QrRuleCodes.GrrToleranceAbove30], overflow.RuleCodes);
+        Assert.Equal(
+            "Không tính được %Tolerance của Total GR&R: giá trị vượt giới hạn biểu diễn số (lớn hơn rất nhiều so với 30 %). " +
+            "Hệ thống xử lý như %Tolerance lớn hơn 30 % nên không tạo tem QR. Kiểm lại LSL, USL, đơn vị đo và số đo của Study.",
+            Assert.Single(overflow.Reasons));
+        Assert.Equal(finite.ConfigFingerprint, overflow.ConfigFingerprint);
+        // Câu mới chỉ dùng cho QR-G-TOL-GT30.
+        Assert.Equal(QrRuleCodes.Describe(QrRuleCodes.GrrPass), QrRuleCodes.Describe(QrRuleCodes.GrrPass, toleranceUnrepresentable: true));
+        // Cổng tolerance tắt: không có cờ.
+        Assert.False(Eval(Grr(0.05, 20, lsl: 0m, usl: 0.0000000000000000000000000001m), grr: g => g with { ToleranceGate = false })
+            .ToleranceUnrepresentable);
+    }
+
+    /// <summary>TASK-044 QS-43-7: kiểm mẫu mã tem <c>[A-Z2-7]{26}</c>.</summary>
+    [Theory]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZ", true)]
+    [InlineData("23456723456723456723456723", true)]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXY", false)]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZA", false)]
+    [InlineData("abcdefghijklmnopqrstuvwxyz", false)]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXY1", false)]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXY8", false)]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXY=", false)]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXY ", false)]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYĐ", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void QS43_7_LabelCodeFormat(string? code, bool valid)
+    {
+        Assert.Equal(valid, QrLabelCode.IsWellFormed(code));
+        if (valid) Assert.True(QrLabelCode.TryNormalize(code!.ToLowerInvariant(), out var normalized) && normalized == code);
+    }
+
+    [Fact]
+    public void QS43_7_TryNormalize_OnlyFoldsAsciiLetters()
+    {
+        Assert.True(QrLabelCode.TryNormalize("abcdefghijklmnopqrstuvwxy2", out var code));
+        Assert.Equal("ABCDEFGHIJKLMNOPQRSTUVWXY2", code);
+        // "ı" (i không chấm) viết hoa theo văn hóa thành "I": không được chấp nhận.
+        Assert.False(QrLabelCode.TryNormalize("ıbcdefghijklmnopqrstuvwxy2", out _));
+        Assert.False(QrLabelCode.TryNormalize("ABCDEFGHIJKLMNOPQRSTUVWXY0", out _));
+        Assert.False(QrLabelCode.TryNormalize(null, out _));
+        Assert.Equal("ABCDEFGHIJKLMNOPQRSTUVWXYZ234567", QrLabelCode.Alphabet);
     }
 }

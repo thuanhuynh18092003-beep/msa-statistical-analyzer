@@ -52,7 +52,7 @@ public sealed class Bug037AllowHeaderHttpTests(WebAppFixture fixture)
             ["/Pages/GRR/Index.cshtml"] = ("/GRR", false, false),
             ["/Pages/GRR/Worksheet.cshtml"] = ($"/GRR/{grr}/Worksheet", true, false),
             ["/Pages/GRR/History.cshtml"] = ($"/GRR/{grr}/History", false, false),
-            ["/Pages/GRR/Results.cshtml"] = ($"/GRR/{grr}/Results/{grrRun}", false, false),
+            ["/Pages/GRR/Results.cshtml"] = ($"/GRR/{grr}/Results/{grrRun}", true, false), // TASK-044: handler POST tem QR
             ["/Pages/ARR/Index.cshtml"] = ("/ARR", false, false),
             ["/Pages/ARR/Import.cshtml"] = ($"/ARR/{arr}/Import", true, false),
             ["/Pages/ARR/Worksheet.cshtml"] = ($"/ARR/{arr}/Worksheet", true, false),

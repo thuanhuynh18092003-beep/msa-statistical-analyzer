@@ -113,31 +113,44 @@ public sealed class SqliteWriteGateTests
         Assert.False(gate.Snapshot().IsHeld);
     }
 
+    /// <summary>
+    /// DEV-FIX-076 (BUG-078): trước đây vòng thăm dò <c>Waiting == 2</c> (Task.Delay trên thread pool) chờ một trạng thái chỉ tồn tại 150 ms; khi pool bị
+    /// chiếm, waiter b đã hết hạn trước lần thăm dò kế tiếp và test hết hạn chờ. Nay mỗi người chờ vào hàng trên luồng riêng (đồng bộ, không thăm dò).
+    /// Mọi khẳng định đúng dù b hết hạn trước hay sau khi c vào hàng; lượt chỉ được tính là "gỡ phần tử giữa hàng" khi ảnh chụp ngay sau khi c vào
+    /// hàng thấy cả ba (a, b, c). Nếu b đã hết hạn trước đó (máy quá tải), thử lại với hạn dài hơn — hạn của cổng trong sản phẩm không đổi.
+    /// </summary>
     [Fact]
     public async Task Timeout_RemovesOnlyThatWaiter_OthersKeepOrder()
     {
-        var gate = new SqliteWriteGate("unit:timeout");
-        var holder = await AcquireOther(gate);
-        var a = AcquireOther(gate);
-        await WaitUntilAsync(() => gate.Snapshot().Waiting == 1);
-        var b = AcquireOther(gate, TimeSpan.FromMilliseconds(150));
-        await WaitUntilAsync(() => gate.Snapshot().Waiting == 2);
-        var c = AcquireOther(gate);
-        await WaitUntilAsync(() => gate.Snapshot().Waiting == 3);
+        TimeSpan[] timeouts = [TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)];
+        var middleRemoved = false;
+        for (var attempt = 0; attempt < timeouts.Length && !middleRemoved; attempt++)
+        {
+            var timeout = timeouts[attempt];
+            var gate = new SqliteWriteGate("unit:timeout:" + attempt);
+            var holder = await AcquireOnOwnThread(gate, Long);
+            var a = AcquireOnOwnThread(gate, Long);
+            Assert.Equal(1, gate.Snapshot().Waiting);
+            var b = AcquireOnOwnThread(gate, timeout);
+            var c = AcquireOnOwnThread(gate, Long);
+            // a, b, c đã vào hàng theo thứ tự này (mỗi lần xin trả về sau khi phần tử đã vào hàng). b có thể đã hết hạn nếu máy quá tải.
+            middleRemoved = gate.Snapshot().Waiting == 3;
 
-        var error = await Assert.ThrowsAsync<WriteGateTimeoutException>(() => b);
-        Assert.Equal(WriteGateTimeoutException.BusyMessage, error.Message);
-        Assert.Equal(TimeSpan.FromMilliseconds(150), error.Timeout);
-        Assert.Equal(2, gate.Snapshot().Waiting);
-        Assert.Equal(1, gate.Snapshot().Timeouts);
+            var error = await Assert.ThrowsAsync<WriteGateTimeoutException>(() => b);
+            Assert.Equal(WriteGateTimeoutException.BusyMessage, error.Message);
+            Assert.Equal(timeout, error.Timeout);
+            Assert.Equal(2, gate.Snapshot().Waiting);
+            Assert.Equal(1, gate.Snapshot().Timeouts);
 
-        holder.Release();
-        var leaseA = await a;
-        Assert.False(c.IsCompleted);
-        leaseA.Release();
-        (await c).Release();
-        var s = gate.Snapshot();
-        Assert.Equal((false, 0), (s.IsHeld, s.Waiting));
+            holder.Release();
+            var leaseA = await a.WaitAsync(FifoDeadline);
+            Assert.False(c.IsCompleted);
+            leaseA.Release();
+            (await c.WaitAsync(FifoDeadline)).Release();
+            var s = gate.Snapshot();
+            Assert.Equal((false, 0, 1), (s.IsHeld, s.Waiting, s.Timeouts));
+        }
+        Assert.True(middleRemoved, "Không lượt nào thấy b hết hạn khi còn ở giữa hàng (a, b, c), kể cả với hạn 30 s.");
     }
 
     [Fact]
