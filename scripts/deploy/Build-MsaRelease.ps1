@@ -144,5 +144,5 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($outDir, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
 $zipHash = Get-MsaSha256 $zip
 [IO.File]::WriteAllText("$zip.sha256", "$zipHash  MSA-$Version.zip`r`n", (New-Object Text.UTF8Encoding($false)))
-Write-MsaLog -Level PASS -Message ("Gói {0} ({1:N0} B) SHA-256 {2}; publish-manifest {3} tệp SHA-256 {4}" -f $zip, (Get-Item $zip).Length, $zipHash, $info.PublishFiles, $info.PublishManifestSha256)
+Write-MsaLog -Level PASS -Message ("Gói {0} ({1:N0} B) SHA-256 {2}; publish-manifest {3} tệp SHA-256 {4}" -f $zip, (Get-Item -LiteralPath $zip).Length, $zipHash, $info.PublishFiles, $info.PublishManifestSha256)
 Write-MsaLog -Level INFO -Message 'Ghi tag release/<yyyy.MM.dd>-<n> trên commit này sau khi Project Owner duyệt phát hành (ADR-001, ADR-004 §4.8).'

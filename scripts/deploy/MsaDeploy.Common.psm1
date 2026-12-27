@@ -11,7 +11,8 @@ function Start-MsaLog {
     <# Bắt đầu ghi nhật ký vào tệp (UTF-8 không BOM, mỗi dòng một sự kiện). #>
     param([Parameter(Mandatory = $true)][string]$Path)
     $dir = Split-Path -Parent $Path
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    # QS-49-3: thư mục nhật ký được tạo cả khi chạy -WhatIf (chỉ thư mục nhật ký), để -WhatIf không lỗi ở lần chạy đầu.
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir -WhatIf:$false | Out-Null }
     $script:MsaLogFile = $Path
     Write-MsaLog -Level INFO -Message ("Bắt đầu nhật ký: {0} | máy {1} | người chạy {2} | PowerShell {3}" -f $Path, $env:COMPUTERNAME, [Environment]::UserName, $PSVersionTable.PSVersion)
 }
@@ -31,7 +32,15 @@ function Write-MsaLog {
 
 function Get-MsaSha256 {
     param([Parameter(Mandatory = $true)][string]$Path)
-    (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
+    # DEV-FIX-075 (BUG-075): -LiteralPath (tên có [ ] không bị hiểu là ký tự đại diện); hash rỗng/sai dạng là lỗi, không trả chuỗi rỗng.
+    # QS-49-3: Get-FileHash của PowerShell 5.1 làm theo -WhatIf của script gọi và không trả gì, nên băm trực tiếp bằng .NET
+    # (mở như File.OpenRead của Get-FileHash: chỉ đọc, FileShare.Read). Đọc hash không thay đổi gì nên luôn chạy thật.
+    $full = Convert-Path -LiteralPath $Path -ErrorAction Stop
+    $stream = [IO.File]::OpenRead($full)
+    try { $sha = [Security.Cryptography.SHA256]::Create(); try { $h = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') } finally { $sha.Dispose() } }
+    finally { $stream.Dispose() }
+    if ($h -cnotmatch '^[0-9A-F]{64}$') { throw ("Không tính được SHA-256 của {0} (thấy '{1}')" -f $Path, $h) }
+    $h
 }
 
 function Read-MsaSha256File {

@@ -17,6 +17,9 @@
 > - §6.5.2: che giá trị theo vị trí (BUG-060);
 > - §6: IIS trả 413.1 cho yêu cầu > 30.000.000 B (F-033-06).
 >
+> Cập nhật 27/12/2026 (security-devops, TASK-049, chờ Independent QC): §2 thêm bảng phạm vi manifest theo tag (ADR-004 §4.10, phương án M2):
+> hash cho `Build-MsaRelease.ps1 -ExpectedManifestSha256` phải là hash nghiệm thu của đúng tag và đúng phạm vi.
+>
 > Lịch sử: security-devops, TASK-027, 05/12/2026 (bản nháp đầu).
 >
 > Cập nhật 06/12/2026 (developer, DEV-FIX-027A, chờ Independent QC): mục 2, 4, 6, 8, 10 được chỉnh cho khớp thay đổi mã
@@ -59,6 +62,20 @@ git status --porcelain                 # phải rỗng
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\make-manifest.ps1 -Out D:\Build\source-manifest.txt
 (Get-FileHash D:\Build\source-manifest.txt -Algorithm SHA256).Hash   # phải bằng snapshot SHA-256 ghi trong hồ sơ nghiệm thu (nguyên tắc 2, mục 1)
 ```
+
+**Phạm vi manifest theo tag (TASK-049, ADR-004 §4.10).** Lệnh trên chạy `make-manifest.ps1` **của chính bản clone** với phạm vi mặc định của
+bản đó, nên hash phải so với hash trong hồ sơ nghiệm thu của **đúng tag đang build**, không phải hash của tag khác hay của `main`:
+
+| Tag | Phạm vi mặc định của `make-manifest.ps1` trong tag | Hash để so |
+|---|---|---|
+| Từ `accept/TASK-037` tới trước `accept/TASK-049` (ví dụ `accept/TASK-041`, `accept/TASK-043`, `accept/TASK-033`) | `TASK-037`: `*.cs`, `*.cshtml`, `*.csproj`, `*.md`, `*.csv` dưới `src\`, `tests\`, `docs\`, `tools\` + cấu hình, `wwwroot\js`, `wwwroot\css`, 2 LICENSE, `.slnx`, `Directory.Packages.props`, `dotnet-tools.json`, lock file | Hash "phạm vi TASK-037" của hồ sơ tag. Ví dụ `accept/TASK-033` (`a65cde0`): 427 tệp `A2BC72AB08F7CD6C6715F3301F1A0505B327D95C14E5F9580FCE2DBBA6DED3B9`; `accept/TASK-043` (`518771f`): 417 tệp `6BD521D52103C1CA5031B7B3C2CCC95B8A83CB1C3AC863B6BE957C9FC2FCB223` |
+| Từ `accept/TASK-049` | `TASK-049` = `TASK-037` + **mọi tệp** dưới `scripts\` + mọi `*.json` dưới `tests\` và `tools\` + mọi tệp dưới thư mục `Fixtures\` trong `tests\` + `.gitattributes`, `.gitignore`, `global.json` (nếu có) | Hash "phạm vi TASK-049" của hồ sơ tag. Hồ sơ nghiệm thu TASK-049 ghi **hai** hash cho cùng commit (TASK-037 để nối chuỗi cũ, TASK-049 là baseline mới) |
+| Trước `accept/TASK-037` | Phạm vi cũ (`TASK-036`, `TASK-032`, `DEV-FIX-027A`; trước TASK-028 chưa có script trong repo) | Hash của hồ sơ tag đó; chỉ dùng để diễn tập |
+
+- Muốn so một tag mới với hash phạm vi cũ (ví dụ nối chuỗi baseline): thêm `-Scope TASK-037` vào lệnh trên (với `Build-MsaRelease.ps1`: `-ManifestScope TASK-037`).
+  Bản `make-manifest.ps1` của tag cũ không biết `TASK-049` nên `-Scope TASK-049` trên tag cũ dừng ngay với lỗi tham số, không ra hash sai.
+- Lệch hash là dừng (nguyên tắc 2). Không "sửa" bằng cách đổi phạm vi cho tới khi khớp: phạm vi phải là phạm vi ghi trong hồ sơ nghiệm thu.
+- Mọi phạm vi cũ vẫn có trong `make-manifest.ps1` mới và sinh lại đúng byte các manifest lịch sử (đã kiểm ở TASK-049 trên 8 tag, từ `accept/TASK-025` tới `accept/TASK-033`).
 
 Nếu buộc phải dùng lại một bản checkout: chạy `git clean -xfd` (xóa `bin\`, `obj\` và mọi tệp không theo dõi) và `git status --porcelain` rỗng trước khi build.
 Không dùng `git clean` trong thư mục có dữ liệu thật (ví dụ `src\MSA.Analyzer.Web\App_Data` trên máy phát triển).
