@@ -267,6 +267,8 @@ public sealed class BackupToolTests
         Assert.Empty(Directory.GetFiles(target, "*.sha256"));
         var journal = await File.ReadAllLinesAsync(Path.Combine(target, SqliteBackupTool.JournalFileName));
         Assert.Equal("LOI", journal[^1].Split('\t')[1]);
+        // TASK-044 (OBS-44-1): integrity_check nhiều dòng (CSDL hỏng nhiều trang) vẫn ghi trên đúng một dòng 12 cột.
+        Assert.All(journal.Where(l => !l.StartsWith('#')), l => Assert.Equal(12, l.Split('\t').Length));
     }
 
     [Fact]

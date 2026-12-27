@@ -104,6 +104,11 @@ public sealed partial class PermissionDeclarationTests
         ["/Pages/GRR/History.cshtml|OnGetAsync"] = Permissions.StudyRead,
         ["/Pages/GRR/Index.cshtml|class"] = Permissions.StudyRead,
         ["/Pages/GRR/Results.cshtml|OnGetAsync"] = Permissions.StudyRead,
+        // TASK-044 (SPEC-QR-PRINT v1.1 §2): đề nghị/rút = analysis.run; phê duyệt/từ chối = result.approve.
+        ["/Pages/GRR/Results.cshtml|OnPostQrApproveAsync"] = Permissions.ResultApprove,
+        ["/Pages/GRR/Results.cshtml|OnPostQrRejectAsync"] = Permissions.ResultApprove,
+        ["/Pages/GRR/Results.cshtml|OnPostQrRequestAsync"] = Permissions.AnalysisRun,
+        ["/Pages/GRR/Results.cshtml|OnPostQrWithdrawAsync"] = Permissions.AnalysisRun,
         ["/Pages/GRR/Worksheet.cshtml|OnGetAsync"] = Permissions.StudyRead,
         ["/Pages/GRR/Worksheet.cshtml|OnGetExportAsync"] = Permissions.WorksheetExport,
         ["/Pages/GRR/Worksheet.cshtml|OnGetTemplateAsync"] = Permissions.WorksheetExport,

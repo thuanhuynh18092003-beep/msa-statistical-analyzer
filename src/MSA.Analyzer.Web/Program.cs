@@ -104,6 +104,8 @@ static (WebApplication App, DeploymentSettings Deployment, bool FileLogging) Bui
         // TASK-034 (ADR-002 §4.4 mục 2–3): quyền cấp trang trước UploadRequestGuard (800 < 950), quyền theo handler sau khi chọn handler.
         options.Filters.Add<PagePermissionAuthorizationFilter>(PagePermissionAuthorizationFilter.FilterOrder);
         options.Filters.Add<HandlerPermissionPageFilter>(-1000);
+        // TASK-044 (SPEC-QR-PRINT v1.1 §8): Qr:Enabled=false → handler tem QR trả 404 trước kiểm quyền (700 < 800), không ghi gì.
+        options.Filters.Add<MSA.Analyzer.Web.Security.QrFeatureFilter>(MSA.Analyzer.Web.Security.QrFeatureFilter.FilterOrder);
         // SP-01: Worksheet GR&R gắn tới 10.000 ô vào một danh sách; giới hạn mặc định của MVC là 1.024 phần tử.
         options.MaxModelBindingCollectionSize = MSA.Analyzer.Web.Pages.GRR.WorksheetModel.MaxFormFields;
         var messages = options.ModelBindingMessageProvider;

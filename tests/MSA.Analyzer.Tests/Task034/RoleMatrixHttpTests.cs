@@ -44,6 +44,16 @@ public sealed partial class RoleMatrixHttpTests
         "/Pages/Account/Login.cshtml|OnPostAsync", "/Pages/Account/Logout.cshtml|OnPostAsync", "/Pages/Account/ChangePassword.cshtml|OnPostAsync"
     ];
 
+    /// <summary>
+    /// TASK-044: handler tem QR chỉ chạy khi <c>Qr:Enabled=true</c> (ứng dụng của ma trận này để mặc định false → mọi vai trò nhận 404). Ma trận
+    /// vai trò × handler QR (cả 403 với CSDL không đổi) ở <see cref="Task044.QrHttpTests"/>.
+    /// </summary>
+    internal static readonly string[] QrHandlers =
+    [
+        "/Pages/GRR/Results.cshtml|OnPostQrRequestAsync", "/Pages/GRR/Results.cshtml|OnPostQrWithdrawAsync",
+        "/Pages/GRR/Results.cshtml|OnPostQrApproveAsync", "/Pages/GRR/Results.cshtml|OnPostQrRejectAsync"
+    ];
+
     [Fact]
     public async Task EveryRole_TimesEveryHandler_Forbidden403WithoutDbChange_OrSucceeds()
     {
@@ -254,7 +264,7 @@ public sealed partial class RoleMatrixHttpTests
         };
 
         // Đủ mọi handler trong bảng quyền (trừ luồng đăng nhập/đăng xuất/đổi mật khẩu kiểm riêng).
-        Assert.Equal(PermissionDeclarationTests.Expected.Keys.Except(FlowHandlers).Order(StringComparer.Ordinal), cases.Select(c => c.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(PermissionDeclarationTests.Expected.Keys.Except(FlowHandlers).Except(QrHandlers).Order(StringComparer.Ordinal), cases.Select(c => c.Key).Order(StringComparer.Ordinal));
 
         var failures = new List<string>();
         var cells = 0;

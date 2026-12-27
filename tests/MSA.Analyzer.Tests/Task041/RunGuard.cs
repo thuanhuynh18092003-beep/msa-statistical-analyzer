@@ -254,8 +254,8 @@ internal static class RunGuard
         return names;
     }
 
-    /// <summary>TASK-042: tập trigger của bản hiện hành (17 của TASK-041 + 3 của TASK-042 = 20).</summary>
-    public static List<string> ExpectedTriggerNames() => [.. StudyGuardTriggers.AllGuardNames.Order(StringComparer.Ordinal)];
+    /// <summary>Tập trigger của bản hiện hành: 17 của TASK-041 + 3 của TASK-042 + 15 của TASK-044 (<c>QrLabelTriggers</c>) = 35.</summary>
+    public static List<string> ExpectedTriggerNames() => [.. QrLabelTriggers.AllGuardNames.Order(StringComparer.Ordinal)];
 
     public static async Task<string> TriggerSqlAsync(SqliteConnection connection, string name) =>
         await ReportGuard.TextAsync(connection, $"SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = {ReportGuard.Lit(name)}");

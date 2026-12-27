@@ -66,8 +66,9 @@ public sealed class AuditMigrationTests
 
         await using (var db = database.Context()) await db.Database.MigrateAsync();
 
-        // Bảng mới duy nhất là AuditEvents; mọi dòng cũ giữ nguyên trên các cột cũ; cột mới đều NULL.
-        Assert.Equal(["AuditEvents"], (await TablesAsync(connection)).Except(tablesBefore).ToArray());
+        // Bảng mới của TASK-035 là AuditEvents (TASK-044 thêm 5 bảng tem QR, chỉ thêm); mọi dòng cũ giữ nguyên trên các cột cũ; cột mới đều NULL.
+        var addedTables = (await TablesAsync(connection)).Except(tablesBefore).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[] { "AuditEvents" }.Concat(MSA.Analyzer.Infrastructure.Migrations.QrLabelTriggers.Tables).Order(StringComparer.Ordinal).ToArray(), addedTables);
         foreach (var (table, rows) in before)
             Assert.Equal(Normalize(rows), Normalize(Without(await Task026Data.DumpAsync(connection, table),
                 [.. NewColumns.GetValueOrDefault(table) ?? [], .. LaterColumns.GetValueOrDefault(table) ?? []])));

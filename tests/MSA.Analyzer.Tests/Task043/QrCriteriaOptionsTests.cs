@@ -183,4 +183,46 @@ public sealed class QrCriteriaOptionsTests
         Assert.Contains($"'{key}'", error.Message, StringComparison.Ordinal);
         if (value == "7777") Assert.DoesNotContain("7777", error.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// TASK-044 QS-43-1: lỗi phạm vi (<c>Validate</c>), lỗi triển khai và khóa lạ được báo trong cùng một lần: <c>Grr:MinParts=1</c> +
+    /// <c>Arr:KappaMin=2</c> + khóa <c>Zzz</c> → đủ 3 lỗi, mỗi lỗi nêu đúng tên khóa, không in giá trị.
+    /// </summary>
+    [Fact]
+    public void QS43_1_RangeErrors_AndUnknownKey_AreReportedTogether()
+    {
+        var e = Assert.Throws<QrCriteriaConfigurationException>(() => Parse(("Grr:MinParts", "1"), ("Arr:KappaMin", "2"), ("Zzz", "x")));
+        Assert.Equal(3, e.Errors.Count);
+        Assert.Single(e.Errors, x => x.Contains("'Qr:Criteria:Grr:MinParts'", StringComparison.Ordinal));
+        Assert.Single(e.Errors, x => x.Contains("'Qr:Criteria:Arr:KappaMin'", StringComparison.Ordinal));
+        Assert.Single(e.Errors, x => x.Contains("'Qr:Criteria:Zzz'", StringComparison.Ordinal));
+        // Lỗi cú pháp của một khóa không bị báo lặp thêm lỗi phạm vi của cùng khóa.
+        var syntax = Assert.Throws<QrCriteriaConfigurationException>(() => Parse(("Grr:MinParts", "abc"), ("Arr:Enabled", "true")));
+        Assert.Equal(2, syntax.Errors.Count);
+        Assert.Single(syntax.Errors, x => x.Contains("'Qr:Criteria:Grr:MinParts'", StringComparison.Ordinal));
+        Assert.DoesNotContain("abc", syntax.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>TASK-044 QS-43-2: khóa lạ dưới <c>Qr:Criteria:*</c> bị báo kể cả khi giá trị rỗng (<c>Qr__Criteria__Grr__AllowConditonal=</c>).</summary>
+    [Theory]
+    [InlineData("Grr:AllowConditonal", "")]
+    [InlineData("Grr:AllowConditonal", "   ")]
+    [InlineData("Arr:KapaMin", "")]
+    [InlineData("RequireExecuter", "")]
+    public void QS43_2_UnknownKey_WithEmptyValue_IsReported(string key, string value)
+    {
+        var e = Assert.Throws<QrCriteriaConfigurationException>(() => Parse((key, value)));
+        Assert.Contains(e.Errors, x => x.Contains($"'Qr:Criteria:{key}'", StringComparison.Ordinal));
+        // Khóa đúng với giá trị rỗng vẫn là mặc định (không đổi hành vi TASK-043).
+        Assert.Equal(QrCriteriaFingerprint.Compute(QrCriteriaOptions.Default),
+            QrCriteriaFingerprint.Compute(Parse(("Grr:AllowConditional", value))));
+    }
+
+    [Fact]
+    public void QS43_2_UnknownKey_WithEmptyValue_StopsStartup()
+    {
+        var error = Assert.Throws<QrCriteriaConfigurationException>(() =>
+            new ServiceCollection().AddAnalyzerInfrastructure(Config(("Qr:Criteria:Grr:AllowConditonal", "")), "Testing"));
+        Assert.Contains("'Qr:Criteria:Grr:AllowConditonal'", error.Message, StringComparison.Ordinal);
+    }
 }

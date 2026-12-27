@@ -463,7 +463,7 @@ public sealed class RunAppendOnlyGuardTests
 
         await using (var db = database.Context())
         {
-            Assert.Equal([AnalysisRunTriggers.MigrationId, StudyGuardTriggers.MigrationId], await db.Database.GetPendingMigrationsAsync()); // TASK-042 thêm migration
+            Assert.Equal([AnalysisRunTriggers.MigrationId, StudyGuardTriggers.MigrationId, QrLabelTriggers.MigrationId], await db.Database.GetPendingMigrationsAsync()); // TASK-042, TASK-044 thêm migration
             await db.Database.MigrateAsync();
             Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         }

@@ -36,6 +36,13 @@ public static class AuditActions
     public const string UserUnlock = "User.Unlock";
     public const string AccessDenied = "Access.Denied";
     public const string SystemAuthEnabled = "System.AuthEnabled";
+    /// <summary>TASK-044 (SPEC-QR-PRINT v1.1 §7): đề nghị phê duyệt tem QR.</summary>
+    public const string QrApprovalRequest = "Qr.ApprovalRequest";
+    public const string QrApprovalWithdraw = "Qr.ApprovalWithdraw";
+    public const string QrApprove = "Qr.Approve";
+    public const string QrReject = "Qr.Reject";
+    /// <summary>TASK-044: tạo tem (cùng giao dịch với <see cref="QrApprove"/>; in lại ở TASK-046). Mã tem chỉ ghi ở sự kiện này.</summary>
+    public const string LabelCreate = "Label.Create";
 
     /// <summary>Mọi mã hành động, theo thứ tự hiển thị trong bộ lọc.</summary>
     public static readonly IReadOnlyList<string> All =
@@ -44,7 +51,8 @@ public static class AuditActions
         AnalysisRun, AnalysisReuseRun, ReportExport, ReportDownload,
         AuthLogin, AuthLoginFailed, AuthLockout, AuthLogout, AuthPasswordChange, AuthPasswordChangeFailed,
         UserCreate, UserEdit, UserRoleChange, UserResetPassword, UserLock, UserReactivate, UserUnlock,
-        AccessDenied, SystemAuthEnabled
+        AccessDenied, SystemAuthEnabled,
+        QrApprovalRequest, QrApprovalWithdraw, QrApprove, QrReject, LabelCreate
     ];
 
     public static bool IsKnown(string? action) => action is not null && All.Contains(action, StringComparer.Ordinal);
@@ -86,6 +94,11 @@ public static class AuditActions
         UserUnlock => "Mở khóa đăng nhập",
         AccessDenied => "Từ chối truy cập",
         SystemAuthEnabled => "Bật đăng nhập và nhật ký kiểm toán",
+        QrApprovalRequest => "Đề nghị phê duyệt tem QR",
+        QrApprovalWithdraw => "Rút đề nghị phê duyệt tem QR",
+        QrApprove => "Phê duyệt tem QR",
+        QrReject => "Từ chối đề nghị tem QR",
+        LabelCreate => "Tạo tem QR",
         _ => action
     };
 }

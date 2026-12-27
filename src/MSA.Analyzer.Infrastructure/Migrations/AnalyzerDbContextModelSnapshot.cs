@@ -401,6 +401,369 @@ namespace MSA.Analyzer.Infrastructure.Migrations
                     b.ToTable("GrrObservations");
                 });
 
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.Label", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ApprovalEventId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ArrRunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DisplayNumber")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("EligibilityDecisionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("GrrRunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LookupCode")
+                        .IsRequired()
+                        .HasMaxLength(26)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("QrPayload")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultText")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("StudyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SupersedesLabelId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TemplateVersion")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovalEventId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Labels_ApprovalEventId_Initial")
+                        .HasFilter("\"SupersedesLabelId\" IS NULL");
+
+                    b.HasIndex("ArrRunId");
+
+                    b.HasIndex("DisplayNumber")
+                        .HasDatabaseName("IX_Labels_DisplayNumber");
+
+                    b.HasIndex("EligibilityDecisionId");
+
+                    b.HasIndex("GrrRunId");
+
+                    b.HasIndex("LookupCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Labels_LookupCode");
+
+                    b.HasIndex("StudyId");
+
+                    b.HasIndex("SupersedesLabelId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Labels_SupersedesLabelId")
+                        .HasFilter("\"SupersedesLabelId\" IS NOT NULL");
+
+                    b.ToTable("Labels", t =>
+                        {
+                            t.HasCheckConstraint("CK_Labels_Run", "(\"GrrRunId\" IS NULL) <> (\"ArrRunId\" IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.LabelRenderEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfigFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CriteriaVersion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EligibilityOutcome")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Format")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("LabelHeightMm")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LabelId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("LabelWidthMm")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RenderedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RenderedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RenderedByUserName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LabelId");
+
+                    b.HasIndex("RenderedByUserId", "RenderedAtUtc");
+
+                    b.ToTable("LabelRenderEvents", t =>
+                        {
+                            t.HasCheckConstraint("CK_LabelRenderEvents_Format", "\"Format\" IN ('Page', 'PdfLabel', 'PdfA4')");
+                        });
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.LabelRevocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ApprovalEventId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("LabelId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("RevokedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RevokedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovalEventId");
+
+                    b.HasIndex("LabelId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_LabelRevocations_LabelId");
+
+                    b.ToTable("LabelRevocations");
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.QrApprovalEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ActorUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ActorUserName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ArrRunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConditionalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("EligibilityDecisionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("GrrRunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("RequestEventId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("StudyId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EligibilityDecisionId");
+
+                    b.HasIndex("RequestEventId");
+
+                    b.HasIndex("StudyId");
+
+                    b.HasIndex("ArrRunId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_QrApprovalEvents_ArrRunId_Sequence")
+                        .HasFilter("\"ArrRunId\" IS NOT NULL");
+
+                    b.HasIndex("GrrRunId", "Sequence")
+                        .IsUnique()
+                        .HasDatabaseName("IX_QrApprovalEvents_GrrRunId_Sequence")
+                        .HasFilter("\"GrrRunId\" IS NOT NULL");
+
+                    b.ToTable("QrApprovalEvents", t =>
+                        {
+                            t.HasCheckConstraint("CK_QrApprovalEvents_Run", "(\"GrrRunId\" IS NULL) <> (\"ArrRunId\" IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.QrEligibilityDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AlgorithmVersion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ArrRunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfigFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CriteriaVersion")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("EvaluatedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EvaluatedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("GrrRunId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("InputsJson")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProcessRules")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuleCodes")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SnapshotToken")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("StudyId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ArrRunId");
+
+                    b.HasIndex("GrrRunId");
+
+                    b.HasIndex("StudyId");
+
+                    b.ToTable("QrEligibilityDecisions", t =>
+                        {
+                            t.HasCheckConstraint("CK_QrEligibilityDecisions_Run", "(\"GrrRunId\" IS NULL) <> (\"ArrRunId\" IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.ReportRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -734,6 +1097,113 @@ namespace MSA.Analyzer.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Study");
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.Label", b =>
+                {
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.QrApprovalEvent", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalEventId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.ArrAnalysisRun", null)
+                        .WithMany()
+                        .HasForeignKey("ArrRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.QrEligibilityDecision", null)
+                        .WithMany()
+                        .HasForeignKey("EligibilityDecisionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.GrrAnalysisRun", null)
+                        .WithMany()
+                        .HasForeignKey("GrrRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.AnalysisStudy", null)
+                        .WithMany()
+                        .HasForeignKey("StudyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.Label", null)
+                        .WithMany()
+                        .HasForeignKey("SupersedesLabelId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.LabelRenderEvent", b =>
+                {
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.Label", null)
+                        .WithMany()
+                        .HasForeignKey("LabelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.LabelRevocation", b =>
+                {
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.QrApprovalEvent", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovalEventId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.Label", null)
+                        .WithMany()
+                        .HasForeignKey("LabelId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.QrApprovalEvent", b =>
+                {
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.ArrAnalysisRun", null)
+                        .WithMany()
+                        .HasForeignKey("ArrRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.QrEligibilityDecision", null)
+                        .WithMany()
+                        .HasForeignKey("EligibilityDecisionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.GrrAnalysisRun", null)
+                        .WithMany()
+                        .HasForeignKey("GrrRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.QrApprovalEvent", null)
+                        .WithMany()
+                        .HasForeignKey("RequestEventId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.AnalysisStudy", null)
+                        .WithMany()
+                        .HasForeignKey("StudyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.QrEligibilityDecision", b =>
+                {
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.ArrAnalysisRun", null)
+                        .WithMany()
+                        .HasForeignKey("ArrRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.GrrAnalysisRun", null)
+                        .WithMany()
+                        .HasForeignKey("GrrRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MSA.Analyzer.Infrastructure.Entities.AnalysisStudy", null)
+                        .WithMany()
+                        .HasForeignKey("StudyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MSA.Analyzer.Infrastructure.Entities.ReportRecord", b =>

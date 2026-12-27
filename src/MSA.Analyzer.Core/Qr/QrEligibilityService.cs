@@ -89,9 +89,11 @@ public sealed class QrEligibilityService
 
         // LSL/USL hợp lệ mà bộ tính không biểu diễn được %Tolerance (vượt phạm vi double) → coi là +∞ (lớn hơn mọi ngưỡng).
         var ratio = tolerance ?? double.PositiveInfinity;
-        // QR-G-05
+        // QR-G-05. TASK-044 (QS-43-5): %Tolerance null (không biểu diễn được) chỉ đổi câu lý do, không đổi mã hay kết quả.
         if (g.ToleranceGate && toleranceSpecified && ratio > ToleranceConditionalUpTo)
-            return Result(QrEligibilityOutcome.NotEligible, QrRuleCodes.GrrToleranceAbove30);
+            return tolerance is null
+                ? Result(QrEligibilityOutcome.NotEligible, toleranceUnrepresentable: true, QrRuleCodes.GrrToleranceAbove30)
+                : Result(QrEligibilityOutcome.NotEligible, QrRuleCodes.GrrToleranceAbove30);
         // QR-G-06
         if (!toleranceSpecified && g.RequireTolerance)
             return Result(QrEligibilityOutcome.NotEvaluated, QrRuleCodes.GrrToleranceMissing);
@@ -170,5 +172,11 @@ public sealed class QrEligibilityService
     private QrEligibilityResult Integrity() => Result(QrEligibilityOutcome.NotEvaluated, QrRuleCodes.Integrity);
 
     private QrEligibilityResult Result(QrEligibilityOutcome outcome, params string[] codes) =>
-        new(outcome, codes, codes.Select(QrRuleCodes.Describe).ToArray(), CriteriaVersion, ConfigFingerprint);
+        Result(outcome, toleranceUnrepresentable: false, codes);
+
+    private QrEligibilityResult Result(QrEligibilityOutcome outcome, bool toleranceUnrepresentable, params string[] codes) =>
+        new(outcome, codes, codes.Select(c => QrRuleCodes.Describe(c, toleranceUnrepresentable)).ToArray(), CriteriaVersion, ConfigFingerprint)
+        {
+            ToleranceUnrepresentable = toleranceUnrepresentable
+        };
 }

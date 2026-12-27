@@ -777,13 +777,19 @@ public static partial class SqliteBackupTool
         var journal = Path.Combine(directory, JournalFileName);
         var header = File.Exists(journal) ? "" :
             "# Nhật ký sao lưu MSA (TASK-032). Cột: thời điểm\ttrạng thái\tloại\ttệp\tkích thước (B)\tSHA-256\tintegrity_check\tforeign_key_check\tmigration\tsố dòng\tthời gian (ms)\tghi chú\n";
-        var line = string.Join('\t',
+        // TASK-044 (OBS-44-1): mọi cột một dòng. integrity_check của CSDL hỏng nhiều trang trả nhiều dòng; trước đây cột này không được làm
+        // sạch nên dòng nhật ký bị cắt và cột trạng thái của dòng cuối sai.
+        var line = string.Join('\t', new[]
+        {
             now.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture), status, KindName(kind), Path.GetFileName(file),
             size.ToString(CultureInfo.InvariantCulture), sha ?? "", v?.IntegrityCheck ?? "", v?.ForeignKeyViolations.ToString(CultureInfo.InvariantCulture) ?? "",
-            v?.LastMigration ?? "", v?.CountsText ?? "", ((long)elapsed.TotalMilliseconds).ToString(CultureInfo.InvariantCulture),
-            (note ?? "").Replace('\t', ' ').Replace('\n', ' '));
+            v?.LastMigration ?? "", v?.CountsText ?? "", ((long)elapsed.TotalMilliseconds).ToString(CultureInfo.InvariantCulture), note ?? ""
+        }.Select(JournalField));
         File.AppendAllText(journal, header + line + "\n", new UTF8Encoding(false));
     }
+
+    /// <summary>Một cột của nhật ký: tab, CR, LF thành khoảng trắng (cột phân cách bằng tab, dòng bằng LF).</summary>
+    private static string JournalField(string value) => value.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
 
     /// <summary>Ứng dụng chỉ lưu trữ mềm: số dòng bảng chính giảm so với bản OK trước là bất thường → cảnh báo (bản sao vẫn hợp lệ).</summary>
     private static string? CompareWithPrevious(string directory, VerificationResult current)
