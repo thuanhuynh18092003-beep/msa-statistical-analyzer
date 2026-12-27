@@ -33,7 +33,12 @@ function Write-MsaLog {
 function Get-MsaSha256 {
     param([Parameter(Mandatory = $true)][string]$Path)
     # DEV-FIX-075 (BUG-075): -LiteralPath (tên có [ ] không bị hiểu là ký tự đại diện); hash rỗng/sai dạng là lỗi, không trả chuỗi rỗng.
-    $h = (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash
+    # QS-49-3: Get-FileHash của PowerShell 5.1 làm theo -WhatIf của script gọi và không trả gì, nên băm trực tiếp bằng .NET
+    # (mở như File.OpenRead của Get-FileHash: chỉ đọc, FileShare.Read). Đọc hash không thay đổi gì nên luôn chạy thật.
+    $full = Convert-Path -LiteralPath $Path -ErrorAction Stop
+    $stream = [IO.File]::OpenRead($full)
+    try { $sha = [Security.Cryptography.SHA256]::Create(); try { $h = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') } finally { $sha.Dispose() } }
+    finally { $stream.Dispose() }
     if ($h -cnotmatch '^[0-9A-F]{64}$') { throw ("Không tính được SHA-256 của {0} (thấy '{1}')" -f $Path, $h) }
     $h
 }
