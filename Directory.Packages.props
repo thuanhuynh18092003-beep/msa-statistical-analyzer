@@ -34,6 +34,8 @@
        (PdfSharpLicenseException khi tạo PdfDocument), nên chưa nâng 6.5.x khi chưa có quyết định về giấy phép (TASK-037). -->
   <ItemGroup>
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
+    <!-- TASK-045 (ADR-007 §19, PO-QR-25): ma trận QR của tem. Giấy phép MIT đã kiểm trong nuspec đúng phiên bản này; chỉ project Web tham chiếu. -->
+    <PackageVersion Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />
     <PackageVersion Include="PDFsharp-MigraDoc" Version="6.2.4" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />

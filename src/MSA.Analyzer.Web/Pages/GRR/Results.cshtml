@@ -14,7 +14,12 @@
         }
     </div>
 </div>
-@if (Model.Analysis is null)
+@if (Model.Analysis is null && Model.QrFailure is { } qrFailure)
+{
+    @* TASK-045 (QS-44-2, AC-QR-06): thao tác tem QR bị từ chối cho run không xem được ở trang này (ví dụ run AR&R): nêu đúng lý do và mã quy tắc. *@
+    <partial name="_QrFailure" model="qrFailure" />
+}
+else if (Model.Analysis is null)
 {
     <p class="alert alert-info">@(Model.MissingRun ? "Không tìm thấy lần phân tích cho nghiên cứu này." : "Chưa có kết quả. Về bảng dữ liệu, lưu đủ số đo rồi chọn Phân tích.")</p>
 }

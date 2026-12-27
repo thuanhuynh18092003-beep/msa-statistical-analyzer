@@ -117,6 +117,11 @@ public sealed partial class PermissionDeclarationTests
         ["/Pages/GRR/Worksheet.cshtml|OnPostPreviewAsync"] = Permissions.WorksheetImport,
         ["/Pages/GRR/Worksheet.cshtml|OnPostSaveAsync"] = Permissions.WorksheetEdit,
         ["/Pages/GRR/Worksheet.cshtml|OnPostValidateAsync"] = Permissions.WorksheetEdit,
+        // TASK-045 (SPEC-QR-PRINT v1.1 §2, §3.4): mở/tải tem.
+        ["/Pages/Labels/Label.cshtml|OnGetAsync"] = Permissions.QrPrint,
+        ["/Pages/Labels/Label.cshtml|OnPostOpenAsync"] = Permissions.QrPrint,
+        ["/Pages/Labels/Label.cshtml|OnPostPdfA4Async"] = Permissions.QrPrint,
+        ["/Pages/Labels/Label.cshtml|OnPostPdfLabelAsync"] = Permissions.QrPrint,
         ["/Pages/Index.cshtml|OnGet"] = Permissions.SignedIn, // trang gốc chuyển hướng theo quyền
         ["/Pages/Reports/Download.cshtml|OnGetAsync"] = Permissions.ReportExport,
         ["/Pages/Reports/Index.cshtml|OnGetAsync"] = Permissions.StudyRead,

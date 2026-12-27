@@ -11,16 +11,18 @@ namespace MSA.Analyzer.Tests.DevFix031a;
 /// DEV-FIX-031A: CSDL SQLite tệp tạm (WAL) với cổng ghi <b>bật tường minh</b> (không phụ thuộc biến môi trường
 /// <c>Database__WriteGate__Enabled</c>), để các test về cổng chạy đúng ở cả hai lượt hồi quy (<c>Enabled=true/false</c>).
 /// <c>Default Timeout</c> nhỏ: nếu cổng không xếp hàng, ghi đồng thời sẽ lỗi "database is locked".
+/// TASK-045 (BUG-082): <c>Pooling=False</c> làm mỗi người ghi mở/đóng kết nối thật; kết nối cuối đóng lại thì SQLite checkpoint WAL ngoài cổng ghi, chậm
+/// theo tốc độ đĩa. Ca nào đo tranh chấp của nhiều người ghi thì dùng <c>pooling: true</c> (như ứng dụng, chuỗi kết nối mặc định có pooling).
 /// </summary>
 internal sealed class GateDb : IAsyncDisposable
 {
     private readonly DirectoryInfo directory;
 
-    private GateDb(DirectoryInfo directory, int defaultTimeoutSeconds, SqliteWriteGateOptions options)
+    private GateDb(DirectoryInfo directory, int defaultTimeoutSeconds, bool pooling, SqliteWriteGateOptions options)
     {
         this.directory = directory;
         FilePath = Path.Combine(directory.FullName, "gate.db");
-        ConnectionString = $"Data Source={FilePath};Default Timeout={defaultTimeoutSeconds};Pooling=False";
+        ConnectionString = $"Data Source={FilePath};Default Timeout={defaultTimeoutSeconds};Pooling={pooling}";
         Options = options;
         Setup = new SqliteWriteGateSetup(options, Logs);
     }
@@ -35,9 +37,9 @@ internal sealed class GateDb : IAsyncDisposable
     public SqliteWriteGate Gate => SqliteWriteGateRegistry.Shared.For(new SqliteConnection(ConnectionString));
 
     public static async Task<GateDb> CreateAsync(TimeSpan? timeout = null, int defaultTimeoutSeconds = 1, bool guardThrows = true,
-        TimeSpan? holdWarning = null)
+        TimeSpan? holdWarning = null, bool pooling = false)
     {
-        var db = new GateDb(Directory.CreateTempSubdirectory("msa-devfix031a-"), defaultTimeoutSeconds, new SqliteWriteGateOptions
+        var db = new GateDb(Directory.CreateTempSubdirectory("msa-devfix031a-"), defaultTimeoutSeconds, pooling, new SqliteWriteGateOptions
         {
             Enabled = true, Timeout = timeout ?? TimeSpan.FromSeconds(15), GuardThrows = guardThrows,
             HoldWarning = holdWarning ?? SqliteWriteGateOptions.DefaultHoldWarning

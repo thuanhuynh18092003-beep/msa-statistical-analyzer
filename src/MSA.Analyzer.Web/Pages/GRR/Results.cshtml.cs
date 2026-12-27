@@ -22,6 +22,12 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
 
     /// <summary>TASK-044: khối "Tem QR" (null khi <c>Qr:Enabled=false</c>: khối bị ẩn).</summary>
     public QrPanelBlock? Qr { get; private set; }
+    /// <summary>TASK-045 (QS-44-2): lý do từ chối thao tác tem QR khi không có kết quả để hiện khối "Tem QR".</summary>
+    public QrFailureBlock? QrFailure { get; private set; }
+
+    // TASK-045 (QS-44-3): nội dung người dùng đã gõ, giữ lại trên trang khi thao tác bị từ chối.
+    private string? enteredReason;
+    private string? enteredConditionalReason;
 
     [RequirePermission(Permissions.StudyRead)]
     public async Task<IActionResult> OnGetAsync(Guid studyId, Guid? resultId, CancellationToken ct)
@@ -47,13 +53,19 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
     [QrFeature]
     [RequirePermission(Permissions.ResultApprove)]
     public Task<IActionResult> OnPostQrApproveAsync(Guid studyId, Guid? resultId, int? expectedSequence, string? conditionalReason,
-        CancellationToken ct) =>
-        RunAsync(studyId, resultId, expectedSequence, (run, sequence) => qr.ApproveAsync(studyId, run, sequence, conditionalReason, ct), ct);
+        CancellationToken ct)
+    {
+        enteredConditionalReason = conditionalReason;
+        return RunAsync(studyId, resultId, expectedSequence, (run, sequence) => qr.ApproveAsync(studyId, run, sequence, conditionalReason, ct), ct);
+    }
 
     [QrFeature]
     [RequirePermission(Permissions.ResultApprove)]
-    public Task<IActionResult> OnPostQrRejectAsync(Guid studyId, Guid? resultId, int? expectedSequence, string? reason, CancellationToken ct) =>
-        RunAsync(studyId, resultId, expectedSequence, (run, sequence) => qr.RejectAsync(studyId, run, sequence, reason, ct), ct);
+    public Task<IActionResult> OnPostQrRejectAsync(Guid studyId, Guid? resultId, int? expectedSequence, string? reason, CancellationToken ct)
+    {
+        enteredReason = reason;
+        return RunAsync(studyId, resultId, expectedSequence, (run, sequence) => qr.RejectAsync(studyId, run, sequence, reason, ct), ct);
+    }
 
     private async Task<IActionResult> RunAsync(Guid studyId, Guid? resultId, int? expectedSequence,
         Func<Guid, int, Task<QrActionResult>> action, CancellationToken ct)
@@ -86,7 +98,11 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
         StudyId = studyId;
         Analysis = valid ? await service.GetAnalysisAsync(studyId, resultId, ct) : null;
         MissingRun = Analysis is null && (resultId.HasValue || !valid);
-        if (Analysis is null) return;
+        if (Analysis is null)
+        {
+            if (failure is not null) QrFailure = new(failure.Message, failure.RuleCodes, failure.Reasons);
+            return;
+        }
         ExecutedBy = ActorDisplay.Of(Analysis.ExecutedByUserId, await audit.UserLabelsAsync([Analysis.ExecutedByUserId], ct));
         IssuedReports = new(studyId, Analysis.Id, await reports.RecentAsync(studyId, Analysis.Id, IssuedReportsBlock.Size, ct));
         if (!qr.Options.Enabled) return;
@@ -95,6 +111,7 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
         var labels = await audit.UserLabelsAsync([panel.Last?.ActorUserId], ct);
         Qr = new QrPanelBlock(panel, failure, TempData["QrMessage"] as string, currentUser.UserId,
             panel.Last is { } last ? ActorDisplay.Of(last.ActorUserId, labels) : null,
-            User.HasPermission(Permissions.AnalysisRun), User.HasPermission(Permissions.ResultApprove));
+            User.HasPermission(Permissions.AnalysisRun), User.HasPermission(Permissions.ResultApprove),
+            User.HasPermission(Permissions.QrPrint), enteredReason, enteredConditionalReason);
     }
 }

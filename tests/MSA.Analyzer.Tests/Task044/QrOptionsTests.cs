@@ -13,7 +13,7 @@ public sealed class QrOptionsTests
     private static IConfiguration Config(params (string Key, string? Value)[] values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
 
-    private const string Hosts = "localhost;127.0.0.1;msa.nhamay.local;*.xuong.local;cong.local:8443";
+    private const string Hosts = "localhost;127.0.0.1;msa.nhamay.local;*.xuong.local;cong.local;cong.local:8443;chi-cong.local:8443;*.xuong.local:8443;IN2.xuong.local:8443; cach.local";
 
     [Fact]
     public void Defaults_DisabledWithReasonLengths()
@@ -32,6 +32,7 @@ public sealed class QrOptionsTests
     [InlineData("  https://MSA.nhamay.local  ", "https://MSA.nhamay.local")]
     [InlineData("https://in.xuong.local", "https://in.xuong.local")]
     [InlineData("https://cong.local:8443", "https://cong.local:8443")]
+    [InlineData("https://in2.XUONG.local:8443", "https://in2.XUONG.local:8443")] // tên không cổng khớp mẫu *.miền, thêm đúng mục tên:cổng
     [InlineData("https://msa.nhamay.local:443", "https://msa.nhamay.local:443")]
     public void Enabled_ValidBaseUrl_IsAccepted(string configured, string expected)
     {
@@ -60,6 +61,12 @@ public sealed class QrOptionsTests
     [InlineData("https://xuong.local", "AllowedHosts")]
     [InlineData("https://msa.nhamay.local:8443", "cổng khác 443")]
     [InlineData("https://cong.local:9443", "cổng khác 443")]
+    // BUG-081: chỉ có mục tên:cổng (bộ lọc Host sẽ trả 400), hoặc dấu xác nhận chỉ là mẫu *.miền:cổng → dừng khởi động.
+    [InlineData("https://chi-cong.local:8443", "đủ hai mục trong AllowedHosts: (1) tên máy chủ không kèm cổng")]
+    [InlineData("https://chi-cong.local:8443", "(2) đúng mục tên:cổng")]
+    [InlineData("https://chi-cong.local", "viết không kèm cổng")]
+    [InlineData("https://in.xuong.local:8443", "(2) đúng mục tên:cổng")]
+    [InlineData("https://cach.local", "AllowedHosts")] // " cach.local": bộ lọc Host không cắt khoảng trắng nên không khớp
     public void Enabled_InvalidBaseUrl_StopsStartup_NamingKeyWithoutValue(string? configured, string rule)
     {
         var error = Assert.Throws<InvalidOperationException>(() =>

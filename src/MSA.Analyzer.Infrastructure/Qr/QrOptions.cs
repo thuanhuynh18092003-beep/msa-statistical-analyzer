@@ -9,12 +9,15 @@ namespace MSA.Analyzer.Infrastructure.Qr;
 /// <list type="bullet">
 /// <item><c>Qr:Enabled</c> (mặc định <c>false</c>): <c>false</c> thì mọi handler đề nghị/phê duyệt (và mở tem, in lại, thu hồi ở TASK-045/046) trả 404.</item>
 /// <item><c>Qr:PublicBaseUrl</c>: bắt buộc khi <c>Qr:Enabled=true</c> — <c>https://</c> + tên máy chủ có trong <c>AllowedHosts</c> (khớp đúng tên
-/// hoặc mẫu <c>*.miền</c>; <c>*</c> không tính), không đường dẫn con, truy vấn, phần <c>#</c>, thông tin đăng nhập; cổng khác 443 chỉ khi
-/// <c>AllowedHosts</c> có đúng mục <c>tên:cổng</c>. Không lấy từ header <c>Host</c>.</item>
+/// hoặc mẫu <c>*.miền</c>; <c>*</c> không tính), không đường dẫn con, truy vấn, phần <c>#</c>, thông tin đăng nhập. BUG-081 (ADR-007 §31): mục tên máy chủ phải
+/// <b>không có cổng</b> (bộ lọc Host không khớp mục có cổng); cổng khác 443 cần <b>thêm</b> đúng mục <c>tên:cổng</c> làm dấu xác nhận. Không lấy từ
+/// header <c>Host</c>.</item>
 /// <item><c>Qr:Approval:ReasonMinLength</c> (10), <c>Qr:Approval:ConditionalReasonMinLength</c> (20): số nguyên 1..<see cref="ReasonMaxLength"/>.</item>
+/// <item><c>Qr:Label:*</c> (TASK-045): <see cref="QrLabelOptions"/>, chỉ kiểm khi <c>Qr:Enabled=true</c> (ADR-007 §31).</item>
 /// </list>
-/// Khóa con <c>Qr:Criteria:*</c> do Core kiểm (<c>QrCriteriaOptions</c>); <c>Qr:Label:*</c>, <c>Qr:Reprint:*</c> thuộc TASK-045/046 (chưa đọc ở đây).
-/// Khóa lạ ở gốc <c>Qr:</c> hoặc dưới <c>Qr:Approval:</c> → lỗi khởi động.
+/// Khóa con <c>Qr:Criteria:*</c> do Core kiểm (<c>QrCriteriaOptions</c>); <c>Qr:Reprint:*</c> thuộc TASK-046 (chưa đọc ở đây).
+/// Khóa lạ ở gốc <c>Qr:</c>, dưới <c>Qr:Approval:</c> hoặc (khi bật) dưới <c>Qr:Label:</c> → lỗi khởi động. Kích thước module QR kiểm ở tầng Web
+/// (cần thư viện QR).
 /// </summary>
 public sealed record QrOptions
 {
@@ -40,6 +43,7 @@ public sealed record QrOptions
 
     public int ReasonMinLength { get; init; } = 10;
     public int ConditionalReasonMinLength { get; init; } = 20;
+    public QrLabelOptions Label { get; init; } = new();
 
     public static QrOptions Disabled { get; } = new();
 
@@ -70,8 +74,10 @@ public sealed record QrOptions
         var conditional = Length(errors, configuration, ConditionalReasonMinLengthKey, 20);
 
         var baseUrl = "";
+        var label = new QrLabelOptions();
         if (enabled)
         {
+            label = QrLabelOptions.Read(configuration, errors);
             var configured = configuration[PublicBaseUrlKey];
             if (string.IsNullOrWhiteSpace(configured))
                 errors.Add($"Cấu hình '{PublicBaseUrlKey}' bắt buộc khi '{EnabledKey}' = true: đặt https:// + tên DNS cố định của máy chủ (có trong AllowedHosts).");
@@ -81,7 +87,7 @@ public sealed record QrOptions
                 baseUrl = configured.Trim().TrimEnd('/');
         }
         if (errors.Count > 0) throw new InvalidOperationException(string.Join(" ", errors));
-        return new QrOptions { Enabled = enabled, PublicBaseUrl = baseUrl, ReasonMinLength = reason, ConditionalReasonMinLength = conditional };
+        return new QrOptions { Enabled = enabled, PublicBaseUrl = baseUrl, ReasonMinLength = reason, ConditionalReasonMinLength = conditional, Label = label };
     }
 
     private static int Length(List<string> errors, IConfiguration configuration, string key, int fallback)
@@ -111,32 +117,25 @@ public sealed record QrOptions
         if (slash >= 0 && afterAuthority[slash..] != "/") return Shape;
         if (LookupLengthFor(value.TrimEnd('/')) > Entities.Label.QrPayloadMaxLength)
             return $"quá dài (URL tra cứu của tem phải không quá {Entities.Label.QrPayloadMaxLength} ký tự).";
-        var entries = (allowedHosts ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var host = uri.IdnHost;
-        var hostMatch = entries.Any(e => HostMatches(StripPort(e), host));
-        if (!hostMatch) return "tên máy chủ phải có trong AllowedHosts (khớp đúng tên hoặc mẫu *.miền; '*' không tính).";
-        if (!uri.IsDefaultPort &&
-            !entries.Any(e => e.EndsWith(":" + uri.Port.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) && HostMatches(StripPort(e), host)))
-            return "cổng khác 443 chỉ dùng được khi AllowedHosts có đúng mục tên:cổng.";
-        return null;
+        // BUG-081: tách mục đúng như Host Filtering của ASP.NET Core (không cắt khoảng trắng), để cấu hình được chấp nhận thì Host của URL này qua được bộ lọc.
+        var entries = (allowedHosts ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var host = uri.HostNameType == UriHostNameType.IPv6 ? "[" + uri.IdnHost.Trim('[', ']') + "]" : uri.IdnHost;
+        var named = entries.Any(e => HostMatches(e, host));
+        if (uri.IsDefaultPort)
+            return named ? null : "tên máy chủ phải có trong AllowedHosts, viết không kèm cổng (khớp đúng tên hoặc mẫu *.miền; '*' không tính).";
+        // Dấu xác nhận: đúng mục tên:cổng, không nhận mẫu *.miền:cổng (ADR-007 §31).
+        var confirmed = entries.Contains(host + ":" + uri.Port.ToString(CultureInfo.InvariantCulture), StringComparer.OrdinalIgnoreCase);
+        return named && confirmed ? null
+            : "cổng khác 443 cần đủ hai mục trong AllowedHosts: (1) tên máy chủ không kèm cổng (hoặc mẫu *.miền; '*' không tính) và (2) đúng mục tên:cổng.";
     }
 
     internal static int LookupLengthFor(string baseUrl) => baseUrl.Length + LookupPathPrefix.Length + Entities.Label.LookupCodeLength;
 
-    private static string StripPort(string entry)
-    {
-        if (entry.StartsWith('[')) return entry.IndexOf(']') is var end and > 0 ? entry[..(end + 1)] : entry;
-        var colon = entry.LastIndexOf(':');
-        return colon > 0 && entry.IndexOf(':') == colon ? entry[..colon] : entry;
-    }
-
+    /// <summary>Mục có cổng không bao giờ khớp: tên máy chủ không chứa phần <c>:cổng</c>.</summary>
     private static bool HostMatches(string entry, string host)
     {
-        if (entry == "*" || entry.Length == 0) return false;
-        var normalized = entry.Trim('[', ']');
-        var target = host.Trim('[', ']');
-        if (normalized.StartsWith("*.", StringComparison.Ordinal))
-            return target.EndsWith(normalized[1..], StringComparison.OrdinalIgnoreCase) && target.Length > normalized.Length - 1;
-        return string.Equals(normalized, target, StringComparison.OrdinalIgnoreCase);
+        if (entry.StartsWith("*.", StringComparison.Ordinal))
+            return host.EndsWith(entry[1..], StringComparison.OrdinalIgnoreCase) && host.Length > entry.Length - 1;
+        return string.Equals(entry, host, StringComparison.OrdinalIgnoreCase);
     }
 }

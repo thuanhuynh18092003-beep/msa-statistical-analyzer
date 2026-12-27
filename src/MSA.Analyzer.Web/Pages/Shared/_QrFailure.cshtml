@@ -1,0 +1,13 @@
+@model QrFailureBlock
+<div class="alert alert-danger" id="qr-error" role="alert">
+    <p class="mb-1">@Model.Message</p>
+    @if (Model.RuleCodes.Count > 0)
+    {
+        <ul class="mb-0" id="qr-error-reasons">
+            @for (var i = 0; i < Model.RuleCodes.Count; i++)
+            {
+                <li><code>@Model.RuleCodes[i]</code>: @(i < Model.Reasons.Count ? Model.Reasons[i] : "")</li>
+            }
+        </ul>
+    }
+</div>

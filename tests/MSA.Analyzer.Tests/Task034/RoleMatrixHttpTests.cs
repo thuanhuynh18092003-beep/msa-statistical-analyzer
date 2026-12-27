@@ -51,7 +51,10 @@ public sealed partial class RoleMatrixHttpTests
     internal static readonly string[] QrHandlers =
     [
         "/Pages/GRR/Results.cshtml|OnPostQrRequestAsync", "/Pages/GRR/Results.cshtml|OnPostQrWithdrawAsync",
-        "/Pages/GRR/Results.cshtml|OnPostQrApproveAsync", "/Pages/GRR/Results.cshtml|OnPostQrRejectAsync"
+        "/Pages/GRR/Results.cshtml|OnPostQrApproveAsync", "/Pages/GRR/Results.cshtml|OnPostQrRejectAsync",
+        // TASK-045: ma trận ở Task045.LabelHttpTests.
+        "/Pages/Labels/Label.cshtml|OnGetAsync", "/Pages/Labels/Label.cshtml|OnPostOpenAsync",
+        "/Pages/Labels/Label.cshtml|OnPostPdfLabelAsync", "/Pages/Labels/Label.cshtml|OnPostPdfA4Async"
     ];
 
     [Fact]

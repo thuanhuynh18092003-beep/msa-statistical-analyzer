@@ -43,6 +43,8 @@ public static class AuditActions
     public const string QrReject = "Qr.Reject";
     /// <summary>TASK-044: tạo tem (cùng giao dịch với <see cref="QrApprove"/>; in lại ở TASK-046). Mã tem chỉ ghi ở sự kiện này.</summary>
     public const string LabelCreate = "Label.Create";
+    /// <summary>TASK-045 (SPEC-QR-PRINT v1.1 §7): mỗi lần mở trang tem hoặc tải PDF tem.</summary>
+    public const string LabelRender = "Label.Render";
 
     /// <summary>Mọi mã hành động, theo thứ tự hiển thị trong bộ lọc.</summary>
     public static readonly IReadOnlyList<string> All =
@@ -52,7 +54,7 @@ public static class AuditActions
         AuthLogin, AuthLoginFailed, AuthLockout, AuthLogout, AuthPasswordChange, AuthPasswordChangeFailed,
         UserCreate, UserEdit, UserRoleChange, UserResetPassword, UserLock, UserReactivate, UserUnlock,
         AccessDenied, SystemAuthEnabled,
-        QrApprovalRequest, QrApprovalWithdraw, QrApprove, QrReject, LabelCreate
+        QrApprovalRequest, QrApprovalWithdraw, QrApprove, QrReject, LabelCreate, LabelRender
     ];
 
     public static bool IsKnown(string? action) => action is not null && All.Contains(action, StringComparer.Ordinal);
@@ -99,6 +101,7 @@ public static class AuditActions
         QrApprove => "Phê duyệt tem QR",
         QrReject => "Từ chối đề nghị tem QR",
         LabelCreate => "Tạo tem QR",
+        LabelRender => "Mở hoặc tải tem QR",
         _ => action
     };
 }

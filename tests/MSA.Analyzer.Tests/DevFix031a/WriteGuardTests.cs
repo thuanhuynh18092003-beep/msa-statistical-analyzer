@@ -203,6 +203,9 @@ public sealed class WriteGuardTests
         ["MSA.Analyzer.Infrastructure/Identity/UserAdministrationService.cs"] = "BeginWriteTransactionAsync(×6, SaveChangesAsync(×1",
         // TASK-044 (review 27/12/2026, ADR-007 §29.1): đề nghị/rút/phê duyệt/từ chối tem QR — pha 1 đọc qua AnalysisTransactions.ReadSnapshotAsync,
         // pha 3 một giao dịch ghi ngắn qua cổng (đọc lại + đếm số tem trong ngày + INSERT); hàm quyết định Core, mã tem, ContentJson dựng trước pha 3.
+        // TASK-045 (review 27/12/2026, ADR-007 §29.2): mở/tải tem — pha 1 đọc qua ReadSnapshotAsync, dựng SVG/PDF ngoài giao dịch, pha 3 một giao dịch ghi
+        // ngắn qua cổng (đọc lại + đếm lần mở trong 60 phút + INSERT LabelRenderEvents và AuditEvents).
+        ["MSA.Analyzer.Infrastructure/Qr/LabelRenderService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×1",
         ["MSA.Analyzer.Infrastructure/Qr/QrApprovalService.cs"] = "BeginWriteTransactionAsync(×1, SaveChangesAsync(×1",
         ["MSA.Analyzer.Infrastructure/Services/ArrWorksheetFiles.cs"] =
             "BeginTransaction(deferred×1, BeginWriteTransactionAsync(×1, UseTransactionAsync(×1",

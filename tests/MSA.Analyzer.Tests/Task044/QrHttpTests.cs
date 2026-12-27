@@ -59,7 +59,7 @@ public sealed partial class QrHttpTests
     public async Task EveryRole_TimesEveryQrHandler_Forbidden403WithoutDbChange_OrSucceeds()
     {
         await using var app = await WebAppProcess.StartAsync(EnabledArgs);
-        Assert.Equal(RoleMatrixHttpTests.QrHandlers.Order(StringComparer.Ordinal), Handlers.Select(Key).Order(StringComparer.Ordinal));
+        Assert.Equal(RoleMatrixHttpTests.QrHandlers.Where(h => h.StartsWith("/Pages/GRR/", StringComparison.Ordinal)).Order(StringComparer.Ordinal), Handlers.Select(Key).Order(StringComparer.Ordinal));
         var failures = new List<string>();
         var cells = 0;
         var n = 0;
