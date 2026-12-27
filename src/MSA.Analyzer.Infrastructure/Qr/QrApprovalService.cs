@@ -543,9 +543,13 @@ public sealed class QrApprovalService
         if (normalized.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) ||
             normalized.Any(c => char.IsSurrogate(c)) && !IsWellFormedUtf16(normalized))
             return "Lý do chứa ký tự không hợp lệ.";
-        if (new StringInfo(normalized).LengthInTextElements < min)
-            return $"Lý do phải có ít nhất {min.ToString(CultureInfo.InvariantCulture)} ký tự.";
-        return null;
+        // QS-44-1: ký tự vô hình không được tính vào mức tối thiểu.
+        var length = QrReasonText.VisibleLength(normalized);
+        if (length >= min) return null;
+        var message = $"Lý do phải có ít nhất {min.ToString(CultureInfo.InvariantCulture)} ký tự.";
+        return new StringInfo(normalized).LengthInTextElements >= min
+            ? message + " Ký tự vô hình không được tính; nhiều khoảng trắng liền nhau tính là một ký tự."
+            : message;
     }
 
     private static bool IsWellFormedUtf16(string value)

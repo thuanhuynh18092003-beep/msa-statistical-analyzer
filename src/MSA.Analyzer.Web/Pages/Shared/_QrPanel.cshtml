@@ -61,7 +61,7 @@
                     @if (Model.Conditional)
                     {
                         <label class="form-label" for="qr-conditional-reason">Lý do chấp nhận có điều kiện (ít nhất @panel.ConditionalReasonMinLength ký tự)</label>
-                        <textarea class="form-control mb-2" id="qr-conditional-reason" name="conditionalReason" rows="2" maxlength="@QrOptions.ReasonMaxLength" required></textarea>
+                        <textarea class="form-control mb-2" id="qr-conditional-reason" name="conditionalReason" rows="2" maxlength="@QrOptions.ReasonMaxLength" required>@Model.EnteredConditionalReason</textarea>
                     }
                     <button type="submit" class="btn btn-success" id="qr-approve">Phê duyệt và tạo tem</button>
                 </form>
@@ -71,7 +71,7 @@
                 <form method="post" asp-page-handler="QrReject" asp-route-studyId="@panel.StudyId" asp-route-resultId="@routeRun" id="qr-reject-form">
                     <input type="hidden" name="expectedSequence" value="@panel.LastSequence" />
                     <label class="form-label" for="qr-reject-reason">Lý do từ chối (ít nhất @panel.ReasonMinLength ký tự)</label>
-                    <textarea class="form-control mb-2" id="qr-reject-reason" name="reason" rows="2" maxlength="@QrOptions.ReasonMaxLength" required></textarea>
+                    <textarea class="form-control mb-2" id="qr-reject-reason" name="reason" rows="2" maxlength="@QrOptions.ReasonMaxLength" required>@Model.EnteredReason</textarea>
                     <button type="submit" class="btn btn-outline-danger" id="qr-reject">Từ chối</button>
                 </form>
             }

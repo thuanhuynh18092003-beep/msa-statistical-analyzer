@@ -744,6 +744,59 @@ public sealed class QrApprovalServiceTests
         if (error is null) Assert.Equal(input.Trim(), normalized);
     }
 
+    private const string InvisibleNote = "Lý do phải có ít nhất 10 ký tự. Ký tự vô hình không được tính; nhiều khoảng trắng liền nhau tính là một ký tự.";
+
+    /// <summary>QS-44-1: ký tự vô hình không giúp đạt mức tối thiểu (mỗi loại lặp 12 lần, và chèn vào lý do ngắn).</summary>
+    [Theory]
+    [InlineData(0x200B)] // khoảng trắng độ rộng 0
+    [InlineData(0x200D)]
+    [InlineData(0x2060)]
+    [InlineData(0xFEFF)]
+    [InlineData(0x00AD)]
+    [InlineData(0x202E)]
+    [InlineData(0x3164)] // Hangul filler (thuộc nhóm chữ)
+    [InlineData(0x115F)]
+    [InlineData(0x2800)] // Braille trống
+    [InlineData(0x034F)] // dấu tổ hợp không hiển thị
+    [InlineData(0x0301)] // dấu sắc tổ hợp đứng một mình
+    [InlineData(0xFE0F)]
+    [InlineData(0xE000)] // dùng riêng
+    [InlineData(0xE0041)] // ký tự thẻ, ngoài BMP
+    public void ReasonValidation_InvisibleCharacters_AreNotCounted(int codePoint)
+    {
+        var invisible = char.ConvertFromUtf32(codePoint);
+        var only = string.Concat(Enumerable.Repeat(invisible, 12));
+        Assert.StartsWith("Lý do phải có ít nhất 10 ký tự.", QrApprovalService.ReasonError(only, 10, out _), StringComparison.Ordinal);
+        Assert.StartsWith("Lý do phải có ít nhất 20 ký tự.", QrApprovalService.ReasonError(only + only, 20, out _), StringComparison.Ordinal);
+        Assert.StartsWith("Lý do phải có ít nhất 10 ký tự.", QrApprovalService.ReasonError("ngắn" + only + "quá", 10, out _), StringComparison.Ordinal);
+        Assert.Null(QrApprovalService.ReasonError("đủ mười ký tự" + only, 10, out _)); // có lẫn thì vẫn nhận, chỉ không tính
+    }
+
+    [Fact]
+    public void ReasonValidation_RepeatedSpacesCountOnce_AndMessageExplains()
+    {
+        Assert.Equal(InvisibleNote, QrApprovalService.ReasonError("a" + new string(' ', 12) + "b", 10, out _));
+        Assert.Equal(InvisibleNote, QrApprovalService.ReasonError(string.Concat(Enumerable.Repeat("\u200B", 12)), 10, out _));
+        Assert.Null(QrApprovalService.ReasonError("a b c d e f", 10, out _)); // 6 chữ + 5 khoảng trắng
+        Assert.Null(QrApprovalService.ReasonError("👨‍👩‍👧 gia đình ký", 10, out _)); // biểu tượng ghép bằng U+200D là một ký tự
+    }
+
+    /// <summary>QS-44-1 ở dịch vụ: từ chối và phê duyệt có điều kiện với lý do vô hình → 400, 0 dòng.</summary>
+    [Fact]
+    public async Task InvisibleReason_IsInvalid_ForRejectAndConditionalApprove_WritesNothing()
+    {
+        await using var database = await GateDb.CreateAsync();
+        var allow = Eligibility(allowConditional: true);
+        var (studyId, runId) = await SeedGrrAsync(database, "QR-VH", MSA.Analyzer.Tests.Task043.QrEligibilityUnitTests.Grr(0.15, 8));
+        await using var context = database.Context();
+        Assert.True((await Service(database, context, Engineer2, allow).RequestAsync(studyId, runId, 0, default)).Succeeded);
+        var before = await CountsAsync(database);
+        var invisible = string.Concat(Enumerable.Repeat("\u200B", 30));
+        Assert.Equal(QrActionStatus.Invalid, (await Service(database, context, Approver, allow).RejectAsync(studyId, runId, 1, invisible, default)).Status);
+        Assert.Equal(QrActionStatus.Invalid, (await Service(database, context, Approver, allow).ApproveAsync(studyId, runId, 1, invisible, default)).Status);
+        Assert.Equal(before, await CountsAsync(database));
+    }
+
     [Fact]
     public void ReasonValidation_LengthAndSurrogates()
     {

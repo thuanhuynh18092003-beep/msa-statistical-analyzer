@@ -16,7 +16,9 @@ public sealed record QrPanelBlock(
     string? LastActor,
     bool CanRequest,
     bool CanApprove,
-    bool CanPrint)
+    bool CanPrint,
+    string? EnteredReason = null,
+    string? EnteredConditionalReason = null)
 {
     public string StateText => QrApprovalService.StateText(Panel.State);
 
