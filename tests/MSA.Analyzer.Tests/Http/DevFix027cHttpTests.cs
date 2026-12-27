@@ -127,7 +127,7 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             Assert.Null(response.Content.Headers.ContentDisposition);
             checkedUrls++;
         }
-        Assert.Equal(20 * 4, checkedUrls); // TASK-035: +1 trang /Audit (chỉ GET); TASK-045: +1 trang tem
+        Assert.Equal(21 * 4, checkedUrls); // TASK-035: +1 trang /Audit (chỉ GET); TASK-045: +1 trang tem; TASK-046: +1 trang tra cứu
         await using (var db = App.CreateDbContext())
             Assert.Equal((studies, records), (await db.AnalysisStudies.CountAsync(), (long)await db.ReportRecords.CountAsync()));
 
