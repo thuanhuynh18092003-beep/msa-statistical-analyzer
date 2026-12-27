@@ -118,7 +118,11 @@ public static class AdminCommand
     }
 
     /// <summary>DEV-FIX-057 (QS-10): phần cần CSDL (đã migrate) — tạo tài khoản; tên trùng chỉ kiểm được ở đây.</summary>
-    public static async Task<int> ExecuteAsync(IServiceProvider services, Request request, TextWriter output, TextWriter error)
+    /// <param name="args">DEV-FIX-073 (ADR-004 §4.7 mục 7): dòng lệnh gốc, để che giá trị của nó trong chi tiết lỗi mã 1.</param>
+    /// <param name="environment">Đọc biến môi trường (mặc định <see cref="Environment.GetEnvironmentVariable(string)"/>), cùng mục đích.</param>
+    /// <param name="connectionString">Chuỗi kết nối thật của lệnh (kể cả từ appsettings), cùng mục đích.</param>
+    public static async Task<int> ExecuteAsync(IServiceProvider services, Request request, TextWriter output, TextWriter error,
+        string[]? args = null, Func<string, string?>? environment = null, string? connectionString = null)
     {
         var (userName, displayName, password, databasePath) = request;
         try
@@ -140,7 +144,9 @@ public static class AdminCommand
         }
         catch (Exception e)
         {
-            error.WriteLine("Không tạo được tài khoản Quản trị: " + e.Message);
+            // DEV-FIX-073 (ADR-004 §4.7 mục 7): trước đây in nguyên e.Message; nay chi tiết qua cùng bộ che với thông điệp cấu hình.
+            error.WriteLine(CommandHostFailure.DescribeUnexpected("Không tạo được tài khoản Quản trị", e, CommandLineArguments.Parse(args ?? [Name]),
+                environment ?? Environment.GetEnvironmentVariable, password, connectionString));
             return 1;
         }
     }

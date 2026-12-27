@@ -17,6 +17,9 @@ namespace MSA.Analyzer.Web.Hosting;
 /// <item>chi tiết .NET: mọi đoạn trong nháy đơn là <c>'…'</c>, trừ tên khóa được chấp nhận cho lệnh, đoạn đứng sau "at " (đường dẫn khóa của bộ
 /// chuyển kiểu cấu hình) và tên kiểu <c>System.*</c>; phần ngoài nháy vẫn thay chuỗi con giá trị đã biết (dòng lệnh, biến môi trường của các khóa
 /// được chấp nhận, dạng đường dẫn đầy đủ) và <c>Password=</c>/<c>Pwd=</c>;</item>
+/// <item>DEV-FIX-073 (BUG-074): giá trị có dấu nháy đơn (mọi số lượng) được che trọn — trước khi tách theo nháy, thay <c>'&lt;giá trị đã biết&gt;'</c>
+/// và giá trị trong mẫu <c>value '…' is not supported</c> / <c>value '…' at '</c> của .NET; đoạn bị che kéo dài tới dấu nháy cuối cùng trước đoạn
+/// được giữ kế tiếp;</item>
 /// <item><see cref="DirectoryNotFoundException"/>, lỗi nạp tệp: không in nội dung chi tiết .NET (chỉ đường dẫn/tên tệp; câu chính đã đủ rõ).</item>
 /// </list>
 /// </summary>
@@ -72,16 +75,40 @@ public static partial class CommandHostFailure
     }
 
     /// <summary>
+    /// DEV-FIX-073 (ADR-004 §4.7 mục 7, 12(b)): lỗi không lường trước (mã 1) của lệnh một lần — câu chính tiếng Việt giữ nguyên, rồi
+    /// <c>(Chi tiết: &lt;Kiểu&gt;: &lt;e.Message đã che&gt;)</c>, một dòng. Chi tiết đi qua cùng bộ che với thông điệp cấu hình (<see cref="Mask"/>):
+    /// giá trị dòng lệnh, giá trị biến môi trường của khóa được chấp nhận, <c>MSA_ADMIN_PASSWORD</c>, mật khẩu trong chuỗi kết nối, cùng
+    /// <paramref name="extraSecrets"/> (mật khẩu đã đọc, chuỗi kết nối thật của lệnh — kể cả từ appsettings) không xuất hiện.
+    /// </summary>
+    /// <param name="sentence">Câu chính tiếng Việt (không có dấu chấm cuối).</param>
+    public static string DescribeUnexpected(string sentence, Exception exception, ParsedCommandLine parsed, Func<string, string?> environment,
+        params string?[] extraSecrets)
+    {
+        var secrets = Secrets(parsed, environment);
+        foreach (var value in extraSecrets)
+        {
+            if (string.IsNullOrEmpty(value)) continue;
+            secrets.Add(value);
+            if (ConnectionPassword(value) is { Length: > 0 } connectionPassword) secrets.Add(connectionPassword);
+        }
+        return OneLine($"{sentence} (Chi tiết: {exception.GetType().Name}: {Mask(exception.Message ?? "", secrets)}).");
+    }
+
+    /// <summary>
     /// Che giá trị theo vị trí (xem mô tả lớp). <paramref name="secrets"/>: giá trị đã biết (dòng lệnh, biến môi trường, mật khẩu) để thay chuỗi con
     /// ở phần ngoài nháy của chi tiết .NET; giá trị ngắn hơn 4 ký tự không thay chuỗi con (để không làm hỏng số trong câu, ví dụ "tối đa 1000").
     /// </summary>
     public static string Mask(string text, IReadOnlyCollection<string> secrets)
     {
         var appReader = text.StartsWith(AppReaderPrefix, StringComparison.Ordinal);
+        // DEV-FIX-073 (BUG-074): chi tiết .NET — che trọn giá trị có dấu nháy TRƯỚC khi tách theo nháy (xem MaskValueSpans).
+        if (!appReader) text = MaskValueSpans(text, secrets);
         var output = new StringBuilder(text.Length);
         var position = 0;
-        foreach (Match match in (appReader ? AppReaderToken() : QuotedToken()).Matches(text))
+        var matches = (appReader ? AppReaderToken() : QuotedToken()).Matches(text);
+        for (var i = 0; i < matches.Count; i++)
         {
+            var match = matches[i];
             output.Append(MaskPlain(text[position..match.Index], secrets, appReader));
             position = match.Index + match.Length;
             if (match.Groups["assigned"].Success)
@@ -97,12 +124,48 @@ public static partial class CommandHostFailure
                 continue;
             }
             var content = match.Groups["quoted"].Value;
-            var keep = appReader || (IsKeyLike(content, text[..match.Index]) &&
-                !secrets.Any(s => string.Equals(s, content, StringComparison.OrdinalIgnoreCase)));
-            output.Append('\'').Append(keep ? content : Hidden).Append('\'');
+            if (appReader || Kept(match, text, secrets))
+            {
+                output.Append('\'').Append(content).Append('\'');
+                continue;
+            }
+            // DEV-FIX-073 (BUG-074): đoạn bị che kéo dài tới dấu nháy cuối cùng trước đoạn được giữ kế tiếp (hoặc cuối chuỗi). Giá trị có dấu nháy
+            // làm regex ghép sai cặp nháy; phần giữa hai dấu nháy của giá trị trước đây rơi ra "ngoài nháy" và được in nguyên văn.
+            var next = i + 1;
+            while (next < matches.Count && !Kept(matches[next], text, secrets)) next++;
+            var limit = next < matches.Count ? matches[next].Index : text.Length;
+            position = text.LastIndexOf('\'', limit - 1) + 1;
+            i = next - 1;
+            output.Append('\'').Append(Hidden).Append('\'');
         }
         output.Append(MaskPlain(text[position..], secrets, appReader));
         return output.ToString();
+    }
+
+    /// <summary>Đoạn trong nháy của chi tiết .NET được giữ nguyên: dạng tên khóa/kiểu (<see cref="IsKeyLike"/>) và không trùng hệt giá trị đã biết.</summary>
+    private static bool Kept(Match match, string text, IReadOnlyCollection<string> secrets)
+    {
+        var content = match.Groups["quoted"].Value;
+        return IsKeyLike(content, text[..match.Index]) && !secrets.Any(s => string.Equals(s, content, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// DEV-FIX-073 (BUG-074): bước che của chi tiết .NET trước khi tách theo nháy.
+    /// <list type="number">
+    /// <item>giá trị đã biết đứng trọn trong nháy (<c>'&lt;giá trị&gt;'</c>, mọi độ dài) → <c>'…'</c> (như bản <c>1d994b9</c>);</item>
+    /// <item>giá trị đã biết có dấu nháy đơn (từ 4 ký tự) → <c>…</c> ở mọi vị trí;</item>
+    /// <item>mẫu .NET <c>value '&lt;giá trị&gt;' is not supported</c> và <c>value '&lt;giá trị&gt;' at '</c>: giá trị là đoạn từ nháy mở sau "value "
+    /// tới dấu nháy <b>cuối cùng</b> đứng trước " is not supported" / " at '" → <c>'…'</c>, kể cả giá trị không biết trước (appsettings, biến môi
+    /// trường ngoài danh sách) và giá trị có bao nhiêu dấu nháy cũng vậy.</item>
+    /// </list>
+    /// </summary>
+    private static string MaskValueSpans(string text, IReadOnlyCollection<string> secrets)
+    {
+        foreach (var secret in secrets.Where(s => s.Length > 0).OrderByDescending(s => s.Length))
+            text = text.Replace("'" + secret + "'", "'" + Hidden + "'", StringComparison.OrdinalIgnoreCase);
+        foreach (var secret in secrets.Where(s => s.Length >= 4 && s.Contains('\'')).OrderByDescending(s => s.Length))
+            text = text.Replace(secret, Hidden, StringComparison.OrdinalIgnoreCase);
+        return DotNetValue().Replace(text, "${lead}" + Hidden + "'");
     }
 
     /// <summary>Đoạn trong nháy của chi tiết .NET được giữ: tên khóa được chấp nhận, đường dẫn khóa sau "at ", tên kiểu <c>System.*</c>.</summary>
@@ -189,6 +252,10 @@ public static partial class CommandHostFailure
     /// <summary>Chi tiết .NET: đoạn trong nháy đơn.</summary>
     [GeneratedRegex(@"'(?<quoted>[^']*)'", RegexOptions.Singleline)]
     private static partial Regex QuotedToken();
+
+    /// <summary>DEV-FIX-073 (BUG-074): giá trị trong hai mẫu thông điệp .NET; <c>.*</c> tham lam để lấy tới dấu nháy cuối cùng của giá trị.</summary>
+    [GeneratedRegex(@"(?<lead>\bvalue ')(?<value>.*)'(?= is not supported| at ')", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
+    private static partial Regex DotNetValue();
 
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_.]*(:[A-Za-z0-9_.]+)*$")]
     private static partial Regex ConfigurationPath();
