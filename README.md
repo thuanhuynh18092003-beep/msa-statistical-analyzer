@@ -8,6 +8,10 @@ Phase 1 provides database-backed Dashboard and Study Management features. Users 
 
 GR&R and AR&R worksheets, statistical algorithms, Excel import/export, analysis results and report generation remain scheduled for later phases.
 
+## User documentation
+
+- [Hướng dẫn sử dụng tem QR](docs/user-guide/huong-dan-tem-qr.md) (QR labels, in Vietnamese). The feature is off by default (`Qr:Enabled`); label lookup, reprint and revocation are still under test (TASK-046).
+
 ## Projects
 
 | Project | Purpose |
