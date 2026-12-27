@@ -118,6 +118,19 @@ public sealed class DevFix073MaskTests
             CommandHostFailure.Mask($"Value 'ab'{Part}'cd' for 'Logging:File:Path' is bad.", []));
     }
 
+    /// <summary>
+    /// BUG-074: giá trị đã biết ngắn (&lt; 4 ký tự) có dấu nháy, thông điệp không theo mẫu .NET → nhờ thay nguyên <c>'&lt;giá trị&gt;'</c> trước khi tách nháy,
+    /// giá trị che trọn mà tên khóa đứng sau vẫn giữ (không che lan tới cuối câu).
+    /// </summary>
+    [Theory]
+    [InlineData("a'b")]
+    [InlineData("'")]
+    [InlineData("''")]
+    public void Mask_ShortKnownValueWithQuote_KeyAfterIntact(string value)
+    {
+        Assert.Equal("Bad '…' for 'Logging:File:Path' x.", CommandHostFailure.Mask($"Bad '{value}' for 'Logging:File:Path' x.", [value]));
+    }
+
     /// <summary>BUG-074 (ca biên): giá trị rỗng, chỉ có nháy, chỉ khoảng trắng → <c>'…'</c>; câu không có nháy giữ nguyên.</summary>
     [Theory]
     [InlineData("")]
