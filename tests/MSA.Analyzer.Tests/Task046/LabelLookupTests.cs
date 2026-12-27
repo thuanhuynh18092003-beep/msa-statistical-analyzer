@@ -53,6 +53,26 @@ public sealed class LabelLookupTests
         Assert.Equal(studyBefore, await StudyAndRunsAsync(database));
     }
 
+    /// <summary>[SPEC] §6: số lần mở/tải cộng mọi dạng, lần cuối theo thời điểm (không theo thứ tự dạng), tính riêng từng tem.</summary>
+    [Fact]
+    public async Task RenderCounts_SumFormats_AndUseLatest()
+    {
+        await using var database = await GateDb.CreateAsync();
+        var (_, _, labelId) = await LabelActionServiceTests.LabelledAsync(database, "TC-DEM");
+        await LabelActionServiceTests.LabelledAsync(database, "TC-DEM2");
+        var minute = 0;
+        foreach (var format in new[] { "PdfA4", "Page", "Page", "PdfLabel", "Page", "PdfA4", "PdfLabel" })
+        {
+            await using var db = database.Context();
+            var clock = new Clock(Now.AddMinutes(++minute));
+            var service = new LabelRenderService(db, Eligibility(), Options, Task035.TestAudit.Trail(new Task034.TestCurrentUser(Engineer, Engineer), clock), clock);
+            Assert.True((await service.RenderAsync(labelId, format, _ => "x", default)).Succeeded);
+        }
+        var view = (await FindAsync(database, await CodeAsync(database, labelId)))!;
+        Assert.Equal(new QrRenderSummary(7, Now.AddMinutes(7).UtcDateTime, "PdfLabel"), view.Label.Renders);
+        Assert.Equal("7 lần; lần cuối 27/12/2026 02:07:00 UTC (PDF khổ tem)", MSA.Analyzer.Web.ViewModels.QrPanelBlock.RenderText(view.Label.Renders));
+    }
+
     [Fact]
     public async Task MalformedAndUnknownCodes_AreTheSame()
     {

@@ -169,7 +169,7 @@ public sealed partial class QrManageHttpTests
         await client.GetStringAsync("/Account/ChangePassword");
         var before = await RoleMatrixHttpTests.SnapshotAsync(app.DatabasePath);
         var bodies = new HashSet<string>();
-        foreach (var path in new[] { "/q", "/q/", "/q/ABC", "/q/" + new string('A', 26), "/q/" + new string('a', 26), "/q/" + new string('1', 26), "/q/a/b/c", "/q/%3Cb%3Exss", "/q/" + new string('Z', 500) })
+        foreach (var path in new[] { "/q", "/q/", "/q/ABC", "/q/" + new string('A', 26), "/q/" + new string('a', 26), "/q/" + new string('1', 26), "/q/a/b/c", "/q/%3Cb%3Edau-hieu-ma-la", "/q/" + new string('Z', 500) })
         {
             using var response = await client.GetAsync(path);
             Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{path}: {(int)response.StatusCode}");
@@ -177,12 +177,13 @@ public sealed partial class QrManageHttpTests
             Assert.True(response.Headers.CacheControl!.NoStore);
             var html = await response.Content.ReadAsStringAsync();
             Assert.Contains("Không tìm thấy tem", Text(html), StringComparison.Ordinal);
-            Assert.DoesNotContain("xss", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("dau-hieu-ma-la", html, StringComparison.Ordinal);
             bodies.Add(Regex.Replace(html, "name=\"__RequestVerificationToken\"[^>]*>", ""));
         }
         Assert.Single(bodies);
         Assert.Equal(before, await RoleMatrixHttpTests.SnapshotAsync(app.DatabasePath));
-        await app.WaitForLogAsync("Tra cuu tem khong thay: Code=ABC CodeLength=3 User=" + TestUser.Viewer.UserName);
+        const string Logged = "Tra cuu tem khong thay: Code=ABC CodeLength=3 User=";
+        Assert.Contains(Logged + TestUser.Viewer.UserName, await app.WaitForLogAsync(Logged), StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -397,20 +398,24 @@ public sealed partial class QrManageHttpTests
 
     // ───────────── QS-45-7: Q18, Q40 ─────────────
 
-    /// <summary>Q18: mã Study 20 chữ W rộng hơn ô chữ → PDF thu nhỏ chữ, dòng nằm trong lề tem.</summary>
+    /// <summary>
+    /// Q18: chữ mà phông thật rộng hơn bảng ước lượng của bố cục (Ǆ của Arial rộng khoảng 1,3 em, bảng tính 1,04 em) → PDF thu nhỏ, dòng nằm trong lề tem.
+    /// </summary>
     [Fact]
-    public void Q18_WideStudyCode_IsShrunkInPdf_InsideLabel()
+    public void Q18_TextWiderThanEstimate_IsShrunkInPdf_InsideLabel()
     {
         ReportFixtures.EnsurePdfFont();
-        var wide = new string('W', 20);
+        var wide = new string('\u01C4', 20);
         var content = new GrrLabelContent("web-v1", "MSA GR&R", "ĐẠT", wide, "1a2b3c4d", "27/12/2026", "28/12/2026", "5,0000%", "20", "N/A", "UTC+7");
-        var page = Assert.Single(PdfLayoutInspector.Read(LabelPdfRenderer.RenderLabel(LabelRendererTests.Source(content: content))));
-        var normal = Assert.Single(PdfLayoutInspector.Read(LabelPdfRenderer.RenderLabel(LabelRendererTests.Source(content: content with { StudyCode = "W" }))));
-        var line = Assert.Single(page.Texts, t => t.Text == wide);
-        Assert.True(line.Size < Assert.Single(normal.Texts, t => t.Text == "W").Size, "chữ không được thu nhỏ");
-        // Bề rộng chữ W của Arial là 0,944 cỡ chữ.
-        var right = (line.X + 20 * 0.94 * line.Size) * 25.4 / 72;
-        Assert.True(right <= 50 - 2 + 0.05, $"chữ tràn lề: {right} mm");
+        var source = LabelRendererTests.Source(content: content);
+        var planned = Assert.Single(LabelLayout.Create(source, 29).Lines, l => l.Text == wide);
+        var drawn = Assert.Single(PdfLayoutInspector.Read(LabelPdfRenderer.RenderLabel(source))[0].Texts, t => t.Text == wide);
+        const double Mm = 25.4 / 72;
+        using var graphics = PdfSharp.Drawing.XGraphics.CreateMeasureContext(new PdfSharp.Drawing.XSize(1000, 1000), PdfSharp.Drawing.XGraphicsUnit.Point, PdfSharp.Drawing.XPageDirection.Downwards);
+        double Right(double size) => (drawn.X + graphics.MeasureString(wide, new PdfSharp.Drawing.XFont("MSA Report", size,
+            planned.Bold ? PdfSharp.Drawing.XFontStyleEx.Bold : PdfSharp.Drawing.XFontStyleEx.Regular)).Width) * Mm;
+        Assert.True(Right(planned.SizeMm / Mm) > 50 - 2 + 0.5, "ca thử không còn làm chữ tràn, cần đổi ký tự");
+        Assert.InRange(Right(drawn.Size), 40, 50 - 2 + 0.05);
     }
 
     /// <summary>Q40: chính trang tem đặt no-store; gọi thẳng handler vì antiforgery của form trên trang cũng đặt header này và che lỗi.</summary>

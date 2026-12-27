@@ -184,6 +184,15 @@ public sealed class LabelActionServiceTests
         var before = await CountsAsync(database);
         var fourth = await ReprintAsync(database, studyId, runId, labelId, clock: new Clock(Now.AddHours(24).AddSeconds(-1)));
         Assert.Equal((QrActionStatus.NotAllowed, (TimeSpan?)null), (fourth.Status, fourth.RetryAfter));
+        await using (var db = database.Context())
+        {
+            // Từ chối trong pha 3 thì dừng ngay: không lưu, không commit.
+            var phases = new List<string>();
+            var service = Service(database, db, Engineer, clock: new Clock(Now.AddHours(3)));
+            service.PhaseHook = phase => { phases.Add(phase); return Task.CompletedTask; };
+            Assert.Equal(QrActionStatus.NotAllowed, (await service.ReprintAsync(studyId, runId, labelId, Reason, default)).Status);
+            Assert.Equal(["evaluated", "prepared"], phases);
+        }
         Assert.Contains("đã được in lại 3 lần trong 24 giờ", fourth.Message, StringComparison.Ordinal);
         Assert.Contains("28/12/2026 02:00:01 UTC", fourth.Message, StringComparison.Ordinal);
         Assert.Equal(before, await CountsAsync(database));
@@ -212,6 +221,18 @@ public sealed class LabelActionServiceTests
         var other = await ReprintAsync(database, studyId, runId, labelId, user: Engineer2, clock: new Clock(Now.AddMinutes(59)));
         Assert.True(other.Succeeded, other.Message);
         Assert.True((await ReprintAsync(database, studyId, runId, other.LabelId!.Value, clock: new Clock(Now.AddMinutes(60)))).Succeeded);
+    }
+
+    /// <summary>Tem do phê duyệt tạo ra không tính vào giới hạn in lại của người phê duyệt.</summary>
+    [Fact]
+    public async Task ApprovedLabels_DoNotCountAsReprints()
+    {
+        await using var database = await GateDb.CreateAsync();
+        await LabelledAsync(database, "IL-PD1");
+        var (studyId, runId, labelId) = await LabelledAsync(database, "IL-PD2");
+        var result = await ReprintAsync(database, studyId, runId, labelId, user: Approver,
+            options: new QrOptions { Enabled = true, PublicBaseUrl = BaseUrl, ReprintMaxPerUserPerHour = 1, ReprintMaxPerRunPerDay = 1 });
+        Assert.True(result.Succeeded, result.Message);
     }
 
     private static Task<T> OnThread<T>(Func<Task<T>> work)
@@ -398,9 +419,11 @@ public sealed class LabelActionServiceTests
     }
 
     [Theory]
-    [InlineData("archive")]
-    [InlineData("edit")]
-    public async Task Revoke_WorksAtAnyTime_EvenArchivedOrHistorical(string change)
+    [InlineData("archive", false)]
+    [InlineData("edit", false)]
+    [InlineData("archive", true)]
+    [InlineData("edit", true)]
+    public async Task Revoke_WorksAtAnyTime_EvenArchivedOrHistorical(string change, bool between)
     {
         await using var database = await GateDb.CreateAsync();
         foreach (var approval in new[] { false, true })
@@ -408,11 +431,16 @@ public sealed class LabelActionServiceTests
             var code = "TH-" + approval;
             var (studyId, runId, labelId) = await LabelledAsync(database, code);
             await using var context = database.Context();
-            var token = (await context.AnalysisStudies.AsNoTracking().SingleAsync(x => x.Id == studyId)).ConcurrencyToken;
-            if (change == "archive") await new StudyService(context).ArchiveAsync(studyId, token);
-            else await new StudyService(context).UpdateAsync(studyId, Task031Db.GrrRequest(code, usl: 20m), token);
+            async Task Change()
+            {
+                var token = (await context.AnalysisStudies.AsNoTracking().SingleAsync(x => x.Id == studyId)).ConcurrencyToken;
+                if (change == "archive") await new StudyService(context).ArchiveAsync(studyId, token);
+                else await new StudyService(context).UpdateAsync(studyId, Task031Db.GrrRequest(code, usl: 20m), token);
+            }
+            if (!between) await Change();
             await using var db = database.Context();
             var service = Service(database, db, Approver);
+            if (between) service.PhaseHook = phase => phase == "prepared" ? Change() : Task.CompletedTask;
             var result = approval ? await service.RevokeApprovalAsync(studyId, runId, 2, Reason, default) : await service.RevokeLabelAsync(studyId, runId, labelId, Reason, default);
             Assert.True(result.Succeeded, result.Message);
         }
@@ -500,6 +528,29 @@ public sealed class LabelActionServiceTests
         var panel = (await Service(database, context, Engineer).GetPanelAsync(studyId, runId, default))!;
         Assert.Equal((false, false), (panel.Labels.Single(x => x.Id == old).CanOpen, panel.Labels.Single(x => x.Id == old).CanReprint));
         Assert.Equal((true, true), (panel.Labels.Single(x => x.Id == again.LabelId).CanOpen, panel.Labels.Single(x => x.Id == again.LabelId).CanReprint));
+    }
+
+    /// <summary>AC-QR-18: nhiều người cùng thu hồi một tem, rồi cùng thu hồi một phê duyệt → đúng một dòng, một sự kiện, một audit.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ConcurrentRevocations_ExactlyOneWins(bool approval)
+    {
+        await using var database = await GateDb.CreateAsync();
+        var (studyId, runId, labelId) = await LabelledAsync(database, "TH-2LAN");
+        using var all = new Barrier(6);
+        var statuses = await Task.WhenAll(Enumerable.Range(0, 6).Select(i => OnThread(async () =>
+        {
+            await using var db = database.Context();
+            var service = Service(database, db, "u-" + i);
+            service.PhaseHook = phase => { if (phase == "prepared") all.SignalAndWait(TimeSpan.FromSeconds(60)); return Task.CompletedTask; };
+            return (approval ? await service.RevokeApprovalAsync(studyId, runId, 2, Reason, default) : await service.RevokeLabelAsync(studyId, runId, labelId, Reason, default)).Status;
+        })));
+        Assert.Equal((1, 5), (statuses.Count(x => x == QrActionStatus.Success), statuses.Count(x => x == QrActionStatus.Changed)));
+        var counts = await CountsAsync(database);
+        Assert.Equal((1L, approval ? 3L : 2L), (counts.Revocations, counts.Events));
+        Assert.Single(await AuditActionsAsync(database, approval ? AuditActions.QrApprovalRevoke : AuditActions.LabelRevoke));
+        database.AssertGateFree();
     }
 
     /// <summary>Đua thu hồi phê duyệt với 6 lần mở tem: mọi lần mở thành công được ghi trước khi thu hồi; sau thu hồi không còn lần nào.</summary>
