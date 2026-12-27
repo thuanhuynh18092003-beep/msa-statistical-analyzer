@@ -1,12 +1,7 @@
 using System.Globalization;
-using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Unicode;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using MSA.Analyzer.Core.ARR;
 using MSA.Analyzer.Core.Auditing;
 using MSA.Analyzer.Core.Qr;
 using MSA.Analyzer.Core.Studies;
@@ -33,7 +28,9 @@ public enum QrActionStatus
     /// <summary>Không đủ điều kiện (mã quy tắc) hoặc sai trạng thái phê duyệt → 409.</summary>
     NotAllowed,
     /// <summary>Dữ liệu hoặc trạng thái đổi giữa lúc tải trang/pha đọc và pha ghi → 409.</summary>
-    Changed
+    Changed,
+    /// <summary>TASK-045: vượt giới hạn số lần mở/tải tem của người dùng → 429.</summary>
+    RateLimited
 }
 
 public sealed record QrActionResult(QrActionStatus Status, string Message)
@@ -106,14 +103,9 @@ public sealed class QrApprovalService
     public const string FourEyesDenialReason = "QR-FOUR-EYES";
     public const string WithdrawDenialReason = "QR-WITHDRAW-NOT-REQUESTER";
 
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        Encoder = JavaScriptEncoder.Create(UnicodeRanges.All),
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-    };
-
     private readonly AnalyzerDbContext db;
     private readonly QrEligibilityService eligibility;
+    private readonly QrRunEvaluator evaluator;
     private readonly QrOptions options;
     private readonly AuditTrail audit;
     private readonly AuditLog? securityLog;
@@ -132,6 +124,7 @@ public sealed class QrApprovalService
         this.codes = codes ?? new LabelCodeGenerator();
         this.clock = clock ?? TimeProvider.System;
         this.logger = logger ?? NullLogger<QrApprovalService>.Instance;
+        evaluator = new QrRunEvaluator(db, eligibility, this.logger);
     }
 
     /// <summary>
@@ -157,7 +150,7 @@ public sealed class QrApprovalService
             var revoked = await db.LabelRevocations.AsNoTracking().Where(x => ids.Contains(x.LabelId)).Select(x => x.LabelId).ToListAsync(ct);
             var superseded = await db.Labels.AsNoTracking().Where(x => x.SupersedesLabelId != null && ids.Contains(x.SupersedesLabelId.Value))
                 .Select(x => x.SupersedesLabelId!.Value).ToListAsync(ct);
-            return ((RunContext?)loaded, (IReadOnlyList<QrLabelSummary>)rows.Select(x => new QrLabelSummary(x.Id, x.DisplayNumber, x.ResultText,
+            return ((QrRunContext?)loaded, (IReadOnlyList<QrLabelSummary>)rows.Select(x => new QrLabelSummary(x.Id, x.DisplayNumber, x.ResultText,
                 x.CreatedAtUtc, revoked.Contains(x.Id), superseded.Contains(x.Id))).ToList());
         }, ct);
         if (context is null) return null;
@@ -351,123 +344,23 @@ public sealed class QrApprovalService
         }
     }
 
-    // ───────────────────────────── Pha 1 ─────────────────────────────
+    // ───────────────────────────── Pha 1 và đánh giá: QrRunEvaluator (dùng chung với LabelRenderService, TASK-045) ─────────────────────────────
 
-    private sealed record RunContext(
-        Guid StudyId, string StudyCode, StudyType Type, bool IsArchived, Guid EffectiveToken,
-        Guid RunId, Guid SnapshotToken, string AlgorithmVersion, DateTime ExecutedAtUtc, string? ExecutedByUserId, string Payload,
-        int LastSequence, QrApprovalEvent? Last)
-    {
-        public QrApprovalState State => Last is null ? QrApprovalState.None : ParseState(Last.Action);
-    }
+    private Task<QrRunContext?> LoadAsync(Guid studyId, Guid runId, CancellationToken ct) => evaluator.LoadAsync(studyId, runId, ct);
 
-    private async Task<RunContext?> LoadAsync(Guid studyId, Guid runId, CancellationToken ct)
-    {
-        // QS-43-4: loại Study đọc từ CSDL, không lấy từ trang hay route.
-        var study = await db.AnalysisStudies.AsNoTracking().Where(x => x.Id == studyId)
-            .Select(x => new { x.Code, x.Type, x.IsArchived, x.ConcurrencyToken, x.AnalysisDataToken, x.AnalysisDataTokenBase })
-            .SingleOrDefaultAsync(ct);
-        if (study is null) return null;
-        var effective = StudyTokens.Effective(study.ConcurrencyToken, study.AnalysisDataToken, study.AnalysisDataTokenBase);
-        RunRow? run = study.Type switch
-        {
-            StudyType.Grr => await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.Id == runId && x.StudyId == studyId)
-                .Select(x => new RunRow(x.SnapshotToken, x.AlgorithmVersion, x.ExecutedAtUtc, x.ExecutedByUserId, x.Payload)).SingleOrDefaultAsync(ct),
-            StudyType.Arr => await db.ArrAnalysisRuns.AsNoTracking().Where(x => x.Id == runId && x.StudyId == studyId)
-                .Select(x => new RunRow(x.SnapshotToken, x.AlgorithmVersion, x.ExecutedAtUtc, x.ExecutedByUserId, x.Payload)).SingleOrDefaultAsync(ct),
-            _ => null
-        };
-        if (run is null) return null;
-        var last = await EventsOf(study.Type, runId).AsNoTracking().OrderByDescending(x => x.Sequence).FirstOrDefaultAsync(ct);
-        return new RunContext(studyId, study.Code, study.Type, study.IsArchived, effective, runId, run.SnapshotToken, run.AlgorithmVersion,
-            run.ExecutedAtUtc, run.ExecutedByUserId, run.Payload, last?.Sequence ?? 0, last);
-    }
+    private QrRunEvaluation Evaluate(QrRunContext context) => evaluator.Evaluate(context);
 
-    private sealed record RunRow(Guid SnapshotToken, string AlgorithmVersion, DateTime ExecutedAtUtc, string? ExecutedByUserId, string Payload);
+    private IQueryable<QrApprovalEvent> EventsOf(StudyType type, Guid runId) => evaluator.EventsOf(type, runId);
 
-    private IQueryable<QrApprovalEvent> EventsOf(StudyType type, Guid runId) => type == StudyType.Grr
-        ? db.QrApprovalEvents.Where(x => x.GrrRunId == runId)
-        : db.QrApprovalEvents.Where(x => x.ArrRunId == runId);
+    private static string Serialize(object value, int maxBytes) => QrRunEvaluator.Serialize(value, maxBytes);
 
-    private IQueryable<Label> LabelsOf(RunContext context) => context.Type == StudyType.Grr
+    private IQueryable<Label> LabelsOf(QrRunContext context) => context.Type == StudyType.Grr
         ? db.Labels.Where(x => x.GrrRunId == context.RunId)
         : db.Labels.Where(x => x.ArrRunId == context.RunId);
 
-    // ───────────────────────────── Đánh giá (ngoài giao dịch) ─────────────────────────────
-
-    private sealed record GrrFigures(double? GrrRatio, double? NdcRaw, int? NdcInteger, double? ToleranceRatio);
-
-    private sealed record Evaluation(QrEligibilityResult Result, IReadOnlyList<string> Codes, IReadOnlyList<string> Reasons, bool Allowed,
-        string InputsJson, GrrFigures? Grr);
-
-    private Evaluation Evaluate(RunContext context)
-    {
-        var state = new QrStudyState(context.StudyId, context.Type, context.IsArchived, context.EffectiveToken);
-        QrEligibilityResult result;
-        object inputs;
-        GrrFigures? figures = null;
-        if (context.Type == StudyType.Grr)
-        {
-            var snapshot = TryRead<GrrAnalysisSnapshot>(context.Payload);
-            var input = new QrGrrRunInput(context.RunId, context.StudyId, context.SnapshotToken, context.AlgorithmVersion,
-                snapshot?.SpecificationVersion, snapshot?.Parts ?? 0, snapshot?.Operators ?? 0, snapshot?.Trials ?? 0, snapshot?.Lsl, snapshot?.Usl,
-                snapshot?.Statistics, snapshot?.Classification);
-            result = eligibility.EvaluateGrr(state, input);
-            var total = snapshot?.Statistics?.Components?.FirstOrDefault(c => c is not null && c.Name == QrEligibilityService.TotalGrrComponent);
-            figures = new GrrFigures(snapshot?.Statistics?.GrrRatio, snapshot?.Statistics?.NdcRaw, snapshot?.Classification?.NdcInteger,
-                total?.ToleranceRatio);
-            inputs = new
-            {
-                kind = "GRR", snapshotToken = context.SnapshotToken, effectiveToken = context.EffectiveToken, archived = context.IsArchived,
-                algorithmVersion = context.AlgorithmVersion, specificationVersion = snapshot?.SpecificationVersion,
-                parts = snapshot?.Parts, operators = snapshot?.Operators, trials = snapshot?.Trials, lsl = snapshot?.Lsl, usl = snapshot?.Usl,
-                grrRatio = Finite(figures.GrrRatio), ndcRaw = Finite(figures.NdcRaw), ndcInteger = figures.NdcInteger,
-                classification = snapshot?.Classification?.StatusLabel, classificationRule = snapshot?.Classification?.RuleId,
-                // ADR-007 §34 mục 3: ghi rõ toleranceRatio null để phân biệt "không biểu diễn được" với "> 30 %".
-                toleranceRatio = Finite(figures.ToleranceRatio), toleranceUnrepresentable = result.ToleranceUnrepresentable,
-                executorKnown = context.ExecutedByUserId is not null
-            };
-        }
-        else
-        {
-            var statistics = TryRead<AttributeResult>(context.Payload);
-            result = eligibility.EvaluateArr(state, new QrArrRunInput(context.RunId, context.StudyId, context.SnapshotToken, context.AlgorithmVersion,
-                statistics));
-            inputs = new
-            {
-                kind = "ARR", snapshotToken = context.SnapshotToken, effectiveToken = context.EffectiveToken, archived = context.IsArchived,
-                algorithmVersion = context.AlgorithmVersion, parts = statistics?.Parts, trials = statistics?.Trials,
-                partsWithStandard = statistics?.PartsWithStandard, appraisers = statistics?.Appraisers?.Count,
-                systemKappa = Finite(statistics?.Confusion?.CohenKappa), fleissKappa = Finite(statistics?.FleissKappa),
-                executorKnown = context.ExecutedByUserId is not null
-            };
-        }
-        var allCodes = result.RuleCodes.ToList();
-        var reasons = result.Reasons.ToList();
-        // [SPEC] §3.8: quy tắc quy trình, sau hàm quyết định Core (không thuộc [CRIT], không thuộc dấu vân tay).
-        if (eligibility.Options.RequireExecutor && context.ExecutedByUserId is null)
-        {
-            allCodes.Add(QrRuleCodes.ProcessNoExecutor);
-            reasons.Add(QrRuleCodes.Describe(QrRuleCodes.ProcessNoExecutor));
-        }
-        var allowed = (result.Outcome is QrEligibilityOutcome.Eligible or QrEligibilityOutcome.RequiresConditionalApproval) &&
-            allCodes.Count == result.RuleCodes.Count;
-        if (result.IsIntegrityFailure)
-            logger.LogWarning("Du lieu run {RunId} khong toan ven khi danh gia tem QR (QR-C-INTEGRITY).", context.RunId);
-        return new Evaluation(result, allCodes, reasons, allowed, Serialize(inputs, QrEligibilityDecision.InputsMaxBytes), figures);
-    }
-
-    private static T? TryRead<T>(string payload) where T : class
-    {
-        try { return JsonSerializer.Deserialize<T>(payload); }
-        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException or InvalidOperationException) { return null; }
-    }
-
-    private static double? Finite(double? value) => value is double v && double.IsFinite(v) ? v : null;
-
     // ───────────────────────────── Pha 2 ─────────────────────────────
 
-    private QrEligibilityDecision Decision(RunContext context, Evaluation evaluation, string stage, DateTime evaluatedAtUtc, string actor) => new()
+    private QrEligibilityDecision Decision(QrRunContext context, QrRunEvaluation evaluation, string stage, DateTime evaluatedAtUtc, string actor) => new()
     {
         Id = Guid.NewGuid(),
         StudyId = context.StudyId,
@@ -491,7 +384,7 @@ public sealed class QrApprovalService
         EvaluatedByUserId = actor
     };
 
-    private QrApprovalEvent Event(RunContext context, string action, DateTime occurredAtUtc, string actor, Guid? decisionId, Guid? requestEventId,
+    private QrApprovalEvent Event(QrRunContext context, string action, DateTime occurredAtUtc, string actor, Guid? decisionId, Guid? requestEventId,
         string? reason = null, string? conditionalReason = null, Guid? id = null) => new()
     {
         Id = id ?? Guid.NewGuid(),
@@ -510,14 +403,6 @@ public sealed class QrApprovalService
         CorrelationId = AuditTrail.Truncate(audit.CorrelationId, QrApprovalEvent.CorrelationIdMaxLength) ?? "-"
     };
 
-    private static string Serialize(object value, int maxBytes)
-    {
-        var json = JsonSerializer.Serialize(value, value.GetType(), Json);
-        if (Encoding.UTF8.GetByteCount(json) > maxBytes)
-            throw new InvalidOperationException($"Dữ liệu quyết định tem QR vượt giới hạn {maxBytes.ToString(CultureInfo.InvariantCulture)} byte.");
-        return json;
-    }
-
     // ───────────────────────────── Pha 3 ─────────────────────────────
 
     private sealed class LookupCodeClashException : Exception;
@@ -528,7 +413,7 @@ public sealed class QrApprovalService
     /// không ghi. Vi phạm ràng buộc (mã 19: chỉ mục duy nhất hoặc trigger) → rollback; nếu là trùng mã tem <paramref name="retryOnCodeClash"/>
     /// thì ném <see cref="LookupCodeClashException"/> để thử lại một lần, ngược lại <see cref="QrActionStatus.Changed"/>.
     /// </summary>
-    private async Task<QrActionResult> WriteAsync(RunContext context, Func<Task<QrActionResult>> write, string? requireRequester,
+    private async Task<QrActionResult> WriteAsync(QrRunContext context, Func<Task<QrActionResult>> write, string? requireRequester,
         CancellationToken ct, string? fourEyesActor = null, string? retryOnCodeClash = null)
     {
         db.ChangeTracker.Clear();
@@ -588,14 +473,14 @@ public sealed class QrApprovalService
         if (PhaseHook is { } hook) await hook(phase);
     }
 
-    private static string? FourEyes(RunContext context, string actor)
+    private static string? FourEyes(QrRunContext context, string actor)
     {
         if (string.Equals(context.ExecutedByUserId, actor, StringComparison.Ordinal)) return FourEyesExecutorMessage;
         if (string.Equals(context.Last?.ActorUserId, actor, StringComparison.Ordinal)) return FourEyesRequesterMessage;
         return null;
     }
 
-    private async Task<QrActionResult> DeniedAsync(string message, string reason, string operation, RunContext context, CancellationToken ct)
+    private async Task<QrActionResult> DeniedAsync(string message, string reason, string operation, QrRunContext context, CancellationToken ct)
     {
         if (securityLog is not null)
             await securityLog.TryRecordSecurityAsync(AuditActions.AccessDenied, AuditOutcomes.Denied, audit.UserId ?? "-",
@@ -611,7 +496,7 @@ public sealed class QrApprovalService
         return new(QrActionStatus.Forbidden, message);
     }
 
-    private QrActionResult NotEligible(Evaluation evaluation, string stage, RunContext context)
+    private QrActionResult NotEligible(QrRunEvaluation evaluation, string stage, QrRunContext context)
     {
         // AC-QR-06: không ghi dòng nào; chỉ log.
         logger.LogInformation("Tem QR khong du dieu kien ({Stage}) cho run {RunId}: {RuleCodes}.", stage, context.RunId,
@@ -637,17 +522,6 @@ public sealed class QrApprovalService
         QrApprovalState.Rejected => "Bị từ chối",
         QrApprovalState.Revoked => "Đã thu hồi phê duyệt",
         _ => state.ToString()
-    };
-
-    private static QrApprovalState ParseState(string action) => action switch
-    {
-        QrApprovalEvent.Requested => QrApprovalState.Requested,
-        QrApprovalEvent.Withdrawn => QrApprovalState.Withdrawn,
-        QrApprovalEvent.Approved => QrApprovalState.Approved,
-        QrApprovalEvent.Rejected => QrApprovalState.Rejected,
-        QrApprovalEvent.Revoked => QrApprovalState.Revoked,
-        // Giá trị lạ (công cụ ngoài): không cho chuyển trạng thái nào.
-        _ => QrApprovalState.Approved
     };
 
     private static QrApprovalEventSummary? Summary(QrApprovalEvent? e) => e is null

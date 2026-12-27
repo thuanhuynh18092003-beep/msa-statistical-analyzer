@@ -1,6 +1,6 @@
 @using MSA.Analyzer.Infrastructure.Qr
 @model QrPanelBlock
-@* TASK-044 (SPEC-QR-PRINT v1.1 §5): khối "Tem QR" tối thiểu. Không hiện mã QR (TASK-045). Không có script/style nội tuyến (ADR-005). *@
+@* TASK-044 (SPEC-QR-PRINT v1.1 §5): khối "Tem QR" tối thiểu. Không hiện mã QR ở đây: mã QR chỉ có trên trang tem và PDF (TASK-045). Không có script/style nội tuyến (ADR-005). *@
 @{
     var panel = Model.Panel;
     var routeRun = panel.RunId;
@@ -13,18 +13,7 @@
         @if (Model.Message is { } message) { <div class="alert alert-success" id="qr-message" role="status">@message</div> }
         @if (Model.Failure is { } failure)
         {
-            <div class="alert alert-danger" id="qr-error" role="alert">
-                <p class="mb-1">@failure.Message</p>
-                @if (failure.RuleCodes.Count > 0)
-                {
-                    <ul class="mb-0" id="qr-error-reasons">
-                        @for (var i = 0; i < failure.RuleCodes.Count; i++)
-                        {
-                            <li><code>@failure.RuleCodes[i]</code>: @(i < failure.Reasons.Count ? failure.Reasons[i] : "")</li>
-                        }
-                    </ul>
-                }
-            </div>
+            <partial name="_QrFailure" model="new QrFailureBlock(failure.Message, failure.RuleCodes, failure.Reasons)" />
         }
         <dl class="row mb-2">
             <dt class="col-sm-3">Đánh giá</dt>
@@ -101,11 +90,26 @@
         {
             <div class="table-responsive">
                 <table class="table app-table align-middle mb-0" id="qr-labels">
-                    <thead><tr><th scope="col">Số tem</th><th scope="col">Kết luận</th><th scope="col">Thời điểm tạo</th><th scope="col">Trạng thái</th></tr></thead>
+                    <thead><tr><th scope="col">Số tem</th><th scope="col">Kết luận</th><th scope="col">Thời điểm tạo</th><th scope="col">Trạng thái</th>@if (Model.CanPrint) { <th scope="col">Thao tác</th> }</tr></thead>
                     <tbody>
                     @foreach (var label in panel.Labels)
                     {
-                        <tr data-label-id="@label.Id"><td class="fw-semibold">@label.DisplayNumber</td><td>@label.ResultText</td><td class="text-nowrap">@DisplayFormat.UtcTimestampWithZone(label.CreatedAtUtc)</td><td>@label.StatusText</td></tr>
+                        <tr data-label-id="@label.Id">
+                            <td class="fw-semibold">@label.DisplayNumber</td><td>@label.ResultText</td><td class="text-nowrap">@DisplayFormat.UtcTimestampWithZone(label.CreatedAtUtc)</td><td>@label.StatusText</td>
+                            @if (Model.CanPrint)
+                            {
+                                <td>
+                                    @if (Model.ShowPrint(label))
+                                    {
+                                        <form method="post" asp-page="/Labels/Label" asp-route-labelId="@label.Id" class="d-flex flex-wrap gap-2">
+                                            <button type="submit" class="btn btn-sm btn-primary" asp-page="/Labels/Label" asp-page-handler="Open" asp-route-labelId="@label.Id">Mở tem</button>
+                                            <button type="submit" class="btn btn-sm btn-outline-primary" asp-page="/Labels/Label" asp-page-handler="PdfLabel" asp-route-labelId="@label.Id">Tải PDF khổ tem</button>
+                                            <button type="submit" class="btn btn-sm btn-outline-primary" asp-page="/Labels/Label" asp-page-handler="PdfA4" asp-route-labelId="@label.Id">Tải PDF A4</button>
+                                        </form>
+                                    }
+                                </td>
+                            }
+                        </tr>
                     }
                     </tbody>
                 </table>

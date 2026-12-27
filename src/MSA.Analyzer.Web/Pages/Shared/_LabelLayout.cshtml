@@ -1,0 +1,16 @@
+@* TASK-045 (SPEC-QR-PRINT v1.1 §4.3): trang tem chỉ có tem và thanh công cụ. Khổ giấy in lấy từ stylesheet do máy chủ sinh (ADR-007 §30.2). *@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"]</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/label-page.css" asp-append-version="true" />
+    <link rel="stylesheet" href="@(Context.Request.PathBase + MSA.Analyzer.Web.Hosting.LabelPrinting.StylesheetPath)" />
+</head>
+<body>
+@RenderBody()
+<script src="~/js/pages/label-print.js" asp-append-version="true"></script>
+</body>
+</html>

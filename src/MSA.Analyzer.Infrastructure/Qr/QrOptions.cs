@@ -12,9 +12,11 @@ namespace MSA.Analyzer.Infrastructure.Qr;
 /// hoặc mẫu <c>*.miền</c>; <c>*</c> không tính), không đường dẫn con, truy vấn, phần <c>#</c>, thông tin đăng nhập; cổng khác 443 chỉ khi
 /// <c>AllowedHosts</c> có đúng mục <c>tên:cổng</c>. Không lấy từ header <c>Host</c>.</item>
 /// <item><c>Qr:Approval:ReasonMinLength</c> (10), <c>Qr:Approval:ConditionalReasonMinLength</c> (20): số nguyên 1..<see cref="ReasonMaxLength"/>.</item>
+/// <item><c>Qr:Label:*</c> (TASK-045): <see cref="QrLabelOptions"/>, chỉ kiểm khi <c>Qr:Enabled=true</c> (ADR-007 §31).</item>
 /// </list>
-/// Khóa con <c>Qr:Criteria:*</c> do Core kiểm (<c>QrCriteriaOptions</c>); <c>Qr:Label:*</c>, <c>Qr:Reprint:*</c> thuộc TASK-045/046 (chưa đọc ở đây).
-/// Khóa lạ ở gốc <c>Qr:</c> hoặc dưới <c>Qr:Approval:</c> → lỗi khởi động.
+/// Khóa con <c>Qr:Criteria:*</c> do Core kiểm (<c>QrCriteriaOptions</c>); <c>Qr:Reprint:*</c> thuộc TASK-046 (chưa đọc ở đây).
+/// Khóa lạ ở gốc <c>Qr:</c>, dưới <c>Qr:Approval:</c> hoặc (khi bật) dưới <c>Qr:Label:</c> → lỗi khởi động. Kích thước module QR kiểm ở tầng Web
+/// (cần thư viện QR).
 /// </summary>
 public sealed record QrOptions
 {
@@ -40,6 +42,7 @@ public sealed record QrOptions
 
     public int ReasonMinLength { get; init; } = 10;
     public int ConditionalReasonMinLength { get; init; } = 20;
+    public QrLabelOptions Label { get; init; } = new();
 
     public static QrOptions Disabled { get; } = new();
 
@@ -70,8 +73,10 @@ public sealed record QrOptions
         var conditional = Length(errors, configuration, ConditionalReasonMinLengthKey, 20);
 
         var baseUrl = "";
+        var label = new QrLabelOptions();
         if (enabled)
         {
+            label = QrLabelOptions.Read(configuration, errors);
             var configured = configuration[PublicBaseUrlKey];
             if (string.IsNullOrWhiteSpace(configured))
                 errors.Add($"Cấu hình '{PublicBaseUrlKey}' bắt buộc khi '{EnabledKey}' = true: đặt https:// + tên DNS cố định của máy chủ (có trong AllowedHosts).");
@@ -81,7 +86,7 @@ public sealed record QrOptions
                 baseUrl = configured.Trim().TrimEnd('/');
         }
         if (errors.Count > 0) throw new InvalidOperationException(string.Join(" ", errors));
-        return new QrOptions { Enabled = enabled, PublicBaseUrl = baseUrl, ReasonMinLength = reason, ConditionalReasonMinLength = conditional };
+        return new QrOptions { Enabled = enabled, PublicBaseUrl = baseUrl, ReasonMinLength = reason, ConditionalReasonMinLength = conditional, Label = label };
     }
 
     private static int Length(List<string> errors, IConfiguration configuration, string key, int fallback)

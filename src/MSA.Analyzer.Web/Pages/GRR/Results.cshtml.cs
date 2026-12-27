@@ -95,6 +95,7 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
         var labels = await audit.UserLabelsAsync([panel.Last?.ActorUserId], ct);
         Qr = new QrPanelBlock(panel, failure, TempData["QrMessage"] as string, currentUser.UserId,
             panel.Last is { } last ? ActorDisplay.Of(last.ActorUserId, labels) : null,
-            User.HasPermission(Permissions.AnalysisRun), User.HasPermission(Permissions.ResultApprove));
+            User.HasPermission(Permissions.AnalysisRun), User.HasPermission(Permissions.ResultApprove),
+            User.HasPermission(Permissions.QrPrint));
     }
 }

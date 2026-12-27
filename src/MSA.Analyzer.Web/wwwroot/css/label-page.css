@@ -1,0 +1,11 @@
+/* TASK-045 (SPEC-QR-PRINT v1.1 §4.3): trang tem. Khổ giấy @page lấy từ /labels/print.css (sinh từ Qr:Label:*). */
+body { background: #f4f7fb; color: #172d48; }
+.label-toolbar { max-width: 48rem; padding: 1rem; background: #fff; border-bottom: 1px solid #d5deea; }
+.label-toolbar form { margin: 0; }
+.label-sheet { margin: 1rem; overflow-x: auto; }
+.label-sheet svg { display: block; box-shadow: 0 0 0 1px #9fb0c4; }
+@media print {
+    html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
+    .label-sheet { margin: 0; overflow: hidden; }
+    .label-sheet svg { box-shadow: none; }
+}

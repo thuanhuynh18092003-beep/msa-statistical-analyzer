@@ -1,0 +1,34 @@
+@page "/Labels/{labelId:guid}"
+@model MSA.Analyzer.Web.Pages.Labels.LabelModel
+@{
+    ViewData["Title"] = Model.Source is { } titled ? "Tem " + titled.DisplayNumber : "Tem QR";
+    Layout = Model.Source is null ? "_Layout" : "_LabelLayout";
+}
+@if (Model.Source is { } source)
+{
+    <header class="label-toolbar d-print-none">
+        <h1 class="h5">Tem @source.DisplayNumber</h1>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary" id="label-print">In tem</button>
+            <form method="post" asp-page-handler="PdfLabel" asp-route-labelId="@source.LabelId"><button type="submit" class="btn btn-outline-primary" id="label-pdf">Tải PDF khổ tem</button></form>
+            <form method="post" asp-page-handler="PdfA4" asp-route-labelId="@source.LabelId"><button type="submit" class="btn btn-outline-primary" id="label-pdf-a4">Tải PDF A4</button></form>
+            <a class="btn btn-outline-secondary" asp-page="/GRR/Results" asp-route-studyId="@Model.StudyId" asp-route-resultId="@Model.RunId">Về kết quả</a>
+        </div>
+        <p class="alert alert-warning mt-3 mb-2" id="label-scale-notice">Khi in: chọn tỉ lệ 100 % (không "Vừa trang"), tắt đầu trang và chân trang của trình duyệt.</p>
+        <p class="text-muted small mb-0">Mỗi lần mở trang này hoặc tải PDF được ghi nhật ký và tính vào giới hạn @Model.RenderLimit lần mỗi giờ. Tải lại trang là một lần mở mới.</p>
+        @if (string.IsNullOrWhiteSpace(source.Content.TimeZone))
+        {
+            <p class="text-muted small mb-0" id="label-no-time-zone">Tem này được tạo trước khi hệ thống lưu nhãn múi giờ, nên hai ngày trên tem không có nhãn.</p>
+        }
+    </header>
+    <main class="label-sheet">@Html.Raw(Model.Svg)</main>
+}
+else if (Model.Failure is { } failure)
+{
+    <div class="page-heading"><h1>Tem QR</h1></div>
+    <partial name="_QrFailure" model="failure" />
+    @if (Model.RunId is { } runId)
+    {
+        <a class="btn btn-light border" id="label-back" asp-page="/GRR/Results" asp-route-studyId="@Model.StudyId" asp-route-resultId="@runId">Về kết quả</a>
+    }
+}

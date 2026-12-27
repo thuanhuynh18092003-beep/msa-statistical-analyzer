@@ -19,7 +19,7 @@ public sealed class QrFeatureAttribute : Attribute;
 /// TASK-044: authorization filter thứ tự <see cref="FilterOrder"/> (trước kiểm quyền cấp trang 800, giới hạn thân 900, antiforgery 1000).
 /// Với <c>Qr:Enabled=false</c>, yêu cầu tới handler có <see cref="QrFeatureAttribute"/> nhận 404 và không chạm CSDL: không có dòng nghiệp vụ,
 /// không có <c>Access.Denied</c> (handler coi như không tồn tại). Handler được xác định như <see cref="PagePermissions.For"/>: cùng phương thức,
-/// cùng tên (không phân biệt hoa thường).
+/// cùng tên (không phân biệt hoa thường; handler không tên như GET của trang tem so với yêu cầu không có tên handler, TASK-045).
 /// </summary>
 public sealed class QrFeatureFilter(QrOptions options) : IAuthorizationFilter, IOrderedFilter
 {
@@ -33,11 +33,10 @@ public sealed class QrFeatureFilter(QrOptions options) : IAuthorizationFilter, I
         var http = context.HttpContext;
         if (RejectUnmatchedHandlerAttribute.IsErrorReExecution(http)) return;
         var name = PageHandlerName.Selected(http);
-        if (string.IsNullOrEmpty(name)) return;
         var method = HttpMethods.IsHead(http.Request.Method) ? HttpMethods.Get : http.Request.Method;
         var gated = page.HandlerMethods.Any(h =>
             string.Equals(h.HttpMethod, method, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(h.Name, name, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(h.Name ?? "", name ?? "", StringComparison.OrdinalIgnoreCase) &&
             h.MethodInfo.IsDefined(typeof(QrFeatureAttribute), inherit: false));
         if (!gated) return;
         RejectedRequest.CloseIfBodyPending(http);

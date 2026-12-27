@@ -144,7 +144,10 @@ public sealed class LabelRevocation
 public sealed class LabelRenderEvent
 {
     public const int FormatMaxLength = 10;
-    public static readonly IReadOnlyList<string> Formats = ["Page", "PdfLabel", "PdfA4"];
+    public const string PageFormat = "Page";
+    public const string PdfLabelFormat = "PdfLabel";
+    public const string PdfA4Format = "PdfA4";
+    public static readonly IReadOnlyList<string> Formats = [PageFormat, PdfLabelFormat, PdfA4Format];
 
     public Guid Id { get; init; }
     public Guid LabelId { get; init; }

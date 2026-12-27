@@ -78,6 +78,8 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             ["/Pages/Reports/Index.cshtml"] = new("/Reports", Expect.MethodNotAllowed, HttpStatusCode.OK),
             ["/Pages/Reports/Preview.cshtml"] = new($"/Reports/grr/{grr}/{grrRun}", Expect.NotFound, HttpStatusCode.OK),
             ["/Pages/Reports/Download.cshtml"] = new($"/Reports/Versions/{version}/Download", Expect.MethodNotAllowed, HttpStatusCode.OK),
+            // TASK-045: Qr:Enabled=false (mặc định) → trang tem trả 404; ca bật QR ở Task045.LabelHttpTests.
+            ["/Pages/Labels/Label.cshtml"] = new($"/Labels/{Guid.NewGuid()}", Expect.NotFound, HttpStatusCode.NotFound),
             // TASK-034
             ["/Pages/Account/Login.cshtml"] = new("/Account/Login", Expect.UnnamedPostHandler, HttpStatusCode.Redirect),
             ["/Pages/Account/Logout.cshtml"] = new("/Account/Logout", Expect.UnnamedPostHandler, HttpStatusCode.OK),
@@ -124,7 +126,7 @@ public sealed class DevFix027cUnmatchedHandlerHttpTests(WebAppFixture fixture)
             Assert.Null(response.Content.Headers.ContentDisposition);
             checkedUrls++;
         }
-        Assert.Equal(19 * 4, checkedUrls); // TASK-035: +1 trang /Audit (chỉ GET)
+        Assert.Equal(20 * 4, checkedUrls); // TASK-035: +1 trang /Audit (chỉ GET); TASK-045: +1 trang tem
         await using (var db = App.CreateDbContext())
             Assert.Equal((studies, records), (await db.AnalysisStudies.CountAsync(), (long)await db.ReportRecords.CountAsync()));
 

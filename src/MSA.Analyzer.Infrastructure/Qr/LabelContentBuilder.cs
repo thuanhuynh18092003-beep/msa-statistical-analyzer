@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.Unicode;
 using MSA.Analyzer.Core.Qr;
 
@@ -12,7 +11,7 @@ namespace MSA.Analyzer.Infrastructure.Qr;
 /// TASK-044 (SPEC-QR-PRINT v1.1 §4.2, QR-PASS-CRITERIA v1.2 §7.1, ADR-007 §27.1): bản chụp chữ in trên tem GR&amp;R (<c>Labels.ContentJson</c>,
 /// ≤ 2 KB, bất biến), dựng ở pha 2 (ngoài giao dịch ghi). Không đặt quy tắc làm tròn mới: tỷ lệ <c>P4</c> và số nguyên theo vi-VN như trang
 /// Kết quả GR&amp;R. Hai ngày (phân tích, phê duyệt) đổi từ UTC sang <b>giờ địa phương của máy chủ</b> (<see cref="TimeProvider.LocalTimeZone"/>),
-/// <c>dd/MM/yyyy</c>. Số tem <c>QR-yyyyMMdd-nnnn</c> không nằm trong JSON: phần đếm <c>nnnn</c> chỉ biết trong giao dịch ghi (pha 3), nên số tem
+/// <c>dd/MM/yyyy</c>, kèm nhãn múi giờ chụp lúc tạo tem (<c>timeZone</c>, TASK-045/OBS-5, ADR-007 §30.4). Số tem <c>QR-yyyyMMdd-nnnn</c> không nằm trong JSON: phần đếm <c>nnnn</c> chỉ biết trong giao dịch ghi (pha 3), nên số tem
 /// được lưu ở cột bất biến <c>Labels.DisplayNumber</c>; trang tem (TASK-045) đọc cột đó. Không có tên người, hạn hiệu lực, giá trị đo.
 /// </summary>
 public static class LabelContentBuilder
@@ -50,7 +49,8 @@ public static class LabelContentBuilder
         var approvalDate = LocalDate(approvedAt.UtcDateTime, zone);
         var content = new GrrLabelContent(
             Entities.Label.WebTemplateVersion, GrrTitle, resultText, CleanStudyCode(studyCode), RunPrefix(runId), analysisDate, approvalDate,
-            Percent(grrRatio), ndc?.ToString(Vietnamese) ?? NotAvailable, Percent(toleranceRatio));
+            Percent(grrRatio), ndc?.ToString(Vietnamese) ?? NotAvailable, Percent(toleranceRatio),
+            TimeZoneLabel(DateTime.SpecifyKind(executedAtUtc, DateTimeKind.Utc), approvedAt.UtcDateTime, zone));
         var json = JsonSerializer.Serialize(content, Json);
         if (Encoding.UTF8.GetByteCount(json) > Entities.Label.ContentMaxBytes)
             throw new InvalidOperationException("Nội dung tem vượt giới hạn 2 KB.");
@@ -81,11 +81,40 @@ public static class LabelContentBuilder
 
     private static string Percent(double? value) => value is double v && double.IsFinite(v) ? v.ToString("P4", Vietnamese) : NotAvailable;
 
-    private sealed record GrrLabelContent(
-        string TemplateVersion, string Title, string ResultText, string StudyCode, string Run, string AnalysisDate, string ApprovalDate,
-        [property: JsonPropertyName("grrPercent")] string GrrPercent, string Ndc,
-        [property: JsonPropertyName("tolerancePercent")] string TolerancePercent);
+    /// <summary>
+    /// TASK-045 (OBS-5, ADR-007 §30.4): nhãn múi giờ của hai ngày trên tem (<c>UTC+7</c>, <c>UTC+5:30</c>), theo độ lệch của giờ địa phương máy chủ
+    /// tại đúng thời điểm được hiển thị. Hai thời điểm có độ lệch khác nhau (giờ mùa hè) thì ghi cả hai, ngày phân tích trước.
+    /// </summary>
+    internal static string TimeZoneLabel(DateTime executedAtUtc, DateTime approvedAtUtc, TimeZoneInfo zone)
+    {
+        var analysis = Offset(zone.GetUtcOffset(executedAtUtc));
+        var approval = Offset(zone.GetUtcOffset(approvedAtUtc));
+        return analysis == approval ? approval : analysis + " / " + approval;
+    }
+
+    private static string Offset(TimeSpan offset) =>
+        "UTC" + (offset < TimeSpan.Zero ? "-" : "+") + offset.ToString(offset.Minutes == 0 ? "%h" : @"h\:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>TASK-045: đọc bản chụp của tem để dựng trang tem/PDF; null khi JSON hỏng hoặc thiếu trường bắt buộc.</summary>
+    public static GrrLabelContent? ReadGrr(string contentJson)
+    {
+        try
+        {
+            var content = JsonSerializer.Deserialize<GrrLabelContent>(contentJson, Json);
+            return content is { Title: not null, ResultText: not null, StudyCode: not null, Run: not null, AnalysisDate: not null, ApprovalDate: not null,
+                GrrPercent: not null, Ndc: not null, TolerancePercent: not null } ? content : null;
+        }
+        catch (JsonException) { return null; }
+    }
 }
+
+/// <summary>
+/// Chữ in trên tem GR&amp;R (<c>Labels.ContentJson</c>). <see cref="TimeZone"/> có từ TASK-045; tem tạo trước đó không có trường này (null): vẫn mở
+/// được, tem không in nhãn múi giờ (không suy đoán).
+/// </summary>
+public sealed record GrrLabelContent(
+    string TemplateVersion, string Title, string ResultText, string StudyCode, string Run, string AnalysisDate, string ApprovalDate,
+    string GrrPercent, string Ndc, string TolerancePercent, string? TimeZone = null);
 
 /// <summary>Kết quả dựng nội dung tem: chữ kết luận, JSON bản chụp, hai ngày đã định dạng.</summary>
 public sealed record LabelContent(string ResultText, string ContentJson, string AnalysisDate, string ApprovalDate);

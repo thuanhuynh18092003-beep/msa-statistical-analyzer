@@ -66,8 +66,19 @@ public static class QrRuleCodes
         ArrKappaNotAvailable, ArrFailAiagTable, ArrFailKappa, ArrConditionalDisabled, ArrMarginal, ArrPass
     ];
 
+    // TASK-045 ([SPEC] §3.3, AC-QR-23, AC-QR-41): lý do quy trình khi mở/tải tem.
+    /// <summary>Tem đã bị thu hồi.</summary>
+    public const string ProcessLabelRevoked = "QR-P-LABEL-REVOKED";
+    /// <summary>Tem đã được thay bằng tem in lại.</summary>
+    public const string ProcessLabelSuperseded = "QR-P-LABEL-SUPERSEDED";
+    /// <summary>Lần phê duyệt đã tạo tem không còn là sự kiện phê duyệt cuối của run (đã thu hồi).</summary>
+    public const string ProcessApprovalNotInForce = "QR-P-APPROVAL-REVOKED";
+    /// <summary>Theo cấu hình hiện hành kết quả chỉ đạt có điều kiện, nhưng lần phê duyệt không có lý do chấp nhận có điều kiện.</summary>
+    public const string ProcessNoConditionalReason = "QR-P-NO-COND-REASON";
+
     /// <summary>Mã quy tắc quy trình (QR-P).</summary>
-    public static readonly IReadOnlyList<string> Process = [ProcessNoExecutor];
+    public static readonly IReadOnlyList<string> Process =
+        [ProcessNoExecutor, ProcessLabelRevoked, ProcessLabelSuperseded, ProcessApprovalNotInForce, ProcessNoConditionalReason];
 
     /// <summary>
     /// TASK-044 (QS-43-5): câu lý do của <see cref="GrrToleranceAbove30"/> khi LSL/USL hợp lệ nhưng %Tolerance của Total GR&amp;R không biểu diễn
@@ -113,6 +124,10 @@ public static class QrRuleCodes
         ArrMarginal => "Ít nhất một phạm vi ở mức Marginal; cần lý do chấp nhận có điều kiện của người phê duyệt.",
         ArrPass => "Đạt: mọi phạm vi ở mức Acceptable theo bảng AIAG và Kappa đạt.",
         ProcessNoExecutor => "Lần phân tích này được tạo trước khi có đăng nhập nên không xác định được người chạy; không thể phê duyệt bốn mắt để tạo tem QR.",
+        ProcessLabelRevoked => "Tem đã bị thu hồi.",
+        ProcessLabelSuperseded => "Tem đã được thay thế bằng tem in lại; chỉ mở được tem đang hiệu lực.",
+        ProcessApprovalNotInForce => "Phê duyệt tạo ra tem này không còn hiệu lực.",
+        ProcessNoConditionalReason => "Theo cấu hình hiện hành kết quả chỉ đạt có điều kiện, nhưng lần phê duyệt không có lý do chấp nhận có điều kiện.",
         _ when code.StartsWith("CLS-", StringComparison.Ordinal) => $"Mã phân loại GR&R: {code}.",
         _ => code
     };

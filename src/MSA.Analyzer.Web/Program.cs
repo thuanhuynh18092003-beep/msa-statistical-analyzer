@@ -125,6 +125,8 @@ static (WebApplication App, DeploymentSettings Deployment, bool FileLogging) Bui
     });
     // DEV-FIX-031A: môi trường quyết định chế độ bộ canh lệnh ghi (ADR-003 §4.5.8).
     builder.Services.AddAnalyzerInfrastructure(builder.Configuration, builder.Environment.EnvironmentName);
+    // TASK-045 (AC-QR-42): module QR của tem nhỏ hơn 0,5 mm với Qr:Label:* và Qr:PublicBaseUrl hiện hành → dừng khởi động.
+    LabelPrinting.Validate(MSA.Analyzer.Infrastructure.Qr.QrOptions.FromConfiguration(builder.Configuration));
     // TASK-026: dựng tệp báo cáo cho việc phát hành phiên bản (Infrastructure không phụ thuộc tầng Web).
     builder.Services.AddSingleton<MSA.Analyzer.Infrastructure.Services.IReportDocumentRenderer, MSA.Analyzer.Web.Reporting.ReportDocumentRenderer>();
     builder.Services.AddSingleton(TimeProvider.System);
@@ -201,6 +203,9 @@ static async Task PrepareDatabaseAsync(WebApplication app)
         app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(SqliteJournalMode.LoggerCategory));
 }
 
+LabelPrinting.WarnIfTextIsSmall(app.Services.GetRequiredService<MSA.Analyzer.Infrastructure.Qr.QrOptions>(),
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(LabelPrinting.LoggerCategory));
+
 // DEV-FIX-031A (ADR-003 §4.5.7(2)): dấu vết tiến trình cạnh tệp CSDL; nhiều tiến trình cùng dùng CSDL thì log Warning (không chặn).
 // TASK-040 (ADR-003 §4.5.10, IM-D1): luôn ghi, bất kể Database:WriteGate:Enabled — MSA.Backup restore dựa vào tệp này (BUG-039).
 if (SqliteInstanceMarker.Start(app.Configuration.GetConnectionString("AnalyzerDatabase") ?? "",
@@ -239,6 +244,8 @@ app.MapAnalyzerHealthChecks().AllowAnonymous();
 // TASK-032: tệp tĩnh có trong manifest nhưng thiếu trong webroot → 404 (không 200 rỗng).
 app.MapStaticAssets().RequirePhysicalFiles(app.Environment.WebRootFileProvider,
     app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(StaticAssetGuard).FullName!)).AllowAnonymous();
+// TASK-045 (ADR-007 §30.2): stylesheet khổ giấy in của trang tem, sinh từ Qr:Label:*; cần đăng nhập (FallbackPolicy).
+app.MapLabelStylesheet();
 app.MapRazorPages().WithStaticAssets();
 
 app.Run();

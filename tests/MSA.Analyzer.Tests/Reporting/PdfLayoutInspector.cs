@@ -1,3 +1,7 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using PdfSharp.Pdf;
 using PdfSharp.Pdf.Content;
 using PdfSharp.Pdf.Content.Objects;
 using PdfSharp.Pdf.IO;
@@ -45,8 +49,10 @@ internal sealed record PdfPageLayout(int Number, double Width, double Height,
 /// Đọc vị trí chữ và hình vẽ từ luồng nội dung PDF (bộ phân tích ContentReader có sẵn trong PDFsharp).
 /// Chỉ hỗ trợ tập toán tử mà PDFsharp/MigraDoc sinh ra cho báo cáo: q/Q, cm, BT/ET, Tf, TL, Td, TD, Tm, T*,
 /// Tj, TJ, ', ", rg/g, re, m, l, c và các lệnh tô/viền.
+/// TASK-045: phông ghép (Type0, Identity-H: PDFsharp dùng cho chuỗi có ký tự ngoài WinAnsi, như chữ Việt có dấu) lưu mã glyph 2 byte; đổi sang chữ
+/// bằng bảng <c>/ToUnicode</c> của chính PDF, như trình đọc PDF làm khi chép/tìm chữ. Thiếu bảng hoặc thiếu mã → lỗi, không trả ký tự rác.
 /// </summary>
-internal static class PdfLayoutInspector
+internal static partial class PdfLayoutInspector
 {
     public static IReadOnlyList<PdfPageLayout> Read(byte[] pdf)
     {
@@ -56,14 +62,15 @@ internal static class PdfLayoutInspector
         for (var i = 0; i < document.PageCount; i++)
         {
             var page = document.Pages[i];
-            var (texts, graphics) = ReadPage(ContentReader.ReadContent(page));
+            var (texts, graphics) = ReadPage(ContentReader.ReadContent(page), ToUnicodeMaps(page));
             pages.Add(new PdfPageLayout(i + 1, page.Width.Point, page.Height.Point, texts, graphics));
         }
         return pages;
     }
 
-    private static (List<PdfTextRun>, List<PdfGraphic>) ReadPage(CSequence content)
+    private static (List<PdfTextRun>, List<PdfGraphic>) ReadPage(CSequence content, Dictionary<string, Dictionary<int, string>> fonts)
     {
+        Dictionary<int, string>? glyphs = null; // khác null: phông đang chọn là phông ghép
         var texts = new List<PdfTextRun>();
         var graphics = new List<PdfGraphic>();
         var stack = new Stack<(Matrix Ctm, double[]? Fill)>();
@@ -83,7 +90,7 @@ internal static class PdfLayoutInspector
                 case "Q": if (stack.Count > 0) (ctm, fill) = stack.Pop(); break;
                 case "cm": ctm = Matrix.From(a).Multiply(ctm); break;
                 case "BT": tm = tlm = Matrix.Identity; break;
-                case "Tf": fontSize = Number(a[1]); break;
+                case "Tf": fontSize = Number(a[1]); glyphs = fonts.GetValueOrDefault(((CName)a[0]).Name); break;
                 case "TL": leading = Number(a[0]); break;
                 case "Td": tm = tlm = Matrix.Translate(Number(a[0]), Number(a[1])).Multiply(tlm); break;
                 case "TD":
@@ -129,6 +136,9 @@ internal static class PdfLayoutInspector
                 CArray arr => string.Concat(arr.OfType<CString>().Select(x => x.Value)),
                 _ => ""
             };
+            if (glyphs is not null)
+                text = string.Concat(text.Chunk(2).Select(pair => glyphs.TryGetValue(pair[0] << 8 | pair[1], out var chars)
+                    ? chars : throw new InvalidOperationException($"/ToUnicode thiếu mã glyph {pair[0] << 8 | pair[1]:X4}.")));
             var m = tm.Multiply(ctm);
             var scale = Math.Sqrt(Math.Abs(m.A * m.D - m.B * m.C));
             texts.Add(new PdfTextRun(m.E, m.F, fontSize * scale, text));
@@ -141,6 +151,43 @@ internal static class PdfLayoutInspector
                     filled, filled ? fill : null));
             path.Clear();
         }
+    }
+
+    [GeneratedRegex(@"begin(bfchar|bfrange)\s(.*?)end\1", RegexOptions.Singleline)]
+    private static partial Regex CMapSection();
+
+    [GeneratedRegex("<([0-9A-Fa-f]+)>")]
+    private static partial Regex CMapHex();
+
+    /// <summary>Tên phông trong trang → bảng mã glyph → chữ, chỉ cho phông ghép.</summary>
+    private static Dictionary<string, Dictionary<int, string>> ToUnicodeMaps(PdfPage page)
+    {
+        var result = new Dictionary<string, Dictionary<int, string>>(StringComparer.Ordinal);
+        if (page.Elements.GetDictionary("/Resources")?.Elements.GetDictionary("/Font") is not { } fonts) return result;
+        foreach (var name in fonts.Elements.Keys)
+        {
+            var font = fonts.Elements.GetDictionary(name)!;
+            if (font.Elements.GetName("/Subtype") != "/Type0") continue;
+            var stream = font.Elements.GetDictionary("/ToUnicode")?.Stream ?? throw new InvalidOperationException($"Phông {name} không có /ToUnicode.");
+            var map = new Dictionary<int, string>();
+            foreach (Match section in CMapSection().Matches(Encoding.ASCII.GetString(stream.UnfilteredValue)))
+            {
+                var hex = CMapHex().Matches(section.Groups[2].Value).Select(m => m.Groups[1].Value).ToArray();
+                static int Code(string h) => int.Parse(h, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                static string Chars(string h) => Encoding.BigEndianUnicode.GetString(Convert.FromHexString(h));
+                if (section.Groups[1].Value == "bfchar")
+                    for (var i = 0; i + 1 < hex.Length; i += 2) map[Code(hex[i])] = Chars(hex[i + 1]);
+                else
+                    for (var i = 0; i + 2 < hex.Length; i += 3)
+                    {
+                        var first = Chars(hex[i + 2]);
+                        for (var code = Code(hex[i]); code <= Code(hex[i + 1]); code++)
+                            map[code] = first[..^1] + (char)(first[^1] + code - Code(hex[i]));
+                    }
+            }
+            result[name] = map;
+        }
+        return result;
     }
 
     private static IEnumerable<CObject> Flatten(CSequence sequence)

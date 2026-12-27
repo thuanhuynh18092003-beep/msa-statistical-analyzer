@@ -265,7 +265,8 @@ public sealed class QrApprovalServiceTests
             Assert.Equal((0.05).ToString("P4", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")), root.GetProperty("grrPercent").GetString());
             Assert.Equal("20", root.GetProperty("ndc").GetString());
             Assert.Equal("N/A", root.GetProperty("tolerancePercent").GetString());
-            Assert.Equal(10, root.EnumerateObject().Count());
+            Assert.Equal("UTC+7", root.GetProperty("timeZone").GetString()); // TASK-045 (OBS-5)
+            Assert.Equal(11, root.EnumerateObject().Count());
         }
         Assert.Contains("ĐẠT", label.ContentJson, StringComparison.Ordinal); // tiếng Việt có dấu lưu nguyên, không thoát \uXXXX
         var audit = await check.AuditEvents.Where(x => x.Action.StartsWith("Qr.") || x.Action.StartsWith("Label.")).OrderBy(x => x.Action).ToListAsync();
