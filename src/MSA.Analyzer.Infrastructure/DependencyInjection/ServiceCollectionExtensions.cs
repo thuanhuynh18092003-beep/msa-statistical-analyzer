@@ -74,6 +74,7 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<MSA.Analyzer.Infrastructure.Qr.QrApprovalService>>()));
         // TASK-045 (SPEC-QR-PRINT v1.1 §3.4, ADR-007 §29.2): mở/tải tem. Hàm dựng tem do tầng Web truyền vào.
         services.AddScoped<MSA.Analyzer.Infrastructure.Qr.LabelRenderService>();
+        services.AddScoped<MSA.Analyzer.Infrastructure.Qr.LabelLookupService>();
 
         return services;
     }

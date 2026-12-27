@@ -14,9 +14,11 @@ namespace MSA.Analyzer.Infrastructure.Qr;
 /// header <c>Host</c>.</item>
 /// <item><c>Qr:Approval:ReasonMinLength</c> (10), <c>Qr:Approval:ConditionalReasonMinLength</c> (20): số nguyên 1..<see cref="ReasonMaxLength"/>.</item>
 /// <item><c>Qr:Label:*</c> (TASK-045): <see cref="QrLabelOptions"/>, chỉ kiểm khi <c>Qr:Enabled=true</c> (ADR-007 §31).</item>
+/// <item><c>Qr:Reprint:*</c> (TASK-046): <c>ReasonMinLength</c> (10), <c>MaxPerUserPerHour</c> (10), <c>MaxPerRunPerDay</c> (3).</item>
 /// </list>
-/// Khóa con <c>Qr:Criteria:*</c> do Core kiểm (<c>QrCriteriaOptions</c>); <c>Qr:Reprint:*</c> thuộc TASK-046 (chưa đọc ở đây).
-/// Khóa lạ ở gốc <c>Qr:</c>, dưới <c>Qr:Approval:</c> hoặc (khi bật) dưới <c>Qr:Label:</c> → lỗi khởi động. Kích thước module QR kiểm ở tầng Web
+/// Khóa con <c>Qr:Criteria:*</c> do Core kiểm (<c>QrCriteriaOptions</c>).
+/// Khóa lạ ở gốc <c>Qr:</c>, dưới <c>Qr:Approval:</c>, <c>Qr:Reprint:</c> hoặc (khi bật) dưới <c>Qr:Label:</c> → lỗi khởi động, kể cả khóa lồng dưới một
+/// khóa đúng (<c>Qr:Label:MarginMm:Zzz</c>, QS-45-1). Kích thước module QR kiểm ở tầng Web
 /// (cần thư viện QR).
 /// </summary>
 public sealed record QrOptions
@@ -26,6 +28,13 @@ public sealed record QrOptions
     public const string PublicBaseUrlKey = "Qr:PublicBaseUrl";
     public const string ReasonMinLengthKey = "Qr:Approval:ReasonMinLength";
     public const string ConditionalReasonMinLengthKey = "Qr:Approval:ConditionalReasonMinLength";
+
+    public const string ReprintReasonMinLengthKey = "Qr:Reprint:ReasonMinLength";
+    public const string ReprintUserLimitKey = "Qr:Reprint:MaxPerUserPerHour";
+    public const string ReprintRunLimitKey = "Qr:Reprint:MaxPerRunPerDay";
+
+    /// <summary>Giới hạn lớn nhất cấu hình được cho số lần in lại.</summary>
+    public const int MaxReprintLimit = 1000;
 
     /// <summary>Độ dài tối đa của lý do người dùng nhập (khớp cột <c>QrApprovalEvents.Reason</c>).</summary>
     public const int ReasonMaxLength = 500;
@@ -44,6 +53,10 @@ public sealed record QrOptions
     public int ReasonMinLength { get; init; } = 10;
     public int ConditionalReasonMinLength { get; init; } = 20;
     public QrLabelOptions Label { get; init; } = new();
+    /// <summary>[SPEC] §3.5, PO-QR-22.</summary>
+    public int ReprintReasonMinLength { get; init; } = 10;
+    public int ReprintMaxPerUserPerHour { get; init; } = 10;
+    public int ReprintMaxPerRunPerDay { get; init; } = 3;
 
     public static QrOptions Disabled { get; } = new();
 
@@ -61,10 +74,10 @@ public sealed record QrOptions
             if (Subsections.Contains(child.Key, StringComparer.OrdinalIgnoreCase) && child.Value is null) continue;
             errors.Add($"Cấu hình '{Section}:{child.Key}' không được hỗ trợ (khóa lạ hoặc viết sai tên).");
         }
-        foreach (var child in configuration.GetSection("Qr:Approval").GetChildren())
-            if (!child.Key.Equals("ReasonMinLength", StringComparison.OrdinalIgnoreCase) &&
-                !child.Key.Equals("ConditionalReasonMinLength", StringComparison.OrdinalIgnoreCase))
-                errors.Add($"Cấu hình 'Qr:Approval:{child.Key}' không được hỗ trợ (khóa lạ hoặc viết sai tên).");
+        UnknownKeys(errors, section.GetSection("Enabled"), [EnabledKey]);
+        UnknownKeys(errors, section.GetSection("PublicBaseUrl"), [PublicBaseUrlKey]);
+        UnknownKeys(errors, section.GetSection("Approval"), [ReasonMinLengthKey, ConditionalReasonMinLengthKey]);
+        UnknownKeys(errors, section.GetSection("Reprint"), [ReprintReasonMinLengthKey, ReprintUserLimitKey, ReprintRunLimitKey]);
 
         var enabled = false;
         var enabledValue = configuration[EnabledKey];
@@ -72,6 +85,9 @@ public sealed record QrOptions
             errors.Add($"Cấu hình '{EnabledKey}' không hợp lệ: phải là true hoặc false.");
         var reason = Length(errors, configuration, ReasonMinLengthKey, 10);
         var conditional = Length(errors, configuration, ConditionalReasonMinLengthKey, 20);
+        var reprintReason = Length(errors, configuration, ReprintReasonMinLengthKey, 10);
+        var reprintUser = Length(errors, configuration, ReprintUserLimitKey, 10, MaxReprintLimit);
+        var reprintRun = Length(errors, configuration, ReprintRunLimitKey, 3, MaxReprintLimit);
 
         var baseUrl = "";
         var label = new QrLabelOptions();
@@ -87,16 +103,35 @@ public sealed record QrOptions
                 baseUrl = configured.Trim().TrimEnd('/');
         }
         if (errors.Count > 0) throw new InvalidOperationException(string.Join(" ", errors));
-        return new QrOptions { Enabled = enabled, PublicBaseUrl = baseUrl, ReasonMinLength = reason, ConditionalReasonMinLength = conditional, Label = label };
+        return new QrOptions
+        {
+            Enabled = enabled, PublicBaseUrl = baseUrl, ReasonMinLength = reason, ConditionalReasonMinLength = conditional, Label = label,
+            ReprintReasonMinLength = reprintReason, ReprintMaxPerUserPerHour = reprintUser, ReprintMaxPerRunPerDay = reprintRun
+        };
     }
 
-    private static int Length(List<string> errors, IConfiguration configuration, string key, int fallback)
+    /// <summary>
+    /// QS-45-1: báo mọi khóa dưới <paramref name="section"/> không thuộc <paramref name="known"/>. Khóa đúng mà lại có khóa con (viết nhầm cấp) thì
+    /// báo khóa con ở mọi độ sâu; <c>GetChildren</c> chỉ một cấp không thấy được chúng.
+    /// </summary>
+    internal static void UnknownKeys(List<string> errors, IConfigurationSection section, IReadOnlyCollection<string> known)
+    {
+        foreach (var child in section.GetChildren())
+        {
+            var nested = child.GetChildren().Any();
+            if (!known.Contains(child.Path, StringComparer.OrdinalIgnoreCase) && (child.Value is not null || !nested))
+                errors.Add($"Cấu hình '{child.Path}' không được hỗ trợ (khóa lạ hoặc viết sai tên).");
+            if (nested) UnknownKeys(errors, child, known);
+        }
+    }
+
+    private static int Length(List<string> errors, IConfiguration configuration, string key, int fallback, int max = ReasonMaxLength)
     {
         var value = configuration[key];
         if (string.IsNullOrWhiteSpace(value)) return fallback;
-        if (int.TryParse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number >= 1 && number <= ReasonMaxLength)
+        if (int.TryParse(value.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number >= 1 && number <= max)
             return number;
-        errors.Add($"Cấu hình '{key}' không hợp lệ: phải là số nguyên từ 1 đến {ReasonMaxLength}.");
+        errors.Add($"Cấu hình '{key}' không hợp lệ: phải là số nguyên từ 1 đến {max}.");
         return fallback;
     }
 

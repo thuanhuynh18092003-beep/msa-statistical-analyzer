@@ -222,3 +222,20 @@ a { text-decoration: none; }
 
 /* TASK-035: bảng nhật ký kiểm toán; chi tiết JSON xuống dòng trong ô. */
 .audit-table .audit-details { display: inline-block; max-width: 28rem; white-space: pre-wrap; word-break: break-all; }
+
+/* TASK-046 (QS-45-5): bảng tem QR. Dưới 1200 px mỗi tem là một thẻ dọc (tên cột lấy từ data-label), nên nút luôn nhìn thấy, không cuộn ngang. */
+.qr-cards tbody td { padding: 11px 12px; overflow-wrap: anywhere; }
+.qr-cards thead th { padding: 11px 12px; }
+.qr-action > summary { display: inline-block; list-style: none; }
+.qr-action > summary::-webkit-details-marker { display: none; }
+.qr-action[open] { flex: 1 1 100%; max-width: 34rem; }
+@media (max-width: 1199.98px) {
+  .qr-cards, .qr-cards tbody, .qr-cards tr, .qr-cards td { display: block; width: 100%; }
+  .qr-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .qr-cards tbody tr { margin-bottom: 12px; padding: 6px 0; border: 1px solid var(--line); border-radius: 10px; }
+  .qr-cards tbody td { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 8px; padding: 6px 12px; border: 0; }
+  .qr-cards tbody td::before { content: attr(data-label); color: #778595; font-size: .7rem; font-weight: 700; }
+}
+@media (max-width: 575.98px) {
+  .qr-cards tbody td[data-label="Thao tác"] { grid-template-columns: minmax(0, 1fr); }
+}

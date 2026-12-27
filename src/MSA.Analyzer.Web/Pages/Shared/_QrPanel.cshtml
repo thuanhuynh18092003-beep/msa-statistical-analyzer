@@ -1,6 +1,6 @@
 @using MSA.Analyzer.Infrastructure.Qr
 @model QrPanelBlock
-@* TASK-044 (SPEC-QR-PRINT v1.1 §5): khối "Tem QR" tối thiểu. Không hiện mã QR ở đây: mã QR chỉ có trên trang tem và PDF (TASK-045). Không có script/style nội tuyến (ADR-005). *@
+@* TASK-044 (SPEC-QR-PRINT v1.1 §5): khối "Tem QR". Không hiện mã QR ở đây: mã QR chỉ có trên trang tem và PDF (TASK-045). In lại/thu hồi (TASK-046) nằm trong <details>, dùng được không cần JavaScript. Không có script/style nội tuyến (ADR-005). *@
 @{
     var panel = Model.Panel;
     var routeRun = panel.RunId;
@@ -79,41 +79,92 @@
             {
                 <p class="text-muted small mb-0" id="qr-four-eyes">Bạn là người chạy phân tích hoặc người đề nghị nên không phê duyệt hay từ chối được đề nghị này (bốn mắt).</p>
             }
+            @if (Model.ShowRevokeApproval)
+            {
+                var entered = Model.Entered(QrLabelAction.RevokeApproval, null);
+                <details class="qr-action" id="qr-revoke-approval" open="@entered">
+                    <summary class="btn btn-outline-danger">Thu hồi phê duyệt</summary>
+                    <form method="post" asp-page-handler="QrRevokeApproval" asp-route-studyId="@panel.StudyId" asp-route-resultId="@routeRun" class="mt-2" id="qr-revoke-approval-form">
+                        <input type="hidden" name="expectedSequence" value="@panel.LastSequence" />
+                        <p class="small mb-2">Thu hồi phê duyệt sẽ thu hồi luôn mọi tem của lần phê duyệt này. Muốn có tem lại phải đề nghị và phê duyệt từ đầu.</p>
+                        <label class="form-label" for="qr-revoke-approval-reason">Lý do thu hồi phê duyệt (ít nhất @panel.ReasonMinLength ký tự)</label>
+                        <textarea class="form-control mb-2" id="qr-revoke-approval-reason" name="reason" rows="2" maxlength="@QrOptions.ReasonMaxLength" required>@Model.EnteredText(QrLabelAction.RevokeApproval, null)</textarea>
+                        <button type="submit" class="btn btn-danger">Xác nhận thu hồi phê duyệt</button>
+                    </form>
+                </details>
+            }
         </div>
 
         <h3 class="h6 mt-3">Tem đã tạo</h3>
+        @if (Model.NoLiveLabel)
+        {
+            <p class="alert alert-warning py-2" id="qr-no-live-label">Không còn tem nào hiệu lực. Để có tem mới, Người phê duyệt thu hồi phê duyệt, rồi đề nghị và phê duyệt lại.</p>
+        }
         @if (panel.Labels.Count == 0)
         {
             <p class="text-muted mb-0" id="qr-labels-empty">Chưa có tem nào cho lần phân tích này.</p>
         }
         else
         {
-            <div class="table-responsive">
-                <table class="table app-table align-middle mb-0" id="qr-labels">
-                    <thead><tr><th scope="col">Số tem</th><th scope="col">Kết luận</th><th scope="col">Thời điểm tạo</th><th scope="col">Trạng thái</th>@if (Model.CanPrint) { <th scope="col">Thao tác</th> }</tr></thead>
-                    <tbody>
-                    @foreach (var label in panel.Labels)
-                    {
-                        <tr data-label-id="@label.Id">
-                            <td class="fw-semibold">@label.DisplayNumber</td><td>@label.ResultText</td><td class="text-nowrap">@DisplayFormat.UtcTimestampWithZone(label.CreatedAtUtc)</td><td>@label.StatusText</td>
-                            @if (Model.CanPrint)
-                            {
-                                <td>
-                                    @if (Model.ShowPrint(label))
-                                    {
-                                        <form method="post" asp-page="/Labels/Label" asp-route-labelId="@label.Id" class="d-flex flex-wrap gap-2">
-                                            <button type="submit" class="btn btn-sm btn-primary" asp-page="/Labels/Label" asp-page-handler="Open" asp-route-labelId="@label.Id">Mở tem</button>
-                                            <button type="submit" class="btn btn-sm btn-outline-primary" asp-page="/Labels/Label" asp-page-handler="PdfLabel" asp-route-labelId="@label.Id">Tải PDF khổ tem</button>
-                                            <button type="submit" class="btn btn-sm btn-outline-primary" asp-page="/Labels/Label" asp-page-handler="PdfA4" asp-route-labelId="@label.Id">Tải PDF A4</button>
+            <table class="table app-table qr-cards align-middle mb-0" id="qr-labels">
+                <thead><tr><th scope="col">Số tem</th><th scope="col">Kết luận</th><th scope="col">Thời điểm tạo</th><th scope="col">Trạng thái</th><th scope="col">Mở/tải</th>@if (Model.ShowActions) { <th scope="col">Thao tác</th> }</tr></thead>
+                <tbody>
+                @foreach (var label in panel.Labels)
+                {
+                    <tr data-label-id="@label.Id">
+                        <td data-label="Số tem" class="fw-semibold">@label.DisplayNumber</td>
+                        <td data-label="Kết luận">@label.ResultText</td>
+                        <td data-label="Thời điểm tạo">@DisplayFormat.UtcTimestampWithZone(label.CreatedAtUtc)</td>
+                        <td data-label="Trạng thái" class="text-break">@QrPanelBlock.LabelStatus(label)</td>
+                        <td data-label="Mở/tải" class="qr-renders">@QrPanelBlock.RenderText(label.Renders)</td>
+                        @if (Model.ShowActions)
+                        {
+                            <td data-label="Thao tác">
+                                <div class="d-flex flex-wrap gap-2 align-items-start">
+                                @if (Model.ShowPrint(label))
+                                {
+                                    <form method="post" asp-page="/Labels/Label" asp-route-labelId="@label.Id" class="d-flex flex-wrap gap-2">
+                                        <button type="submit" class="btn btn-sm btn-primary" asp-page="/Labels/Label" asp-page-handler="Open" asp-route-labelId="@label.Id">Mở tem</button>
+                                        <button type="submit" class="btn btn-sm btn-outline-primary" asp-page="/Labels/Label" asp-page-handler="PdfLabel" asp-route-labelId="@label.Id">Tải PDF khổ tem</button>
+                                        <button type="submit" class="btn btn-sm btn-outline-primary" asp-page="/Labels/Label" asp-page-handler="PdfA4" asp-route-labelId="@label.Id">Tải PDF A4</button>
+                                    </form>
+                                }
+                                else if (Model.NotOpenableText(label) is { } blocked)
+                                {
+                                    <p class="small text-muted mb-0 qr-not-openable">@blocked</p>
+                                }
+                                @if (Model.ShowReprint(label))
+                                {
+                                    <details class="qr-action qr-reprint" open="@Model.Entered(QrLabelAction.Reprint, label.Id)">
+                                        <summary class="btn btn-sm btn-outline-secondary">In lại</summary>
+                                        <form method="post" asp-page-handler="QrReprint" asp-route-studyId="@panel.StudyId" asp-route-resultId="@routeRun" class="mt-2">
+                                            <input type="hidden" name="labelId" value="@label.Id" />
+                                            <p class="small mb-2">Tạo tem mới có mã mới; tem này thành "Đã thay thế" và phải gỡ. Chỉ cần in thêm bản của tem này thì dùng Mở tem.</p>
+                                            <label class="form-label" for="qr-reprint-@label.Id">Lý do in lại (ít nhất @panel.ReprintReasonMinLength ký tự)</label>
+                                            <textarea class="form-control mb-2" id="qr-reprint-@label.Id" name="reason" rows="2" maxlength="@QrOptions.ReasonMaxLength" required>@Model.EnteredText(QrLabelAction.Reprint, label.Id)</textarea>
+                                            <button type="submit" class="btn btn-sm btn-primary">Tạo tem thay thế</button>
                                         </form>
-                                    }
-                                </td>
-                            }
-                        </tr>
-                    }
-                    </tbody>
-                </table>
-            </div>
+                                    </details>
+                                }
+                                @if (Model.ShowRevoke(label))
+                                {
+                                    <details class="qr-action qr-revoke" open="@Model.Entered(QrLabelAction.Revoke, label.Id)">
+                                        <summary class="btn btn-sm btn-outline-danger">Thu hồi tem</summary>
+                                        <form method="post" asp-page-handler="QrRevokeLabel" asp-route-studyId="@panel.StudyId" asp-route-resultId="@routeRun" class="mt-2">
+                                            <input type="hidden" name="labelId" value="@label.Id" />
+                                            <label class="form-label" for="qr-revoke-@label.Id">Lý do thu hồi tem (ít nhất @panel.ReasonMinLength ký tự)</label>
+                                            <textarea class="form-control mb-2" id="qr-revoke-@label.Id" name="reason" rows="2" maxlength="@QrOptions.ReasonMaxLength" required>@Model.EnteredText(QrLabelAction.Revoke, label.Id)</textarea>
+                                            <button type="submit" class="btn btn-sm btn-danger">Xác nhận thu hồi tem</button>
+                                        </form>
+                                    </details>
+                                }
+                                </div>
+                            </td>
+                        }
+                    </tr>
+                }
+                </tbody>
+            </table>
         }
     </div>
 </section>

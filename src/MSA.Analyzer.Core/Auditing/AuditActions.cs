@@ -41,10 +41,16 @@ public static class AuditActions
     public const string QrApprovalWithdraw = "Qr.ApprovalWithdraw";
     public const string QrApprove = "Qr.Approve";
     public const string QrReject = "Qr.Reject";
+    /// <summary>TASK-046 (SPEC-QR-PRINT v1.1 §3.6, §7): thu hồi phê duyệt, kèm mọi tem của lần phê duyệt đó.</summary>
+    public const string QrApprovalRevoke = "Qr.ApprovalRevoke";
     /// <summary>TASK-044: tạo tem (cùng giao dịch với <see cref="QrApprove"/>; in lại ở TASK-046). Mã tem chỉ ghi ở sự kiện này.</summary>
     public const string LabelCreate = "Label.Create";
     /// <summary>TASK-045 (SPEC-QR-PRINT v1.1 §7): mỗi lần mở trang tem hoặc tải PDF tem.</summary>
     public const string LabelRender = "Label.Render";
+    /// <summary>TASK-046 (§3.5): in lại, tem mới thay tem cũ (cùng giao dịch với <see cref="LabelCreate"/>).</summary>
+    public const string LabelReprint = "Label.Reprint";
+    /// <summary>TASK-046 (§3.6): thu hồi một tem.</summary>
+    public const string LabelRevoke = "Label.Revoke";
 
     /// <summary>Mọi mã hành động, theo thứ tự hiển thị trong bộ lọc.</summary>
     public static readonly IReadOnlyList<string> All =
@@ -54,7 +60,8 @@ public static class AuditActions
         AuthLogin, AuthLoginFailed, AuthLockout, AuthLogout, AuthPasswordChange, AuthPasswordChangeFailed,
         UserCreate, UserEdit, UserRoleChange, UserResetPassword, UserLock, UserReactivate, UserUnlock,
         AccessDenied, SystemAuthEnabled,
-        QrApprovalRequest, QrApprovalWithdraw, QrApprove, QrReject, LabelCreate, LabelRender
+        QrApprovalRequest, QrApprovalWithdraw, QrApprove, QrReject, QrApprovalRevoke, LabelCreate, LabelRender,
+        LabelReprint, LabelRevoke
     ];
 
     public static bool IsKnown(string? action) => action is not null && All.Contains(action, StringComparer.Ordinal);
@@ -100,8 +107,11 @@ public static class AuditActions
         QrApprovalWithdraw => "Rút đề nghị phê duyệt tem QR",
         QrApprove => "Phê duyệt tem QR",
         QrReject => "Từ chối đề nghị tem QR",
+        QrApprovalRevoke => "Thu hồi phê duyệt tem QR",
         LabelCreate => "Tạo tem QR",
         LabelRender => "Mở hoặc tải tem QR",
+        LabelReprint => "In lại tem QR (tem mới)",
+        LabelRevoke => "Thu hồi tem QR",
         _ => action
     };
 }

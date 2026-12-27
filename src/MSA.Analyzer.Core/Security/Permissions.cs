@@ -18,7 +18,7 @@ public static class Permissions
     public const string ResultApprove = "result.approve";
     /// <summary>Tương lai (ADR-007). Chưa có handler dùng.</summary>
     public const string QrPrint = "qr.print";
-    /// <summary>TASK-043 (SPEC-QR-PRINT v1.1 §2, PO-QR-23): thu hồi tem, thu hồi phê duyệt. Chỉ Approver. Chưa có handler dùng (TASK-046).</summary>
+    /// <summary>TASK-043 (SPEC-QR-PRINT v1.1 §2, PO-QR-23): thu hồi tem, thu hồi phê duyệt. Chỉ Approver. Handler: trang Kết quả GR&amp;R (TASK-046).</summary>
     public const string QrRevoke = "qr.revoke";
     public const string UserManage = "user.manage";
     /// <summary>Xem nhật ký kiểm toán: trang <c>/Audit</c> và thẻ Lịch sử thao tác của Study (TASK-035).</summary>
