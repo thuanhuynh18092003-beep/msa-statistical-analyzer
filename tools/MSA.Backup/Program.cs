@@ -57,23 +57,23 @@ namespace MSA.Backup
             catch (UsageException e) { return UsageError(error, e.Message); }
             catch (UnauthorizedAccessException e)
             {
-                error.WriteLine($"LỖI: Tài khoản đang chạy công cụ không có quyền truy cập tệp/thư mục khi chạy lệnh {command} ({e.Message}). " +
-                                "Cấp quyền Modify cho tài khoản này trên thư mục CSDL và thư mục sao lưu (backup-restore.md §2) rồi chạy lại.");
+                error.WriteLine(OneLine($"LỖI: Tài khoản đang chạy công cụ không có quyền truy cập tệp/thư mục khi chạy lệnh {command} ({e.Message}). " +
+                                "Cấp quyền Modify cho tài khoản này trên thư mục CSDL và thư mục sao lưu (backup-restore.md §2) rồi chạy lại."));
                 return Failed;
             }
             catch (IOException e)
             {
-                error.WriteLine($"LỖI: Lỗi đọc/ghi tệp khi chạy lệnh {command} ({e.GetType().Name}: {e.Message}). " +
-                                "Kiểm đường dẫn, dung lượng ổ đĩa và tệp đang bị mở rồi chạy lại.");
+                error.WriteLine(OneLine($"LỖI: Lỗi đọc/ghi tệp khi chạy lệnh {command} ({e.GetType().Name}: {e.Message}). " +
+                                "Kiểm đường dẫn, dung lượng ổ đĩa và tệp đang bị mở rồi chạy lại."));
                 return Failed;
             }
             catch (Exception e)
             {
                 // DEV-FIX-040A (BUG-043): không để ngoại lệ thoát ra (stack trace tiếng Anh, mã 0xE0434352). Khôi phục: mọi lỗi sau khi đã chuyển tệp
                 // đã được SqliteBackupTool.Restore hoàn tác và trả về kết quả; tới đây là lỗi trước khi đụng tới CSDL đích hoặc lỗi của sao lưu/kiểm tra.
-                error.WriteLine($"LỖI: Lỗi không mong đợi khi chạy lệnh {command} ({e.GetType().Name}: {e.Message}). " +
+                error.WriteLine(OneLine($"LỖI: Lỗi không mong đợi khi chạy lệnh {command} ({e.GetType().Name}: {e.Message}). " +
                                 "Kiểm thư mục CSDL (không còn tệp .restoring; có thư mục _before_restore_* hay không) theo backup-restore.md §5 " +
-                                "trước khi khởi động ứng dụng, rồi báo lại lỗi này kèm thông điệp trên.");
+                                "trước khi khởi động ứng dụng, rồi báo lại lỗi này kèm thông điệp trên."));
                 return Failed;
             }
         }
@@ -90,7 +90,7 @@ namespace MSA.Backup
                 options.ContainsKey("checkpoint"));
             if (!result.Success)
             {
-                error.WriteLine($"LỖI: {result.Error}");
+                error.WriteLine(OneLine($"LỖI: {result.Error}"));
                 return result.Verification is null ? Failed : Invalid;
             }
             output.WriteLine($"Đã sao lưu: {result.FilePath}");
@@ -99,7 +99,7 @@ namespace MSA.Backup
             output.WriteLine($"Kiểm tra: {SqliteBackupTool.Describe(result.Verification!)}");
             foreach (var pruned in result.Pruned) output.WriteLine($"Đã xóa bản cũ: {pruned}");
             if (result.Checkpoint is { } c) output.WriteLine($"Checkpoint: busy={c.Busy}, log={c.LogFrames}, checkpointed={c.CheckpointedFrames}");
-            if (result.Warning is not null) error.WriteLine(result.Warning);
+            if (result.Warning is not null) error.WriteLine(OneLine(result.Warning));
             return Ok;
         }
 
@@ -109,7 +109,7 @@ namespace MSA.Backup
             var file = Required(options, "file");
             if (!File.Exists(file))
             {
-                error.WriteLine($"LỖI: Không thấy tệp: {Path.GetFullPath(file)}");
+                error.WriteLine(OneLine($"LỖI: Không thấy tệp: {Path.GetFullPath(file)}"));
                 return Failed;
             }
             var result = SqliteBackupTool.Verify(file);
@@ -127,10 +127,10 @@ namespace MSA.Backup
                 throw new UsageException($"--{SqliteBackupTool.AllowMissingShaOption} không nhận giá trị.");
             var result = SqliteBackupTool.Restore(Required(options, "backup"), Required(options, "database"),
                 allowMissingSha256: options.ContainsKey(SqliteBackupTool.AllowMissingShaOption));
-            if (result.Warning is not null) error.WriteLine(result.Warning);
+            if (result.Warning is not null) error.WriteLine(OneLine(result.Warning));
             if (!result.Success)
             {
-                error.WriteLine($"LỖI: {result.Error}");
+                error.WriteLine(OneLine($"LỖI: {result.Error}"));
                 return result.Verification is { IsValid: false } ? Invalid : Failed;
             }
             output.WriteLine($"Đã khôi phục vào: {Path.GetFullPath(options["database"]!)}");
@@ -180,9 +180,16 @@ namespace MSA.Backup
 
         private static int UsageError(TextWriter error, string message)
         {
-            error.WriteLine($"LỖI: {message}");
+            error.WriteLine(OneLine($"LỖI: {message}"));
             error.WriteLine("Chạy 'MSA.Backup --help' để xem cách dùng.");
             return Usage;
         }
+
+        /// <summary>
+        /// DEV-FIX-076 (QS-073-5, ADR-004 §4.7 mục 5 và 12(c)): mỗi thông điệp lỗi/cảnh báo là một dòng trên stderr — ký tự xuống dòng trong
+        /// <c>e.Message</c> hay đường dẫn (ví dụ tên thư mục có xuống dòng) được thay bằng dấu cách, để log của Task Scheduler đọc được.
+        /// </summary>
+        internal static string OneLine(string text) =>
+            text.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\r', ' ').Replace('\n', ' ');
     }
 }

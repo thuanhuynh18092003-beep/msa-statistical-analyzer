@@ -355,23 +355,34 @@ public sealed class DevFix034aHttpTests
         var html = await engineer.GetStringAsync($"/GRR/{id}/Worksheet");
         FormUrlEncodedContent Form() => new([new("__RequestVerificationToken", WebAppProcess.Antiforgery(html)),
             new("Token", WebAppProcess.StudyToken(html)), new("DatasetVersion", "0")]);
-        using (var held = await HeldRequest.OpenAsync(app, $"/GRR/{id}/Worksheet?handler=Analyze&handler=Analyze", await app.CookieHeaderAsync(TestUser.Engineer),
-                   "application/x-www-form-urlencoded", 2048, "Token="))
+        var cookie = await app.CookieHeaderAsync(TestUser.Engineer);
+        // DEV-FIX-076 (BUG-080): yêu cầu giữ chỗ (handler lặp) đã lấy chỗ khi lượt dò "?handler=Analyze" nhận 429 của giới hạn đồng thời — tín hiệu của
+        // máy chủ thay cho Task.Delay(500), vốn không đủ khi thread pool của tiến trình web bị chiếm.
+        using (var held = await ConcurrencyLimitProbe.HoldAsync(() => HeldRequest.OpenAsync(app, $"/GRR/{id}/Worksheet?handler=Analyze&handler=Analyze", cookie,
+                   "application/x-www-form-urlencoded", 2048, "Token="), () => engineer.PostAsync($"/GRR/{id}/Worksheet?handler=Analyze", Form())))
         {
-            await Task.Delay(500);
             Assert.False(held.HasResponse, "Lượt phân tích đang giữ chưa được có phản hồi.");
             foreach (var url in new[] { "?handler=Analyze&handler=Save", "?handler=Analyze", "?handler=analyze&handler=analyze" })
                 using (var blocked = await engineer.PostAsync($"/GRR/{id}/Worksheet{url}", Form()))
                     Assert.True(blocked.StatusCode == HttpStatusCode.TooManyRequests, $"{url}: {(int)blocked.StatusCode}");
         }
-        await Task.Delay(500);
-        using var again = await engineer.PostAsync($"/GRR/{id}/Worksheet?handler=Analyze&handler=Analyze", Form());
+        using var again = await ConcurrencyLimitProbe.UntilNotLimitedAsync(() => engineer.PostAsync($"/GRR/{id}/Worksheet?handler=Analyze&handler=Analyze", Form()));
         Assert.NotEqual(HttpStatusCode.TooManyRequests, again.StatusCode);
     }
 
     /// <summary>BUG-046: người thiếu quyền handler đích gửi thân 9 MiB với handler lặp nhận 403 ngay (&lt; 1 s), thân không bị đọc bỏ (không có [2701]).</summary>
+    /// <remarks>DEV-FIX-076 (BUG-080): "trước khi đọc thân" không dựa vào đồng hồ — máy khách chỉ gửi 16 KiB của thân 9 MiB rồi giữ phần còn lại, nên 403
+    /// chỉ có được khi máy chủ quyết định mà không chờ thân (xem <see cref="AuthFlowHttpTests.Upload9MiB_WithoutPermission_RejectedBeforeBodyIsRead"/>).
+    /// Ngưỡng &lt; 1 s ở <see cref="DuplicateHandler_WithoutPermission_403WithinOneSecond"/> (nhóm hiệu năng).</remarks>
     [Fact]
-    public async Task DuplicateHandler_WithoutPermission_403BeforeBodyIsRead()
+    public Task DuplicateHandler_WithoutPermission_403BeforeBodyIsRead() => DuplicateHandlerWithoutPermissionAsync(measure: false);
+
+    /// <summary>DEV-FIX-076 (BUG-080): ngưỡng &lt; 1 s (ADR-002 §9 mục 4) của cùng kịch bản — nhóm hiệu năng, không chạy ở lượt dưới tải.</summary>
+    [Trait(TestCategories.Name, TestCategories.Performance)]
+    [Fact]
+    public Task DuplicateHandler_WithoutPermission_403WithinOneSecond() => DuplicateHandlerWithoutPermissionAsync(measure: true);
+
+    private static async Task DuplicateHandlerWithoutPermissionAsync(bool measure)
     {
         await using var app = await WebAppProcess.StartAsync();
         var grr = await DevFix027bHttpTests.CreateGrrStudyAsync(app);
@@ -394,7 +405,7 @@ public sealed class DevFix034aHttpTests
                 9 * 1024 * 1024, extraHeaders: header);
             watch.Stop();
             Assert.True(text.StartsWith("HTTP/1.1 403", StringComparison.Ordinal), $"{who} {path}: {text[..Math.Min(text.Length, 200)]}");
-            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"{who} {path}: {watch.Elapsed}");
+            if (measure) Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"{who} {path}: {watch.Elapsed}");
         }
         await Task.Delay(300);
         Assert.DoesNotContain("[2701]", app.Log);

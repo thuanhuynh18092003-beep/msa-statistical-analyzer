@@ -408,6 +408,8 @@ public sealed partial class Task030HttpTests(WebAppFixture fixture, ITestOutputH
 
     // ---------- Hiệu năng GET Worksheet ở cấu hình tối đa (AC-10, N2 ≤ 3 s) ----------
 
+    /// <summary>DEV-FIX-076 (BUG-080): ngưỡng N2 là yêu cầu hiệu năng (không nới) — nhóm <see cref="Hosting.TestCategories.Performance"/>, không chạy ở lượt dưới tải.</summary>
+    [Trait(Hosting.TestCategories.Name, Hosting.TestCategories.Performance)]
     [Theory]
     [InlineData(500, 10, 2)]  // B06
     [InlineData(50, 100, 2)]  // B07
