@@ -32,7 +32,7 @@ public static class RecomputeStatusCommand
 
     /// <param name="runningInstance">Kiểm ứng dụng còn chạy (R2-8); mặc định <see cref="SqliteInstanceMarker.RunningInstance(string, TimeProvider?)"/>.</param>
     public static async Task<int> RunAsync(IServiceProvider services, string connectionString, string[] args, TextReader input,
-        TextWriter output, TextWriter error, Func<string, string?>? runningInstance = null)
+        TextWriter output, TextWriter error, Func<string, string?>? runningInstance = null, Func<string, string?>? environment = null)
     {
         // DEV-FIX-039A (BUG-054): cùng bộ tách đối số với Program.cs (host chỉ nhận tham số cấu hình đã tách khỏi cờ của lệnh).
         var parsed = CommandLineArguments.Parse(args);
@@ -114,8 +114,10 @@ public static class RecomputeStatusCommand
         }
         catch (Exception e)
         {
-            // ADR-004 §4.7: câu chính tiếng Việt, chi tiết .NET trong ngoặc, một dòng.
-            error.WriteLine($"Không tính lại được trạng thái Study ({LogText.Escape(e.Message)}).");
+            // ADR-004 §4.7: câu chính tiếng Việt, chi tiết .NET trong ngoặc, một dòng. DEV-FIX-073 (mục 7): chi tiết qua cùng bộ che với thông điệp
+            // cấu hình (giá trị dòng lệnh, biến môi trường, mật khẩu trong chuỗi kết nối không xuất hiện); vẫn thoát ký tự điều khiển như trước.
+            error.WriteLine(LogText.Escape(CommandHostFailure.DescribeUnexpected("Không tính lại được trạng thái Study", e, parsed,
+                environment ?? Environment.GetEnvironmentVariable, connectionString)));
             return 1;
         }
     }

@@ -75,6 +75,26 @@ public static partial class CommandHostFailure
     }
 
     /// <summary>
+    /// DEV-FIX-073 (ADR-004 §4.7 mục 7, 12(b)): lỗi không lường trước (mã 1) của lệnh một lần — câu chính tiếng Việt giữ nguyên, rồi
+    /// <c>(Chi tiết: &lt;Kiểu&gt;: &lt;e.Message đã che&gt;)</c>, một dòng. Chi tiết đi qua cùng bộ che với thông điệp cấu hình (<see cref="Mask"/>):
+    /// giá trị dòng lệnh, giá trị biến môi trường của khóa được chấp nhận, <c>MSA_ADMIN_PASSWORD</c>, mật khẩu trong chuỗi kết nối, cùng
+    /// <paramref name="extraSecrets"/> (mật khẩu đã đọc, chuỗi kết nối thật của lệnh — kể cả từ appsettings) không xuất hiện.
+    /// </summary>
+    /// <param name="sentence">Câu chính tiếng Việt (không có dấu chấm cuối).</param>
+    public static string DescribeUnexpected(string sentence, Exception exception, ParsedCommandLine parsed, Func<string, string?> environment,
+        params string?[] extraSecrets)
+    {
+        var secrets = Secrets(parsed, environment);
+        foreach (var value in extraSecrets)
+        {
+            if (string.IsNullOrEmpty(value)) continue;
+            secrets.Add(value);
+            if (ConnectionPassword(value) is { Length: > 0 } connectionPassword) secrets.Add(connectionPassword);
+        }
+        return OneLine($"{sentence} (Chi tiết: {exception.GetType().Name}: {Mask(exception.Message ?? "", secrets)}).");
+    }
+
+    /// <summary>
     /// Che giá trị theo vị trí (xem mô tả lớp). <paramref name="secrets"/>: giá trị đã biết (dòng lệnh, biến môi trường, mật khẩu) để thay chuỗi con
     /// ở phần ngoài nháy của chi tiết .NET; giá trị ngắn hơn 4 ký tự không thay chuỗi con (để không làm hỏng số trong câu, ví dụ "tối đa 1000").
     /// </summary>

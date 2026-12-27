@@ -184,7 +184,8 @@ SqliteJournalMode.EnsureWal(app.Configuration.GetConnectionString("AnalyzerDatab
 
 // TASK-034 (ADR-002 §4.5): lệnh một lần tạo tài khoản Quản trị; chạy xong thì thoát, không mở cổng HTTP.
 if (adminRequest is not null)
-    return await AdminCommand.ExecuteAsync(app.Services, adminRequest, Console.Out, Console.Error);
+    return await AdminCommand.ExecuteAsync(app.Services, adminRequest, Console.Out, Console.Error, args, Environment.GetEnvironmentVariable,
+        app.Configuration.GetConnectionString("AnalyzerDatabase")); // DEV-FIX-073 (ADR-004 §4.7 mục 7): để che chi tiết lỗi mã 1
 
 // DEV-FIX-031A (ADR-003 §4.5.7(2)): dấu vết tiến trình cạnh tệp CSDL; nhiều tiến trình cùng dùng CSDL thì log Warning (không chặn).
 // TASK-040 (ADR-003 §4.5.10, IM-D1): luôn ghi, bất kể Database:WriteGate:Enabled — MSA.Backup restore dựa vào tệp này (BUG-039).
