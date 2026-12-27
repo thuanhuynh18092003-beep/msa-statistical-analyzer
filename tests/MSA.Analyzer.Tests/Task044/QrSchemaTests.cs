@@ -385,6 +385,62 @@ public sealed class QrSchemaTests
     }
 
     /// <summary>
+    /// AC-QR-13 "trùng rowid kể cả 0/âm": dòng có rowid 0 hoặc âm (chèn ngoài ứng dụng) không bị REPLACE/INSERT OR REPLACE theo rowid đó thay thế,
+    /// trên cả năm bảng và cả bốn tổ hợp PRAGMA.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ZeroAndNegativeRowids_CannotBeReplaced(bool recursiveTriggers, bool foreignKeys)
+    {
+        await using var database = await GateDb.CreateAsync();
+        await using var connection = new SqliteConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        var s = await SeedAsync(database, connection);
+        await ReportGuard.SetPragmasAsync(connection, recursiveTriggers, foreignKeys);
+        var count = 0;
+        foreach (var target in s.All)
+        {
+            var columns = await ReportGuard.ColumnsAsync(connection, target.Table);
+            var where = $"\"Id\" = {ReportGuard.Lit(target.Id)}";
+            foreach (var rowid in new[] { "0", "-5" })
+            {
+                // Dòng mới (Id mới, khóa duy nhất mới) với rowid 0/âm: chỉ là chèn thêm, được phép.
+                var setup = With(FreshUniques(target.Table, s), ("Id", ReportGuard.Lit(ReportGuard.NewId())));
+                if (target.Table == "QrApprovalEvents") setup["Sequence"] = rowid == "0" ? "\"Sequence\" + 1000" : "\"Sequence\" + 1500";
+                if (target.Table == "Labels")
+                {
+                    setup["LookupCode"] = ReportGuard.Lit(new string(rowid == "0" ? 'H' : 'J', 26));
+                    if (rowid != "0") setup["SupersedesLabelId"] = ReportGuard.Lit(target.OtherId); // tem 2 chưa bị thay thế
+                }
+                Assert.Equal(1, await Task026Data.ExecuteAsync(connection, ReportGuard.Copy("INSERT", target.Table, columns, where, setup, rowid)));
+                var before = await AllTablesAsync(connection);
+                foreach (var verb in new[] { "REPLACE", "INSERT OR REPLACE", "INSERT OR IGNORE", "INSERT" })
+                {
+                    var fresh = With(FreshUniques(target.Table, s), ("Id", ReportGuard.Lit(ReportGuard.NewId())));
+                    if (target.Table == "QrApprovalEvents") fresh["Sequence"] = "\"Sequence\" + 2000";
+                    if (target.Table == "Labels")
+                    {
+                        // Chỉ trùng rowid: mã mới, tem đầu của một sự kiện chưa có tem.
+                        fresh["LookupCode"] = ReportGuard.Lit(new string('G', 26));
+                        fresh["ApprovalEventId"] = ReportGuard.Lit(s.ArrEventId);
+                    }
+                    if (target.Table == "LabelRevocations") continue; // LabelId duy nhất đã dùng hết cho dòng 0/âm; trùng rowid kiểm ở ma trận chính
+                    var sql = ReportGuard.Copy(verb, target.Table, columns, where, fresh, rowid);
+                    var error = await Assert.ThrowsAsync<SqliteException>(() => Task026Data.ExecuteAsync(connection, sql));
+                    Assert.True(error.SqliteErrorCode == 19 && error.Message.Contains(QrLabelTriggers.Message, StringComparison.Ordinal), $"{target.Table} {verb} rowid {rowid}: {error.Message}");
+                    AssertSameTables(before, await AllTablesAsync(connection), $"{target.Table} {verb} rowid {rowid}");
+                    count++;
+                }
+                if (target.Table == "LabelRevocations") break;
+            }
+        }
+        Assert.Equal(4 * 4 * 2, count);
+    }
+
+    /// <summary>
     /// Nâng cấp từ CSDL ở trạng thái <c>8b7cc70</c> (migration cuối <c>AnalysisStudyDeleteAndKeyGuard</c>, 20 trigger) có dữ liệu: migration chờ duy
     /// nhất là <c>AddQrLabels</c>; mọi bảng cũ giữ nguyên byte (cả rowid, kiểu lưu); năm bảng mới rỗng; đủ 35 trigger; integrity/foreign key đạt.
     /// Down (bản sao) về TASK-042: đúng 20 trigger, không còn bảng tem, dữ liệu cũ giữ nguyên; Up lại: 35 trigger.
