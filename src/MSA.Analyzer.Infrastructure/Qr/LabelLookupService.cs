@@ -93,7 +93,8 @@ public sealed class LabelLookupService(AnalyzerDbContext db)
         if (revocation is not null || revokedEvent is not null) states.Add(LabelLookupState.Revoked);
         if (successor is not null) states.Add(LabelLookupState.Superseded);
         if (study.IsArchived) states.Add(LabelLookupState.StudyArchived);
-        if (run.SnapshotToken != StudyTokens.Effective(study.ConcurrencyToken, study.AnalysisDataToken, study.AnalysisDataTokenBase))
+        var effective = StudyTokens.Effective(study.ConcurrencyToken, study.AnalysisDataToken, study.AnalysisDataTokenBase);
+        if (StudyTokens.IsHistorical(run.SnapshotToken, effective))
             states.Add(LabelLookupState.Historical);
         if (content is null || figures is null || approval is null || decision is null) states.Add(LabelLookupState.Unreadable);
         if (states.Count == 0) states.Add(LabelLookupState.Valid);
