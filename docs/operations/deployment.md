@@ -20,6 +20,9 @@
 > Cập nhật 27/12/2026 (security-devops, TASK-049, chờ Independent QC): §2 thêm bảng phạm vi manifest theo tag (ADR-004 §4.10, phương án M2):
 > hash cho `Build-MsaRelease.ps1 -ExpectedManifestSha256` phải là hash nghiệm thu của đúng tag và đúng phạm vi.
 >
+> Cập nhật 27/12/2026 (solution-architect, sau khi nghiệm thu TASK-045): §6.6 mới — khóa `Qr:Label:*`, tem QR dùng cổng khác 443, chữ nhỏ trên tem;
+> §6 — `AllowedHosts` không có khoảng trắng thừa, ngoại lệ mục `tên:cổng`. Nội dung theo mã tại `main` = `e3d8b6b`.
+>
 > Lịch sử: security-devops, TASK-027, 05/12/2026 (bản nháp đầu).
 >
 > Cập nhật 06/12/2026 (developer, DEV-FIX-027A, chờ Independent QC): mục 2, 4, 6, 8, 10 được chỉnh cho khớp thay đổi mã
@@ -234,7 +237,8 @@ Khóa cấu hình mới của TASK-032 (đều có mặc định; giá trị sai
 - `Cookies__SecurePolicy=Always` (ADR-004 §4.3, DEV-FIX-032A SR-032-08): khi site **chỉ** dùng HTTPS 443, sau khi đã xác nhận
   `http://<tên DNS>/Studies` chuyển sang `https://…` (307) và trang có form mở được qua HTTPS, đặt biến này ở cấp App Pool rồi recycle.
   Kiểm: DevTools → Application → Cookies: cookie antiforgery có `Secure`. Nếu còn binding HTTP phục vụ trực tiếp (không chuyển hướng) thì giữ `SameAsRequest`.
-- `AllowedHosts` (SP-10): danh sách tên máy chủ cách nhau bằng `;` (không ghi cổng). Mặc định chỉ chấp nhận `localhost`, `127.0.0.1`, `[::1]`:
+- `AllowedHosts` (SP-10): danh sách tên máy chủ cách nhau bằng `;`, không ghi cổng (ngoại lệ duy nhất: mục `tên:cổng` ghi **thêm** khi tem QR dùng cổng khác 443, mục 6.6)
+  và **không có khoảng trắng** quanh `;`: `a.local; b.local` làm mọi yêu cầu tới `b.local` nhận 400, vì bộ lọc Host không cắt khoảng trắng. Mặc định chỉ chấp nhận `localhost`, `127.0.0.1`, `[::1]`:
   **người dùng truy cập bằng tên máy chủ hoặc IP LAN sẽ nhận HTTP 400 cho tới khi đặt biến `AllowedHosts`.** Ghi đủ mọi tên DNS/IP
   mà trình duyệt dùng để mở ứng dụng; không dùng `*` ở Production. Kiểm tra: `curl -H "Host: evil.example" http://<máy chủ>/Studies` phải trả 400.
   Từ TASK-039 (mục 3): Host lạ trả 400 với trang tĩnh tiếng Việt "Địa chỉ truy cập không hợp lệ" ("Máy chủ không phục vụ tên miền hoặc địa chỉ này.
@@ -580,6 +584,45 @@ Trình tự:
 
    Kiểm dòng `CSDL:` và đường dẫn trong câu "Sẽ tính lại trạng thái … Study trong CSDL …" trùng bước 2, rồi gõ `CO` → mã 0, số Study "đã đổi" khớp bước 2.
 5. Khởi động App Pool, mở Dashboard và trang chi tiết các Study vừa đổi: trạng thái khớp bước 4, không còn cảnh báo "lỗi thời"; `/Audit` có sự kiện "Tính lại trạng thái nghiên cứu (công cụ)".
+
+### 6.6 Tem QR: `Qr:Label:*`, địa chỉ trên tem và `AllowedHosts` (TASK-045; ADR-007 §30–§31)
+
+Giữ `Qr__Enabled=false` (mặc định) tới khi có tên DNS cố định: địa chỉ đã in trên tem không sửa được. Đổi khóa nào dưới đây cũng phải khởi động lại ứng dụng.
+
+| Khóa (biến môi trường) | Mặc định | Biên và ý nghĩa |
+|---|---|---|
+| `Qr__Label__WidthMm` | `50` | Chiều rộng tem, 30–150 mm |
+| `Qr__Label__HeightMm` | `30` | Chiều cao tem, 20–100 mm |
+| `Qr__Label__MarginMm` | `2` | Lề, 1–10 mm |
+| `Qr__Label__IncludeMetrics` | `true` | `true`/`false`. `false`: tem không in %GRR, ndc, %Tolerance |
+| `Qr__Label__RenderMaxPerUserPerHour` | `10` | Số lần mở trang tem hoặc tải PDF của một người trong 60 phút, số nguyên 1–1000. Vượt thì nhận HTTP 429 |
+
+- Ba khóa kích thước viết dấu thập phân bằng **dấu chấm**, tối đa 2 chữ số lẻ (`62.5`, không phải `62,5`). Khóa để trống thì dùng mặc định.
+- **Khi giá trị sai:** ứng dụng dừng khi khởi động, thông điệp nêu tên khóa và quy tắc, không in giá trị. Khóa lạ dưới `Qr:Label:` cũng làm dừng.
+  Các khóa này chỉ được kiểm khi `Qr__Enabled=true`, nên lỗi gõ có thể chỉ lộ ra lúc bật QR.
+  Hạn chế (QS-45-1): bản `e3d8b6b` không báo khóa lạ lồng dưới một khóa đúng, ví dụ `Qr__Label__MarginMm__Zzz`; việc sửa nằm trong TASK-046.
+- **Tem quá nhỏ cho mã QR:** mỗi ô QR nhỏ hơn 0,5 mm thì ứng dụng cũng không khởi động. Tăng kích thước tem, giảm lề hoặc dùng tên máy chủ ngắn hơn. Ví dụ với tên máy chủ developer và QC đã thử, khổ 30 × 20,5 mm cần lề 1 mm.
+- Đổi kích thước áp dụng cho mọi lần mở tem sau đó, kể cả tem đã tạo; nội dung tem không đổi.
+- Tải PDF tem cần phông như PDF báo cáo (mục 5). Thiếu phông: HTTP 503, không ghi nhật ký mở tem; trang tem vẫn mở và in được.
+
+**`AllowedHosts` khi bật QR.** Tên máy chủ của `Qr__PublicBaseUrl` phải có trong `AllowedHosts`; dấu `*` đứng riêng không được tính.
+
+| `Qr__PublicBaseUrl` | `AllowedHosts` tối thiểu |
+|---|---|
+| `https://msa.nhamay.local` (cổng 443) | `msa.nhamay.local` |
+| `https://msa.nhamay.local:8443` | `msa.nhamay.local;msa.nhamay.local:8443` |
+
+- Với cổng khác 443, mục không cổng để yêu cầu không bị trả 400; mục `tên:cổng` chỉ xác nhận bạn cố ý dùng cổng đó. Thiếu một trong hai thì ứng dụng không khởi động. Mẫu `*.miền` dùng được cho mục không cổng, không dùng được cho mục `tên:cổng`.
+- Mục có khoảng trắng thừa bị coi như không có (mục 6), nên ứng dụng cũng không khởi động nếu đó là mục cần thiết.
+
+**Chữ nhỏ trên tem.** Khi khởi động, nếu chữ nhỏ nhất của tem mẫu dưới 1,2 mm, log có dòng `Warning` "Khổ tem hiện hành làm chữ trên tem nhỏ hơn 1,2 mm, có thể khó đọc…". Ứng dụng vẫn chạy. Ngưỡng 1,2 mm là tạm, sẽ chốt sau khi in thử trên máy thật.
+
+Cảnh báo này **không** phát hiện mã Study dài toàn chữ rộng (QS-45-2). QC đo với mã gồm 20 chữ `W`: dòng mã Study còn **0,97 mm** ở khổ mặc định 50 × 30 mm và 0,43 mm ở khổ rộng 30 mm; ở khổ mặc định không có cảnh báo nào.
+- Mã QR không bị ảnh hưởng; mã Study đầy đủ luôn xem được trên trang Kết quả.
+- Đặt `Qr__Label__IncludeMetrics=false` **không** giúp trường hợp này (QC đo vẫn 0,97 mm), vì dòng mã bị giới hạn bởi bề ngang. Muốn chữ lớn hơn thì tăng chiều rộng tem hoặc đặt mã Study ngắn hơn. Tính theo mã nguồn, khổ 55 × 30 mm cho khoảng 1,2 mm với mã xấu nhất này; chưa đo.
+- Trước khi chốt khổ tem, in thử một tem có mã Study dài nhất đang dùng.
+
+**NOT VERIFIED:** máy in, máy quét và điện thoại thật; tỉ lệ in của driver; phông PDF khác Arial; IIS, HTTPS và DNS của nhà máy.
 
 ## 7. Phương án lưu trữ ứng dụng (ADR-004: IIS in-process)
 

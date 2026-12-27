@@ -188,6 +188,16 @@ Thuộc tính `style` chỉ xuất hiện trên phần tử mà Chart.js (canvas
 - Thêm tệp `wwwroot/js/**` hoặc `wwwroot/css/**` thì tệp tự nằm trong phạm vi manifest TASK-036. Tệp dưới `wwwroot/lib/` vẫn nằm ngoài phạm vi; nâng thư viện JS theo ADR-006.
 - Trang mới của ADR-002/ADR-007 viết theo quy tắc 4.1 ngay từ đầu và phải được thêm vào bảng trang của test quét.
 
+### 5.7 Stylesheet do máy chủ sinh: `/labels/print.css` (TASK-045, 27/12/2026)
+
+Trang tem QR cần khổ giấy `@page` theo cấu hình `Qr:Label:*`, nên không viết cứng được trong tệp CSS tĩnh. Ứng dụng phục vụ khổ này qua `GET /labels/print.css` (ADR-007 §30.2).
+
+- **CSP không được nới.** Chuỗi CSP ở 4.1 giữ nguyên. Stylesheet nạp bằng `<link rel="stylesheet">` từ cùng nguồn, nên hợp `style-src 'self'`. Không có `<style>`, thuộc tính `style`, nonce hay hash.
+- **Không có đường chèn mã.** Nội dung chỉ gồm hai số kích thước lấy từ cấu hình đã kiểm lúc khởi động. Không nhận tham số từ yêu cầu, không chứa dữ liệu người dùng.
+- Endpoint cần đăng nhập và trả 404 khi `Qr:Enabled=false`.
+- QC-TASK-045 trên Edge 159: 0 vi phạm CSP, 0 mã nội tuyến trên trang tem. Trình duyệt khác: NOT VERIFIED.
+- Đây là ngoại lệ cho giá trị **động dùng khi in** (`@page` không đặt được qua CSSOM của phần tử). Giá trị động khác vẫn theo quy tắc 3 ở 4.1.
+
 ## 6. Rủi ro và giảm thiểu
 
 | Rủi ro | Mức | Giảm thiểu |
@@ -244,3 +254,4 @@ Triển khai lại gói phát hành trước (CSP cũ có `'unsafe-inline'`). Kh
 |---|---|---|---|---|
 | 06/12/2026 | solution-architect | Toàn bộ | Bản đề xuất | APPROVED 07/12/2026 |
 | 21/12/2026 | solution-architect (TASK-040) | Đầu tài liệu, §1, §5, §11, §12 | Sửa số kiểm kê ở §1 cho khớp mã: 7 khối script (bản cũ ghi 9), 4 thuộc tính `style` (GRR/Worksheet có 3, bản cũ ghi 2). Bổ sung phần tử giữ chỗ do `asp-validation-summary="All"` sinh ra (3 chỗ) và việc Dashboard chèn JSON vào script. Ghi rõ CSP ở §1 là CSP trước TASK-036. Viết lại §5 theo mã đã nghiệm thu ở `18290f5`: 9 tệp JS, `report-preview.css`, `ValidationSummaryCspTagHelper`, phạm vi manifest TASK-036, vị trí `<script src>` của 5 trang lệch chữ quy tắc 5 (đã chấp nhận ngày 21/12/2026), lộ trình thực tế, kết quả §9. Ghi chú kết quả kiểm vào §11. **Không đổi quyết định §4, không đổi CSP đích, không đổi tiêu chí §9** | Ghi nhận 21/12/2026 theo lệnh Project Owner 16–17/12/2026 |
+| 27/12/2026 | solution-architect | §5.7 (mới) | Ghi `/labels/print.css` của TASK-045: stylesheet cùng nguồn do máy chủ sinh, không nới CSP. Không đổi §4, không đổi CSP đích | Điều phối viên chấp nhận 27/12/2026 theo ủy quyền Project Owner |

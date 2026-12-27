@@ -76,6 +76,7 @@ Phân tích (run hiện hành)
 - Phê duyệt, tạo tem, mở tem **không** ghi vào `AnalysisStudies` hay bảng run: `ConcurrencyToken`, token phân tích, `Status`, `DatasetVersion` không đổi ([CRIT] I-8; ADR-003 §4.1.1).
 - Run thành lịch sử khi đang "Chờ phê duyệt": phê duyệt bị từ chối với `QR-C-HISTORICAL`. Muốn có tem thì phân tích lại (run mới) và đề nghị lại.
 - Bất biến: **mỗi run có tối đa một tem hiệu lực** (chưa thay thế, chưa thu hồi) tại một thời điểm.
+- **Cách đếm độ dài lý do** (QS-44-1, chấp nhận 27/12/2026; áp cho cả mức 10 và mức 20): bỏ khoảng trắng đầu và cuối; chữ có dấu tổ hợp tính một ký tự; ký tự vô hình không được tính; nhiều khoảng trắng liền nhau tính là **một** ký tự. Độ dài tối đa là 500 ký tự.
 
 ### 3.3 Đánh giá lại ở mỗi bước
 
@@ -83,13 +84,26 @@ Hàm quyết định ([CRIT] §1, §3, §5) chạy lại ở: đề nghị, phê
 
 "Cho phép" ở các bước sau phê duyệt: `Eligible`; hoặc `RequiresConditionalApproval` **và** lần phê duyệt đang hiệu lực có lý do chấp nhận có điều kiện. Các bước sau phê duyệt còn kiểm: phê duyệt chưa bị thu hồi; tem chưa bị thu hồi; tem chưa bị thay thế (chỉ mở/tải được tem hiệu lực).
 
+Mã quy tắc quy trình khi mở/tải tem (TASK-045; hằng số trong `QrRuleCodes`, chấp nhận 27/12/2026):
+
+| Mã | Khi nào | Câu hiển thị |
+|---|---|---|
+| `QR-P-LABEL-REVOKED` | Tem đã bị thu hồi (riêng, hoặc do thu hồi phê duyệt) | "Tem đã bị thu hồi." |
+| `QR-P-LABEL-SUPERSEDED` | Đã có tem in lại thay tem này | "Tem đã được thay thế bằng tem in lại; chỉ mở được tem đang hiệu lực." |
+| `QR-P-APPROVAL-REVOKED` | Sự kiện phê duyệt cuối của run không còn là lần phê duyệt đã tạo ra tem | "Phê duyệt tạo ra tem này không còn hiệu lực." |
+| `QR-P-NO-COND-REASON` | Theo cấu hình hiện hành kết quả là `RequiresConditionalApproval`, nhưng lần phê duyệt không có lý do chấp nhận có điều kiện | "Theo cấu hình hiện hành kết quả chỉ đạt có điều kiện, nhưng lần phê duyệt không có lý do chấp nhận có điều kiện." |
+
+- Đây là quy tắc quy trình như `QR-P-NO-EXECUTOR` (§3.8): không do hàm quyết định [CRIT] trả, không vào dấu vân tay cấu hình.
+- Một lần từ chối có thể nêu nhiều mã; mã `QR-P-LABEL-*` và `QR-P-APPROVAL-REVOKED` đứng trước mã của hàm quyết định. Phản hồi là HTTP 409.
+- Nếu trạng thái đổi trong lúc đang mở tem (sau bước đánh giá, trước bước ghi) thì phản hồi vẫn là 409, 0 dòng, không có nội dung tem, với câu "Dữ liệu hoặc trạng thái vừa thay đổi. Hãy tải lại trang." và **không kèm mã**. Thao tác lại sẽ nhận đúng mã.
+
 Đổi cấu hình tiêu chí sau khi đã tạo tem: tem giữ quyết định và nội dung cũ (bản chụp); mở/tải và in lại chỉ được khi còn cho phép theo cấu hình mới ([CRIT] E24).
 
 ### 3.4 Mở và tải tem (thay cho "gửi và trạng thái lệnh in" của bản 1.0)
 
 - Ba dạng: **Trang tem** (HTML, in bằng trình duyệt, §4.3), **PDF khổ tem**, **PDF A4** (một tem đúng kích thước thật trên trang A4, §4.3).
 - Thao tác là **POST có antiforgery** (không phải GET), quyền `qr.print`, theo `LabelId`. Lý do: mỗi lần mở là một sự kiện ghi CSDL và có giới hạn; GET có tác dụng phụ dễ bị trình duyệt tải trước hoặc trang khác kích hoạt.
-- Mỗi lần thành công: một dòng `LabelRenderEvents` và một `AuditEvents` `Label.Render` trong **cùng giao dịch ngắn**, ghi **trước** khi trả nội dung. Dựng HTML/PDF/QR **sau** giao dịch, ngoài cổng ghi (ADR-003 §4.5.5).
+- Mỗi lần thành công: một dòng `LabelRenderEvents` và một `AuditEvents` `Label.Render` trong **cùng giao dịch ngắn**, ghi **trước** khi trả nội dung. Tem (QR, SVG hoặc PDF) được dựng trong bộ nhớ **trước** giao dịch ghi, ngoài cổng ghi (ADR-003 §4.5.5, ADR-007 §29.2), và chỉ được trả sau khi giao dịch commit. Nhờ vậy lỗi dựng không để lại sự kiện "đã mở".
 - Giới hạn: ≤ 10 lần/giờ/người (vượt → 429 tiếng Việt). Phản hồi có `Cache-Control: no-store`.
 - Nội dung tem dựng từ ba cột bất biến của tem: `ContentJson` (chữ), `DisplayNumber` (số tem), `QrPayload` (URL trong QR); không đọc lại số liệu từ run để vẽ tem.
 - Ứng dụng **không** biết tem đã được in ra giấy hay chưa. Mở/tải nhiều lần có thể sinh nhiều bản giấy **cùng mã**; điều này được ghi nhận (số lần mở/tải hiện trên trang tra cứu), không ngăn được bằng phần mềm. In hỏng (sai tỉ lệ, kẹt giấy): mở/tải lại cùng tem. Tem đã dán bị mất/hỏng: in lại (tem mới) để tem cũ thành "Đã thay thế".
@@ -145,7 +159,7 @@ Hàm quyết định ([CRIT] §1, §3, §5) chạy lại ở: đề nghị, phê
 
 Chữ trên tem là bản chụp tại lúc tạo tem, lưu cùng tem và bất biến: số tem ở cột `DisplayNumber`, các chữ còn lại ở `ContentJson`. Tem không bao giờ "đổi nội dung"; in lại tạo tem mới. Định dạng số theo vi-VN, không đặt quy tắc làm tròn mới ([CRIT] §7).
 
-**Múi giờ (OBS-5, điều phối viên chấp nhận 27/12/2026 theo ủy quyền Project Owner):** Ngày phân tích và Ngày phê duyệt cùng dùng giờ địa phương của máy chủ và có nhãn múi giờ (ví dụ `UTC+7`), trên tem cũng như trên trang tra cứu. Trang tra cứu hiện hai ngày này trùng chữ trên tem. Các thời điểm khác giữ UTC, có nhãn "UTC". Thiết kế: ADR-007 §30.4.
+**Múi giờ (OBS-5, điều phối viên chấp nhận 27/12/2026 theo ủy quyền Project Owner):** Ngày phân tích và Ngày phê duyệt cùng dùng giờ địa phương của máy chủ và có nhãn múi giờ (ví dụ `UTC+7`), trên tem cũng như trên trang tra cứu. Trang tra cứu hiện hai ngày này trùng chữ trên tem. Các thời điểm khác giữ UTC, có nhãn "UTC". Trên tem, nhãn là một dòng riêng, ví dụ `Giờ UTC+7`. Nếu hai ngày có độ lệch múi giờ khác nhau (giờ mùa hè), nhãn ghi cả hai, ngày phân tích trước: `UTC+1 / UTC+2`. Thiết kế: ADR-007 §30.4.
 
 ### 4.3 Trang tem và PDF tem
 
@@ -156,12 +170,14 @@ Chữ trên tem là bản chụp tại lúc tạo tem, lưu cùng tem và bất 
 | PDF A4 | Một trang A4, một tem đúng kích thước thật ở góc trên trái, có dấu cắt; dùng khi chỉ có máy in văn phòng (in lên giấy decal A4 rồi cắt) |
 
 - Tạo theo yêu cầu, không lưu tệp trên đĩa máy chủ. Tên tệp tải về: `tem-<số tem>-<khổ>.pdf` (chỉ ký tự ASCII an toàn).
-- **CSP chặt (ADR-005):** không script/style nội tuyến, không thuộc tính `style`, không `on*`. Kích thước `@page` cấu hình được nên không viết cứng trong tệp CSS tĩnh. Developer chọn một trong hai cách, ghi trong báo cáo: (a) stylesheet do máy chủ sinh từ cấu hình đã kiểm (chỉ số, định dạng invariant), phục vụ từ cùng nguồn (`style-src 'self'`); hoặc (b) danh sách khổ cố định trong tệp CSS tĩnh và cấu hình chỉ được chọn trong danh sách. Không được nới CSP.
+- **CSP chặt (ADR-005):** không script/style nội tuyến, không thuộc tính `style`, không `on*`. Kích thước `@page` cấu hình được nên không viết cứng trong tệp CSS tĩnh. Developer chọn một trong hai cách, ghi trong báo cáo: (a) stylesheet do máy chủ sinh từ cấu hình đã kiểm (chỉ số, định dạng invariant), phục vụ từ cùng nguồn (`style-src 'self'`); hoặc (b) danh sách khổ cố định trong tệp CSS tĩnh và cấu hình chỉ được chọn trong danh sách. Không được nới CSP. **Đã chọn (a)** ở TASK-045 (chấp nhận 27/12/2026): `GET /labels/print.css`, xem ADR-007 §30.2.
+- **Dung sai kích thước trang** (quyết định 27/12/2026): PDF tải về ≤ 0,1 mm; bản in từ trình duyệt ra PDF ≤ 0,3 mm. Lý do tách: trình duyệt làm tròn khổ giấy theo điểm ảnh, QC đo trên Edge 159 lệch tới 0,178 mm, còn PDF tải về lệch 0,000 mm. QR giải mã đúng ở cả hai loại. Hai dung sai này nói về kích thước trang trong tệp, chưa nói về bản giấy: máy in thật NOT VERIFIED.
 
 ### 4.4 Kích thước tem
 
 - `Qr:Label:WidthMm` (mặc định 50), `Qr:Label:HeightMm` (mặc định 30), `Qr:Label:MarginMm` (mặc định 2). Phạm vi cho phép: rộng 30–150 mm, cao 20–100 mm, lề 1–10 mm.
 - Kiểm lúc khởi động (khi `Qr:Enabled=true`): với URL mẫu dài nhất (`Qr:PublicBaseUrl` + `/q/` + 26 ký tự), kích thước module QR = cạnh QR / (số module + 8) phải ≥ 0,5 mm; không đạt → lỗi khởi động nêu tên khóa. Ngưỡng 0,5 mm là ước lượng, **NOT VERIFIED** với máy in và thiết bị quét thật.
+- Chữ nhỏ: khi khởi động, nếu chữ nhỏ nhất của tem mẫu dưới **1,2 mm** thì ghi log cảnh báo, không chặn. Ngưỡng 1,2 mm là **tạm**, chốt sau khi in thử trên máy thật (quyết định 27/12/2026). Tem mẫu dùng mã Study 15 ký tự, nên không phát hiện được mã dài toàn chữ rộng (QS-45-2, `deployment.md` §6.6).
 - Kích thước tem thật của nhà máy: chờ nhà máy ([OPS] §4 mục 4). Đổi kích thước chỉ ảnh hưởng tem dựng sau đó; tem đã có dựng lại theo kích thước hiện hành (nội dung không đổi).
 
 ## 5. Màn hình (tối thiểu)
@@ -219,8 +235,8 @@ Bảng `AuditEvents` hiện có (chỉ thêm, ADR-002 §4.6). Sự kiện ghi **
 | `Qr:Criteria:RequireExecutor` | `true` | §3.8; quy tắc quy trình, không thuộc dấu vân tay [CRIT] §5.3 |
 | `Qr:Approval:ReasonMinLength`, `Qr:Approval:ConditionalReasonMinLength` | `10`, `20` | |
 | `Qr:Reprint:ReasonMinLength`, `MaxPerUserPerHour`, `MaxPerRunPerDay` | `10`, `10`, `3` | PO-QR-22 |
-| `Qr:Label:RenderMaxPerUserPerHour` | `10` | §3.4 |
-| `Qr:Label:WidthMm`, `HeightMm`, `MarginMm` | `50`, `30`, `2` | §4.4 |
+| `Qr:Label:RenderMaxPerUserPerHour` | `10` | §3.4. Số nguyên 1–1000 |
+| `Qr:Label:WidthMm`, `HeightMm`, `MarginMm` | `50`, `30`, `2` | §4.4. Dấu thập phân là dấu chấm, tối đa 2 chữ số lẻ |
 | `Qr:Label:IncludeMetrics` | `true` | §4.2 |
 
 - Giá trị sai → lỗi khởi động nêu tên khóa và quy tắc, không in giá trị (như `Analysis:*`, ADR-004 §4.7).
@@ -268,7 +284,7 @@ Cột "v1.1": **Giữ** (như bản 1.0), **Sửa** (nội dung đã đổi theo
 | AC-QR-41 | Mới | Mở/tải tem: POST có antiforgery, `qr.print`; đánh giá lại (§3.3); mỗi lần thành công đúng 1 `LabelRenderEvents` + 1 `Label.Render` cùng giao dịch, ghi trước khi trả nội dung; lần thứ 11 trong giờ của cùng người → 429 tiếng Việt, 0 dòng; tem thu hồi / đã thay thế / run lịch sử / Study lưu trữ / phê duyệt thu hồi → từ chối có mã quy tắc, không trả nội dung tem, 0 dòng; GET tới đường mở tem không trả nội dung tem |
 | AC-QR-42 | Mới | Cấu hình `Qr:Label:*` ngoài phạm vi §4.4 hoặc module QR < 0,5 mm với `Qr:PublicBaseUrl` hiện hành → lỗi khởi động nêu tên khóa, không in giá trị |
 | AC-QR-43 | Mới | Không có I/O mạng ra ngoài trong mọi luồng tem: không mã nào của tính năng mở socket/HTTP client (test tĩnh trên mã mới); PDF và QR không ghi tệp lên đĩa máy chủ |
-| AC-QR-31 | Sửa | PDF khổ tem đúng kích thước (mm, sai số ≤ 0,1 mm trong hộp trang PDF), PDF A4 có tem đúng kích thước thật và dấu cắt; QR vector; chữ tiếng Việt đúng dấu (phông `Reports:FontPath`); tên tệp ASCII an toàn; mỗi lần tải 1 `Label.Render` (dạng `PdfLabel`/`PdfA4`), chung giới hạn của AC-QR-41 |
+| AC-QR-31 | Sửa | PDF khổ tem đúng kích thước (mm, sai số ≤ 0,1 mm trong hộp trang PDF), PDF A4 có tem đúng kích thước thật và dấu cắt; QR vector; chữ tiếng Việt đúng dấu (phông `Reports:FontPath`); tên tệp ASCII an toàn; mỗi lần tải 1 `Label.Render` (dạng `PdfLabel`/`PdfA4`), chung giới hạn của AC-QR-41. *Làm rõ 27/12/2026:* dung sai 0,1 mm chỉ áp cho **PDF tải về**. Bản in từ trình duyệt có dung sai riêng **0,3 mm** (§4.3) |
 | AC-QR-33 | Giữ | Thư viện `Net.Codecrete.QrCodeGenerator` có trong `Directory.Packages.props` + lock file, chỉ Web tham chiếu, `dotnet list package --vulnerable --include-transitive` = 0, giấy phép MIT xác nhận trong nuspec của đúng phiên bản; PDFsharp vẫn 6.2.4 |
 | AC-QR-23 | Sửa | Đánh giá lại ngay trước khi trả tem: run thành lịch sử, Study lưu trữ, phê duyệt/tem bị thu hồi, cấu hình đổi làm kết quả không còn cho phép → từ chối với mã quy tắc, **0 byte** nội dung tem (kiểm cả ba dạng). (Phần in lại kiểm ở TASK-046) |
 
@@ -359,7 +375,7 @@ Nguồn chung: dòng "Project Owner quyết định trực tiếp về TASK-038"
 ## 11. NOT VERIFIED
 
 - In trên máy in thật (văn phòng, máy in tem có driver), tỉ lệ in của từng trình duyệt/driver, quét QR bằng thiết bị của xưởng, điện thoại tin CA nội bộ, Wi-Fi xưởng vào được máy chủ.
-- Ngưỡng module QR 0,5 mm (§4.4) với máy in và thiết bị quét thật.
+- Ngưỡng module QR 0,5 mm và ngưỡng cảnh báo chữ 1,2 mm (§4.4) với máy in và thiết bị quét thật.
 - `@page size` trên trình duyệt khác Edge (Chrome, Firefox) và với driver máy in tem (khổ giấy tùy chỉnh).
 - Hàm quyết định chưa cài đặt: kết quả mong đợi ở [CRIT] §9.3 chỉ từ script độc lập.
 - Phiên bản và giấy phép thư viện QR tại thời điểm cài đặt (ADR-007 §19).
@@ -402,3 +418,4 @@ AC-QR-22 (cổng ghi) và AC-QR-23 (đánh giá lại) ở giai đoạn sau đư
 | 1.0 | 26/12/2026 | solution-architect | Bản đề xuất đầu tiên (TASK-038 bước 2), commit `35a1f26` |
 | 1.1 | 26/12/2026 | solution-architect | Theo quyết định Project Owner 26/12/2026: chế độ duy nhất của bản đầu là tem web/PDF (trang tem, PDF khổ tem, PDF A4), không gửi lệnh tới máy in; in trực tiếp ZPL/TCP 9100, hàng đợi, worker, `Uncertain`, tạm dừng chuyển Phụ lục A (giai đoạn sau). Mở/tải tem là POST có kiểm toán và giới hạn; `LabelRenderEvents`; `Qr:PublicBaseUrl` thay `Printing:Lookup:BaseUrl`; khóa `Qr:Label:*`; bỏ quyền `printqueue.*`; kết luận tiếng Việt có dấu trên tem web/PDF; thêm "Ngày phân tích" theo [CRIT] §7; rà AC-QR-01..38 (giữ/sửa/giai đoạn sau), thêm AC-QR-39..43; §10 ghi câu trả lời của Project Owner. Trạng thái: Đã duyệt 26/12/2026 |
 | 1.1 (làm rõ) | 27/12/2026 | solution-architect | Giữ số phiên bản 1.1. (1) §3.4, §4.2, AC-QR-39: số tem lấy từ cột `DisplayNumber`, không từ `ContentJson`. (2) §4.2, AC-QR-16, AC-QR-39: OBS-5, hai ngày dùng giờ địa phương máy chủ, có nhãn múi giờ. (3) §8, AC-QR-12: BUG-081, quy tắc `AllowedHosts` khi dùng cổng khác 443. (2) và (3) theo quyết định của điều phối viên 27/12/2026 (ủy quyền Project Owner) |
+| 1.1 (làm rõ) | 27/12/2026 | solution-architect | Giữ số phiên bản 1.1. Ghi lại các quyết định khi nghiệm thu TASK-045 (điều phối viên, ủy quyền Project Owner). (1) §3.3: bốn mã `QR-P-LABEL-REVOKED`, `QR-P-LABEL-SUPERSEDED`, `QR-P-APPROVAL-REVOKED`, `QR-P-NO-COND-REASON`. (2) §3.2: cách đếm độ dài lý do. (3) §4.3, AC-QR-31: dung sai 0,1 mm cho PDF tải về, 0,3 mm cho bản in từ trình duyệt; chọn `/labels/print.css`. (4) §4.4, §8, §11: ngưỡng chữ 1,2 mm là tạm; biên của `Qr:Label:*`. (5) §4.2: nhãn khi hai ngày khác độ lệch múi giờ. (6) §3.4: sửa câu về thứ tự dựng và ghi cho khớp ADR-007 §29.2 và mã (dựng trước, ghi, rồi mới trả) |

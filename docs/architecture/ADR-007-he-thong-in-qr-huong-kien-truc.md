@@ -403,6 +403,7 @@ Câu hỏi riêng của bản chi tiết (ngoài [SPEC] §10): **PO-QR-26** ch�
 | 27/12/2026 | solution-architect | §14.3, §27.1 | Số tem nằm ở cột `DisplayNumber`, không nằm trong `ContentJson` (QC-TASK-044 §5 mục 1) | Sửa câu chữ, không đổi lược đồ |
 | 27/12/2026 | solution-architect | §30.4 (mới) | OBS-5: hai ngày dùng giờ địa phương máy chủ, có nhãn múi giờ. Nhãn lưu trong `ContentJson` | Quyết định của điều phối viên theo ủy quyền Project Owner |
 | 27/12/2026 | solution-architect | §31 | BUG-081: quy tắc `AllowedHosts` khi `Qr:PublicBaseUrl` có cổng khác 443 | Quyết định của điều phối viên theo ủy quyền Project Owner |
+| 27/12/2026 | solution-architect | §29.2, §30.2, §30.4, §30.5 (mới), §31 | Ghi theo mã đã nghiệm thu ở TASK-045 (`e3d8b6b`): `QrRunEvaluator` dùng chung; thiếu phông trả 503 trước khi ghi; chọn `/labels/print.css`; nhãn hai độ lệch múi giờ; cách thu nhỏ QR và xếp chữ; khoảng trắng trong `AllowedHosts` | Quyết định của điều phối viên theo ủy quyền Project Owner; không đổi lược đồ |
 
 ---
 
@@ -493,6 +494,13 @@ POST (antiforgery, `qr.print`), theo `LabelId`.
 3. Pha 3 giao dịch ngắn: so lại; đếm `LabelRenderEvents` của người này trong 60 phút; ≥ giới hạn → 429, không ghi; ghi `LabelRenderEvents` + `AuditEvents(Label.Render)`; commit.
 4. Trả nội dung đã dựng (`Cache-Control: no-store`). Dựng trước rồi mới ghi để lỗi dựng (ví dụ thiếu phông) không để lại sự kiện "đã mở" mà người dùng không nhận được tem.
 
+**Đã thực hiện ở TASK-045** (nghiệm thu 27/12/2026; điều phối viên chấp nhận theo ủy quyền Project Owner):
+
+- **Một cách đánh giá dùng chung.** Phần đọc run và đánh giá của `QrApprovalService` được tách sang `QrRunEvaluator` (Infrastructure, `internal`). Đề nghị, phê duyệt và mở/tải tem cùng gọi lớp này, nên không thể cho hai kết luận khác nhau trên cùng dữ liệu. `LoadAsync` chạy trong giao dịch đọc của nơi gọi; `Evaluate` chạy ngoài mọi giao dịch. Luồng mở/tải nằm ở `LabelRenderService` (§26.2 ghi chung trong `LabelService`).
+- **Thiếu phông PDF: 503 trước khi ghi.** Hai handler PDF tìm phông (`Reports:FontPath`) trước khi gọi `LabelRenderService`. Không có phông thì trả HTTP 503 kèm câu tiếng Việt, 0 dòng, không tính vào giới hạn. Trang tem không cần phông trên máy chủ nên vẫn mở và in được.
+- **Pha 3 không so lại dấu vân tay cấu hình** (khác câu chung ở đầu §29): `Qr:Criteria:*` cố định trong một tiến trình, nên không thể đổi giữa pha 1 và pha 3.
+- Mã từ chối và câu hiển thị: [SPEC] §3.3.
+
 ### 29.3 In lại và thu hồi
 
 - In lại: pha 3 kiểm tem cũ còn hiệu lực, số tem in lại của run trong 24 giờ < 3, của người này trong 60 phút < 10 (đếm trên `Labels`); ghi `QrEligibilityDecisions(Reprint)` → `Labels(SupersedesLabelId)` → `AuditEvents` (`Label.Reprint`, `Label.Create`).
@@ -515,6 +523,13 @@ Sau commit tạo tem và mở/tải tem: một dòng Serilog mức Information (
 - Phương án thay thế chấp nhận được: danh sách khổ cố định trong CSS tĩnh. Developer chọn và ghi lý do trong báo cáo TASK-045.
 - `@page size` được Edge/Chrome hỗ trợ; Firefox và driver máy in tem: NOT VERIFIED. PDF khổ tem là đường dự phòng khi trình duyệt in sai khổ.
 
+**Đã chọn: `GET /labels/print.css` do máy chủ sinh** (TASK-045; điều phối viên chấp nhận 27/12/2026 theo ủy quyền Project Owner).
+
+- Lý do: khổ tem được cấu hình tự do trong phạm vi [SPEC] §4.4 mà không phải nới CSP. Danh sách khổ cố định sẽ buộc phát hành lại khi nhà máy dùng khổ khác.
+- Nội dung chỉ có `@page { size: <W>mm <H>mm; margin: 0; }` và một khối `@media print` đặt cùng kích thước cho `html`, `body`, `.label-sheet`. Giá trị là số đã kiểm lúc khởi động, định dạng invariant. Không có dữ liệu tem. Vị trí chữ và QR nằm trong SVG, không nằm trong CSS.
+- Chỉ nhận GET và HEAD, cần đăng nhập (FallbackPolicy), trả 404 khi `Qr:Enabled=false`. `Cache-Control: no-cache` để trình duyệt hỏi lại sau khi đổi khổ tem.
+- Đo ở QC-TASK-045: PDF do Edge 159 in từ trang tem lệch tới 0,178 mm so với cấu hình. Dung sai bản in từ trình duyệt là 0,3 mm ([SPEC] §4.3).
+
 ### 30.3 Trang tem là kết quả POST
 
 - Trang tem trả về trực tiếp từ POST (không chuyển hướng sang GET có mã tem). Tải lại trang làm trình duyệt hỏi gửi lại biểu mẫu; gửi lại là một lần mở mới (kiểm toán, tính giới hạn). Ghi trong hướng dẫn người dùng (technical-writer).
@@ -524,14 +539,26 @@ Sau commit tạo tem và mở/tải tem: một dòng Serilog mức Information (
 
 **Quyết định (điều phối viên chấp nhận 27/12/2026 theo ủy quyền Project Owner):** "Ngày phân tích" và "Ngày phê duyệt" trên tem, và khi hiện trên trang tra cứu, cùng dùng **giờ địa phương của máy chủ**, có nhãn múi giờ. Khớp [CRIT] v1.2 §7.1, §7.2.
 
-Hiện trạng (TASK-044): `LabelContentBuilder` đã đổi cả hai ngày và phần `yyyyMMdd` của số tem sang giờ địa phương máy chủ. Nhãn múi giờ chưa có. CSDL vẫn lưu UTC.
+Hiện trạng (sau TASK-045): `LabelContentBuilder` đổi cả hai ngày và phần `yyyyMMdd` của số tem sang giờ địa phương máy chủ (từ TASK-044), và chụp nhãn múi giờ vào trường `timeZone` của `ContentJson` (từ TASK-045). CSDL vẫn lưu UTC.
 
-Cách làm cho TASK-045 (điều phối viên chấp nhận 27/12/2026):
+Cách làm (điều phối viên chấp nhận 27/12/2026; mục 1, 3, 4 đã có ở TASK-045, mục 2 thuộc TASK-046):
 1. Thêm nhãn múi giờ (ví dụ `UTC+7`) vào `ContentJson` lúc tạo tem. Không cần migration. Nếu lấy nhãn từ múi giờ máy chủ lúc mở tem, đổi múi giờ máy chủ sẽ làm nhãn của tem cũ sai.
 2. Trang tra cứu (TASK-046) lấy hai ngày và nhãn từ `ContentJson`, không tính lại từ UTC, để luôn trùng chữ trên tem.
-3. Tem tạo bằng bản TASK-044 (chỉ có thể ở CSDL thử, vì `Qr:Enabled=false` mặc định) không có nhãn trong `ContentJson`: phải mở được, không suy đoán nhãn.
+3. Tem tạo bằng bản TASK-044 (chỉ có thể ở CSDL thử, vì `Qr:Enabled=false` mặc định) không có nhãn trong `ContentJson`: phải mở được, không suy đoán nhãn. Tem không in dòng múi giờ; trang tem có câu giải thích trên thanh công cụ.
+4. Độ lệch được tính tại đúng thời điểm của từng ngày. Hai ngày có độ lệch khác nhau (giờ mùa hè) thì nhãn ghi cả hai, ngày phân tích trước, ví dụ `UTC+1 / UTC+2`. Việt Nam không dùng giờ mùa hè, nên máy chủ đặt đúng múi giờ sẽ luôn ra `UTC+7`.
 
 Các thời điểm khác (khối "Tem QR", trang tra cứu) giữ UTC, có nhãn "UTC". Tem phê duyệt từ 00:00 đến 06:59 giờ Việt Nam vì vậy có ngày khác ngày UTC trên khối "Tem QR"; hai nhãn múi giờ giải thích chênh lệch này.
+
+### 30.5 Kích thước QR và cách xếp chữ (bổ sung 27/12/2026, TASK-045)
+
+Một bố cục duy nhất (`LabelLayout`, đơn vị mm) dùng cho cả SVG và PDF. Điều phối viên chấp nhận 27/12/2026 theo ủy quyền Project Owner.
+
+- **Tem ngang hoặc gần vuông:** QR bên trái, chữ bên phải, cách nhau 1 mm. Cạnh QR mặc định bằng chiều cao tem − 2 × lề. Nếu phần chữ còn dưới 18 mm thì QR nhỏ lại để nhường chỗ, nhưng mỗi module không nhỏ hơn 0,5 mm. Cạnh QR tính cả vùng trống 4 module.
+- **Tem đứng** (sau khi trừ lề, cao hơn rộng từ 15 mm trở lên): QR ở trên, rộng bằng phần trong lề; chữ ở dưới.
+- **Chữ:** mọi dòng dùng chung một tỉ lệ, kết luận có trọng số lớn nhất, cỡ chữ lớn nhất vừa chiều cao vùng chữ. Dòng nào quá rộng thì riêng dòng đó nhỏ lại, không bị cắt. Ứng dụng thử ba cách ngắt dòng (không ngắt; chỉ ngắt kết luận; ngắt mọi dòng ngắt được) rồi chọn cách cho chữ dễ đọc nhất.
+- **Độ rộng chữ** ước lượng theo bảng Arial/Helvetica cộng 4 %, vì máy chủ không biết phông của trình duyệt. PDF đo lại bằng phông thật và thu nhỏ thêm nếu cần. Phông khác Arial: NOT VERIFIED.
+- **Hạn chế đã biết (QS-45-2):** mã Study dài toàn chữ rộng bị giới hạn bởi bề ngang, nên có thể nhỏ hơn 1,2 mm mà không có cảnh báo lúc khởi động. Cách xử lý khi vận hành: `deployment.md` §6.6.
+- QC đo module nhỏ nhất 0,499 mm (thiết kế 0,500 mm, khổ 30 × 20,5 mm, lề 1 mm) và giải mã đúng 195/195 lần từ ảnh dựng 300 dpi. Máy in và máy quét thật: NOT VERIFIED.
 
 ## 31. Cấu hình (thay §20 cho bản đầu)
 
@@ -548,7 +575,8 @@ Danh sách khóa và mặc định: [SPEC] §8. `Qr:Enabled=false` mặc định
 - Dấu xác nhận chỉ là mục đúng `tên:cổng`; dạng `*.miền:cổng` không được tính (điều phối viên quyết định 27/12/2026).
 - Thiếu mục nào thì dừng khởi động. Thông điệp nêu tên khóa và **đủ các mục cần có**, không in giá trị.
 - Ví dụ hợp lệ cho `https://msa.nhamay.local:8443`: `AllowedHosts=msa.nhamay.local;msa.nhamay.local:8443`.
-- Mã hiện tại (`99cb088`) chưa theo quy tắc này: `QrOptions.ValidateBaseUrl` bỏ cổng của mục trước khi so tên, nên riêng `tên:cổng` cũng đạt. Sửa ở TASK-045, bắt buộc trước khi bật `Qr:Enabled`.
+- Mục có khoảng trắng thừa (ví dụ sau dấu `;`) không được tính, vì bộ lọc Host của ASP.NET Core cũng không cắt khoảng trắng nên không khớp mục đó.
+- Mã theo đúng quy tắc này từ TASK-045 (BUG-081 CLOSED; QC đạt 15/15 tổ hợp trên tiến trình thật). Bản trước đó (`99cb088`) chấp nhận riêng mục `tên:cổng`, nên không được bật `Qr:Enabled` với cổng khác 443 ở bản đó.
 
 ## 32. Rollback, rủi ro
 
