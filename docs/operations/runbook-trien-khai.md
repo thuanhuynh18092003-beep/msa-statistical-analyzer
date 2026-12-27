@@ -8,6 +8,9 @@
 > Cập nhật 27/12/2026 (security-devops, DEV-FIX-069, chờ Independent QC): mục 1 (nhật ký mặc định, P-18, H-35..H-37, P-19/P-20), mục 3 (Build dừng
 > khi gói `MSA.Backup` còn `.pdb`), mục 4 (ACL `D:\Apps\MSA` bỏ kế thừa, BUG-070), mục 5 (triển khai đầu lỗi, QS-33-3), mục 6 (sao lưu trước khi đi tới
 > bằng rollback, QS-33-4), mục 8 (`-LogDir`, BUG-069), mục 9.
+>
+> Cập nhật 27/12/2026 (security-devops, TASK-049, chờ Independent QC): mục 3 (hash `-ExpectedManifestSha256` theo đúng tag và phạm vi manifest,
+> ADR-004 §4.10), mục 5 (Deploy kiểm `<AppRoot>\tools` trước và dọn thư mục tạm khi lỗi ở bước giải nén/kiểm gói, QS-R33-1).
 
 Tài liệu liên quan: [deployment.md](deployment.md) (giải thích từng khóa cấu hình, App Pool, NTFS, HTTPS, header),
 [backup-restore.md](backup-restore.md) (sao lưu, khôi phục), [go-live-checklist.md](go-live-checklist.md) (danh mục ký trước khi mở cho người dùng),
@@ -63,6 +66,14 @@ cd <clone repo>\scripts\deploy
    -WorkRoot D:\build -OutputRoot D:\releases -ExpectedManifestSha256 <SHA-256 manifest nghiệm thu>
 ```
 
+- `-ExpectedManifestSha256` là hash trong hồ sơ nghiệm thu của **đúng tag** ở `-Ref`, theo phạm vi mặc định của `make-manifest.ps1` **trong tag đó**
+  (TASK-049, ADR-004 §4.10; bảng ở [deployment.md](deployment.md) §2):
+  - tag từ `accept/TASK-037` tới trước `accept/TASK-049` → hash "phạm vi TASK-037" (ví dụ `accept/TASK-033`: 427 tệp
+    `A2BC72AB08F7CD6C6715F3301F1A0505B327D95C14E5F9580FCE2DBBA6DED3B9`);
+  - tag từ `accept/TASK-049` → hash "phạm vi TASK-049" (gồm cả `scripts\`, `*.json` của test, `Fixtures\`, `.gitattributes`, `.gitignore`).
+    Muốn đối chiếu tag mới với hash phạm vi TASK-037 thì thêm `-ManifestScope TASK-037`. Không truyền `-ManifestScope TASK-049` cho tag cũ
+    (script trong tag cũ không có phạm vi này, Build dừng ở bước 2).
+  - Lệch hash: Build dừng ở bước 2 ("Manifest lệch"), không có zip. Kiểm lại tag và hash trong hồ sơ, không thử phạm vi khác cho tới khi khớp.
 - Kết quả đạt khi: manifest khớp, build 0/0, test `<tổng>/<tổng>` PASS, 0 không chạy, 0 gói lỗ hổng, kiểm tĩnh 0 FAIL. Thiếu một điều kiện → dừng, không có zip.
 - Từ DEV-FIX-069, kiểm tĩnh quét `.pdb` ở cả gói `MSA.Backup` (BUG-072). Các tag tới `83cf76e` publish `MSA.Backup.pdb` nên **Build dừng ở bước 5**
   (diễn tập: `83cf76e`, manifest 388 tệp khớp, build 0/0, P-20 FAIL "thấy 1: …\MSA.Backup\MSA.Backup.pdb", không có zip). Gói phát hành đầu tiên phải dựng
@@ -106,6 +117,12 @@ không có `Users`, `Authenticated Users`, `Everyone`.
    tệp `msa-analyzer.instance` cạnh CSDL vừa được ghi (ứng dụng dùng đúng CSDL), trang đăng nhập 200 với đúng một CSP.
 3. Đăng nhập bằng `quantri` → đổi mật khẩu → tạo Quản trị thứ hai và tài khoản theo vai trò → `/Audit` có `System.AuthEnabled`.
 4. Đăng ký sao lưu (mục 7), chạy giám sát (mục 8), làm [go-live-checklist.md](go-live-checklist.md).
+
+**Chưa dựng máy chủ hoặc lỗi khi giải nén/kiểm gói (QS-R33-1, TASK-049).** Thiếu `<AppRoot>\releases` hoặc `<AppRoot>\tools` (chưa chạy
+`Install-MsaIisServer.ps1`, mục 4) → Deploy dừng trước khi giải nén với thông báo "Thiếu thư mục …: máy chủ chưa được dựng bằng Install-MsaIisServer.ps1…",
+mã khác 0, không tạo gì trong `releases\` hay `tools\`. Lỗi ở bước giải nén, kiểm `publish-manifest.txt`, kiểm tĩnh hoặc khi chuyển thư mục (trước khi
+dừng ứng dụng) → Deploy dọn `releases\.incoming-<phiên bản>` và các thư mục `releases\<phiên bản>`, `tools\MSA.Backup-<phiên bản>` do chính lượt đó tạo,
+nên chạy lại được với **cùng** `-Version` sau khi sửa nguyên nhân. `current`, CSDL và bản sao lưu không đổi ở cả hai trường hợp.
 
 **Triển khai đầu lỗi (QS-33-3).** Lần đầu không có phiên bản trước để rollback: `Invoke-MsaRollback.ps1 -ToVersion _placeholder` bị từ chối (bản giữ chỗ
 không có `MSA.Analyzer.Web.dll`), và từ DEV-FIX-069 Deploy in hướng dẫn này thay cho lệnh rollback. Làm tay (Administrator):

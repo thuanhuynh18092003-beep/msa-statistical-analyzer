@@ -62,6 +62,14 @@ $toolTarget = Join-Path $AppRoot "tools\MSA.Backup-$Version"
 $previous = Get-MsaJunctionTarget $current
 $entry = [ordered]@{ Action = 'deploy'; Result = 'FAIL'; Version = $Version; Previous = $(if ($previous) { Split-Path -Leaf $previous } else { '' }) }
 Write-MsaLog -Level STEP -Message "Triển khai $Version (đang chạy: $($entry.Previous)), HostingMode=$HostingMode"
+# QS-R33-1: máy chưa dựng bằng Install-MsaIisServer.ps1 thì dừng trước khi giải nén (không tạo gì trong releases\ hay tools\).
+$missingDirs = @(@($releases, (Join-Path $AppRoot 'tools')) | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Container) })
+if ($missingDirs.Count) {
+    $msg = ("Thiếu thư mục {0}: máy chủ chưa được dựng bằng Install-MsaIisServer.ps1 với -AppRoot '{1}' (runbook-trien-khai.md §4, deployment.md §7). " +
+        "Chạy Install-MsaIisServer.ps1 trước rồi triển khai lại. Chưa thay đổi gì trên máy chủ (gói, current, CSDL giữ nguyên).") -f ($missingDirs -join ', '), $AppRoot
+    Write-MsaLog -Level FAIL -Message $msg
+    throw $msg
+}
 
 # 1. SHA-256 gói
 $zipHash = Get-MsaSha256 $PackageZip
@@ -78,6 +86,8 @@ Write-MsaLog -Level PASS -Message "SHA-256 gói khớp: $zipHash"
 if (Test-Path -LiteralPath $target) { throw "Đã có $target. Không ghi đè phiên bản đã triển khai; dùng tên phiên bản mới." }
 $incoming = Join-Path $releases ".incoming-$Version"
 if ($PSCmdlet.ShouldProcess($target, 'Giải nén và kiểm publish-manifest')) {
+  $placedTarget = $false; $placedTool = $false
+  try {
     if (Test-Path -LiteralPath $incoming) { Remove-Item -LiteralPath $incoming -Recurse -Force }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($PackageZip, $incoming)
@@ -95,6 +105,7 @@ if ($PSCmdlet.ShouldProcess($target, 'Giải nén và kiểm publish-manifest'))
     $r = Invoke-MsaProcess -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'Test-MsaPublishPackage.ps1'), '-PackagePath', (Join-Path $incoming 'MSA.Analyzer.Web'), '-BackupPackagePath', (Join-Path $incoming 'MSA.Backup'))
     if ($r.ExitCode -ne 0) { throw 'Kiểm tĩnh gói có FAIL' }
     Move-Item -LiteralPath (Join-Path $incoming 'MSA.Analyzer.Web') -Destination $target
+    $placedTarget = $true
     # F-033-01 / BUG-067 (TASK-033): ứng dụng luôn tạo <content root>\App_Data khi khởi động, kể cả khi CSDL ở thư mục khác. Thư mục gói chỉ có
     # Read & Execute cho App Pool (deployment.md §7.3) nên tạo sẵn thư mục rỗng ở đây (quyền quản trị) để ứng dụng không dừng vì UnauthorizedAccessException.
     # Cách né tạm: sau khi DEV-FIX-067 (Program.cs chỉ tạo App_Data khi CSDL nằm trong đó) vào main và mọi bản còn giữ để rollback đều có bản sửa,
@@ -102,10 +113,25 @@ if ($PSCmdlet.ShouldProcess($target, 'Giải nén và kiểm publish-manifest'))
     New-Item -ItemType Directory -Force -Path (Join-Path $target 'App_Data') | Out-Null
     if (Test-Path -LiteralPath $toolTarget) { throw "Đã có $toolTarget" }
     Move-Item -LiteralPath (Join-Path $incoming 'MSA.Backup') -Destination $toolTarget
+    $placedTool = $true
     Copy-Item -LiteralPath (Join-Path $incoming 'release-info.txt') -Destination (Join-Path $target 'release-info.txt') -Force
     Copy-Item -LiteralPath $pm -Destination (Join-Path $target 'publish-manifest.txt') -Force
     Remove-Item -LiteralPath $incoming -Recurse -Force
     Write-MsaLog -Level PASS -Message "Đã đặt $target và $toolTarget"
+  } catch {
+    # QS-R33-1: lỗi ở bước 2–3 (trước khi dừng ứng dụng, chưa đổi current/CSDL) → dọn thư mục tạm và các thư mục do chính lượt này tạo,
+    # để chạy lại cùng -Version được. Không đụng thư mục đã có từ trước (ví dụ tools\MSA.Backup-<Version> của lượt khác).
+    $err = $_
+    Write-MsaLog -Level FAIL -Message ("Bước giải nén/kiểm gói lỗi: {0}" -f $err.Exception.Message)
+    $cleanup = @(); if (Test-Path -LiteralPath $incoming) { $cleanup += $incoming }
+    if ($placedTarget) { $cleanup += $target }; if ($placedTool) { $cleanup += $toolTarget }
+    foreach ($d in $cleanup) {
+        try { Remove-Item -LiteralPath $d -Recurse -Force; Write-MsaLog -Level INFO -Message "Đã dọn $d" }
+        catch { Write-MsaLog -Level WARN -Message ("Không dọn được {0}: {1}. Xóa tay trước khi chạy lại." -f $d, $_.Exception.Message) }
+    }
+    Write-MsaLog -Level INFO -Message 'Chưa dừng ứng dụng, chưa đổi current, chưa sao lưu hay ghi CSDL.'
+    throw $err
+  }
 }
 
 # 4. sao lưu trước triển khai
