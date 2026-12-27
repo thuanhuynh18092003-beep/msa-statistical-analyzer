@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. Bổ sung 26/12/2026 (§4.1 `preloadEnabled`; §4.7 mục 7–9 lỗi mã 1 và che giá trị, BUG-060; §9 mục 12): **Đề xuất**. Sửa 27/12/2026 (§4.2, §9 mục 4: IIS trả **413.1** cho yêu cầu > 30.000.000 B, F-033-06): sửa lỗi văn bản, **không đổi quyết định**. Bổ sung 27/12/2026 (§4.7 mục 10–13: đối chiếu che giá trị của DEV-FIX-067; §4.10 mới: phạm vi manifest nghiệm thu gồm `scripts\` và dữ liệu test, F-033-08, QS-43-6): **Đề xuất**. |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. Bổ sung 26/12/2026 (§4.1 `preloadEnabled`; §4.7 mục 7–9 lỗi mã 1 và che giá trị, BUG-060; §9 mục 12): **Đề xuất**. Sửa 27/12/2026 (§4.2, §9 mục 4: IIS trả **413.1** cho yêu cầu > 30.000.000 B, F-033-06): sửa lỗi văn bản, **không đổi quyết định**. Bổ sung 27/12/2026 (§4.7 mục 10–13: đối chiếu che giá trị của DEV-FIX-067; §4.10 mới: phạm vi manifest nghiệm thu gồm `scripts\` và dữ liệu test, F-033-08, QS-43-6): **APPROVED 27/12/2026** (điều phối viên duyệt theo ủy quyền Project Owner; §4.10 đã thực hiện ở TASK-049, nghiệm thu 27/12/2026, tag `accept/TASK-049`). |
 | Ngày đề xuất | 06/12/2026; sửa lỗi văn bản 21/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-08, SP-09, SP-10, SP-15 (`TASK-027_Security_Performance_Report.md`); BUG-019; QC-RETEST-027B §9 (IIS/limits NOT VERIFIED); DEV-FIX-027B §3.3 (bảng giới hạn theo tầng); bản nháp `docs/operations/deployment.md`, `docs/operations/backup-restore.md`. Sửa lỗi 21/12/2026: SR-032-06, SR-032-10 (`Security_Review_TASK-032.md`); QC-RETEST-032 §3.6, §6 mục 3 |
@@ -251,7 +251,7 @@ Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo
 - Kiểm tra giấy phép nhúng phông vào PDF trước khi dùng (security-devops ghi kết luận vào tài liệu vận hành).
 - Kiểm tra sau mỗi lần triển khai: xuất một PDF có chuỗi "Phân tích hệ thống đo lường – Người vận hành" và đối chiếu bằng mắt + trích văn bản PDF.
 
-### 4.10 Phạm vi manifest nghiệm thu (bổ sung 27/12/2026, F-033-08, QS-43-6; Đề xuất — chờ điều phối viên duyệt)
+### 4.10 Phạm vi manifest nghiệm thu (bổ sung 27/12/2026, F-033-08, QS-43-6; APPROVED 27/12/2026, điều phối viên theo ủy quyền Project Owner; thực hiện ở TASK-049)
 
 **Bối cảnh.** Manifest SHA-256 (ADR-001; `scripts\make-manifest.ps1`, phạm vi mặc định `TASK-037`) là căn cứ baseline của quy tắc 1 trong CLAUDE.md. `Build-MsaRelease.ps1` cũng dùng nó (§4.8 bước 1).
 
