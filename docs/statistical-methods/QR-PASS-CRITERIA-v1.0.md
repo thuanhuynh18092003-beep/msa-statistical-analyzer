@@ -1,9 +1,9 @@
-# QR-PASS-CRITERIA v1.2 — Tiêu chí "đạt" để được tạo tem QR (GR&R và AR&R)
+# QR-PASS-CRITERIA v1.3 — Tiêu chí "đạt" để được tạo tem QR (GR&R và AR&R)
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **Bản 1.1: APPROVED 26/12/2026 (Project Owner).** Căn cứ: dòng "Project Owner quyết định trực tiếp về TASK-038" ngày 26/12/2026 trong `Report_progress\TASK-027\TASK-027_Quyet_dinh_Project_Owner.md`: (1) bản đầu tạo tem trên web/PDF, không gửi lệnh tới máy in; (2) duyệt thư viện QR `Net.Codecrete.QrCodeGenerator`; (3) giữ toàn bộ mặc định PO-QR-01..24, trong đó PO-QR-01..10 là Q1–Q10 và PO-QR-11, PO-QR-12 là OBS-2, OBS-3 của tài liệu này (câu trả lời ở §10). Ghi trạng thái theo căn cứ trên; msa-statistician không tự duyệt. **Bản 1.2 (27/12/2026): APPROVED 27/12/2026** (điều phối viên ghi duyệt theo ủy quyền Project Owner 16–17/12 và 25/12/2026; căn cứ: dòng 27/12/2026 "Lượt tài liệu solution-architect sau TASK-033" và dòng duyệt QR-PASS-CRITERIA v1.2 trong `TASK-027_Quyet_dinh_Project_Owner.md`). Bản 1.2 chỉ sửa văn bản: múi giờ của ngày trên tem và trang tra cứu (§7.1, §7.2, OBS-5), theo quyết định của điều phối viên ngày 27/12/2026 (theo ủy quyền Project Owner); ghi chú làm rõ dưới bảng §3.2 (QS-S1, QS-S2 của ADR-007 §34). Quy tắc quyết định, ngưỡng, tham số và `CriteriaVersion` của bản 1.1 APPROVED giữ nguyên, vẫn hiệu lực (§5.3) |
-| Phiên bản | 1.2 (27/12/2026). Giữ tên tệp `QR-PASS-CRITERIA-v1.0.md` để không gãy liên kết. Bản 1.0: commit `35a1f26`. Bản 1.1: commit `4240f5b` (tag `accept/TASK-038`). Lịch sử ở §14 |
+| Trạng thái | **Bản 1.1: APPROVED 26/12/2026 (Project Owner).** Căn cứ: dòng "Project Owner quyết định trực tiếp về TASK-038" ngày 26/12/2026 trong `Report_progress\TASK-027\TASK-027_Quyet_dinh_Project_Owner.md`: (1) bản đầu tạo tem trên web/PDF, không gửi lệnh tới máy in; (2) duyệt thư viện QR `Net.Codecrete.QrCodeGenerator`; (3) giữ toàn bộ mặc định PO-QR-01..24, trong đó PO-QR-01..10 là Q1–Q10 và PO-QR-11, PO-QR-12 là OBS-2, OBS-3 của tài liệu này (câu trả lời ở §10). Ghi trạng thái theo căn cứ trên; msa-statistician không tự duyệt. **Bản 1.2 (27/12/2026): APPROVED 27/12/2026** (điều phối viên ghi duyệt theo ủy quyền Project Owner 16–17/12 và 25/12/2026; căn cứ: dòng 27/12/2026 "Lượt tài liệu solution-architect sau TASK-033" và dòng duyệt QR-PASS-CRITERIA v1.2 trong `TASK-027_Quyet_dinh_Project_Owner.md`). Bản 1.2 chỉ sửa văn bản: múi giờ của ngày trên tem và trang tra cứu (§7.1, §7.2, OBS-5), theo quyết định của điều phối viên ngày 27/12/2026 (theo ủy quyền Project Owner); ghi chú làm rõ dưới bảng §3.2 (QS-S1, QS-S2 của ADR-007 §34). Quy tắc quyết định, ngưỡng, tham số và `CriteriaVersion` của bản 1.1 APPROVED giữ nguyên, vẫn hiệu lực (§5.3). **Bản 1.3 (28/12/2026): APPROVED 28/12/2026 (điều phối viên theo ủy quyền Project Owner)**. Chỉ làm rõ xử lý payload hỏng (§5.1.1, §5.4; BUG-085, BUG-086) và cập nhật trạng thái công việc; không đổi ngưỡng, công thức hay kết quả của run lành |
+| Phiên bản | 1.3 (28/12/2026). Giữ tên tệp `QR-PASS-CRITERIA-v1.0.md` để không gãy liên kết. Bản 1.0: commit `35a1f26`. Bản 1.1: commit `4240f5b` (tag `accept/TASK-038`). Lịch sử ở §14 |
 | Người soạn | msa-statistician |
 | Thuộc | TASK-038 (đặc tả in QR, chỉ tài liệu). Trả lời câu hỏi 1 của ADR-007 §2. Đặc tả tổng `docs/specs/SPEC-QR-PRINT-v1.0.md` (bản 1.1, chế độ tem web/PDF) do solution-architect viết, tham chiếu tài liệu này là **[CRIT]**. Thiết kế kỹ thuật bản đầu: ADR-007 Phần C §26–§33 |
 | Thuật ngữ (v1.1) | **Tem**: bản ghi tem bất biến (mã tem ngẫu nhiên, bản chụp nội dung `ContentJson`) do ứng dụng tạo khi phê duyệt hoặc in lại. **Mở/tải tem**: mở trang tem để in bằng trình duyệt, hoặc tải PDF khổ tem/A4. **In lại**: tạo tem mới (mã mới), tem cũ thành "Đã thay thế". Bản đầu **không** có lệnh in, hàng đợi in hay bước gửi tới máy in ([SPEC] §0); ứng dụng không biết tem đã ra giấy hay chưa |
@@ -157,6 +157,23 @@ Ghi chú toán học: khi Miss ≤ 2 % và False alarm ≤ 5 % thì Effectivenes
 | QR-C-04 | `AlgorithmVersion` không thuộc danh sách cho phép, hoặc (GR&R) `SpecificationVersion ≠ "SPEC-GRR-ANOVA v1.0"` | `NotEligible` (`QR-C-ALGO`) |
 | QR-C-05 | Payload không đọc được, hoặc có giá trị không hữu hạn ở chỗ đặc tả đòi hữu hạn | `NotEvaluated` (`QR-C-INTEGRITY`) |
 
+#### 5.1.1. Làm rõ QR-C-04 và QR-C-05 khi payload hỏng (v1.3, BUG-085)
+
+`AlgorithmVersion` là cột riêng của run, đọc được cả khi payload hỏng. `SpecificationVersion` nằm **trong** payload. Vế "`SpecificationVersion ≠ …`" của QR-C-04 chỉ có nghĩa khi payload đọc được: không biết phiên bản đặc tả không phải là khác phiên bản. Sau QR-C-01..03, thứ tự chính xác là:
+
+| Bước | Điều kiện | Kết quả |
+|---|---|---|
+| 1 (QR-C-04, vế thuật toán) | Cột `AlgorithmVersion` không thuộc danh sách cho phép, **dù payload đọc được hay không** | `NotEligible`, `QR-C-ALGO` |
+| 2 (QR-C-05, vế payload) | Payload không đọc được (§5.4) | `NotEvaluated`, `QR-C-INTEGRITY` |
+| 3 (QR-C-04, vế đặc tả; chỉ GR&R) | Payload đọc được, `SpecificationVersion ≠ "SPEC-GRR-ANOVA v1.0"` | `NotEligible`, `QR-C-ALGO` |
+| 4 (QR-C-05, vế giá trị) | Giá trị không hữu hạn hoặc không nhất quán | `NotEvaluated`, `QR-C-INTEGRITY` |
+
+- Bước đầu tiên khớp quyết định và chỉ trả **một** mã. Payload hỏng **và** thuật toán không được phép: chỉ `QR-C-ALGO`, `NotEligible`. Lý do: kết luận này chắc chắn đúng mà không cần payload, và câu "Hãy phân tích lại" đúng, vì khóa chống trùng có `AlgorithmVersion` nên phân tích lại tạo run mới. Payload hỏng với thuật toán được phép thì phân tích lại trả về chính run hỏng, nên phải là `QR-C-INTEGRITY`.
+- Study lưu trữ hoặc run lịch sử vẫn xét trước (`QR-C-ARCHIVED`, `QR-C-HISTORICAL`), kể cả khi payload hỏng.
+- AR&R: `Arr.Enabled = false` vẫn chặn trước tiên (`QR-A-NE-SPEC`). Khi bật, theo bước 1, 2, 4.
+- Mã quy trình của Infrastructure (ví dụ `QR-P-NO-EXECUTOR`) vẫn có thể được nối thêm sau mã của hàm quyết định.
+- Trong hàm Core, "payload không đọc được" là `Statistics` hoặc `Classification` null (AR&R: `Statistics` null). Nếu cả hai có giá trị mà `SpecificationVersion` null thì vẫn là bước 3 (`QR-C-ALGO`).
+
 ### 5.2. Thời điểm đánh giá
 
 Đánh giá lại hàm quyết định **ở mỗi bước**, theo cấu hình tiêu chí **hiện hành** và trạng thái run/Study đọc lại tại bước đó. Chế độ tem web/PDF của bản đầu ([SPEC] v1.1 §3.3) có bốn bước:
@@ -184,6 +201,42 @@ Mỗi quyết định (và mỗi lần mở/tải tem) lưu `CriteriaVersion = "
 Bản 1.1 không đổi quy tắc, ngưỡng hay tham số nào so với 1.0; chỉ đổi trạng thái và thuật ngữ. Chuỗi `"QR-PASS-CRITERIA v1.0"` chưa từng được lưu (hàm chưa cài đặt), nên bản cài đặt đầu tiên (TASK-043) dùng `"QR-PASS-CRITERIA v1.1"`. Các tham số quy trình (`Qr:Criteria:RequireExecutor`, độ dài lý do, giới hạn tần suất, `Qr:Label:*`) **không** thuộc dấu vân tay ([SPEC] §8).
 
 **Bản 1.2 giữ `CriteriaVersion = "QR-PASS-CRITERIA v1.1"`.** Từ bản 1.2, `CriteriaVersion` là phiên bản **bộ quy tắc quyết định** (quy tắc, thứ tự, ngưỡng, tham số và cách hiểu đầu vào của §3–§5), không phải số phiên bản văn bản. Chuỗi này chỉ tăng khi một run có thể nhận kết quả hoặc mã quy tắc khác. Bản 1.2 chỉ sửa văn bản: múi giờ hiển thị ngày (§7), và ghi chú dưới bảng §3.2 ghi lại đúng hành vi TASK-043 đã cài và QC đã xác nhận (không đổi kết quả hay mã của run nào). Vì vậy giá trị `QrCriteriaFingerprint.CriteriaVersion` đã cài ở TASK-043 và các bản ghi quyết định đã lưu vẫn đúng. Dấu vân tay mặc định `00f2e3a2…fc65` không đổi: nó chỉ băm bộ tham số §3.3/§4.4 (không chứa chuỗi `CriteriaVersion`), và bản 1.2 không đổi tham số nào.
+
+**Bản 1.3 cũng giữ `"QR-PASS-CRITERIA v1.1"`** và dấu vân tay mặc định. §5.1.1 đổi mã của run có payload hỏng từ `QR-C-ALGO` sang `QR-C-INTEGRITY`. Đây là ngoại lệ có chủ ý của quy tắc "chuỗi tăng khi mã có thể khác" ở trên, vì ba lý do: đó là sửa cài đặt cho đúng QR-C-05; run hỏng trước và sau đều không được tạo tem; thao tác bị từ chối không ghi dòng (§5.2) nên không có bản ghi quyết định nào mang mã cũ. Mọi run lành giữ nguyên kết quả và mã.
+
+### 5.4. Payload đầy đủ (v1.3, BUG-086)
+
+Payload "đọc được" khi JSON giải mã được theo bộ đọc nghiêm ngặt và thỏa **mọi** điều kiện dưới đây. Thiếu một điều kiện là không đọc được, áp dụng như nhau cho trang Kết quả, báo cáo và tem QR. Các điều kiện suy từ bộ tính `crossed-random-effects-1.1` và `attribute-agreement-1.1`.
+
+**GR&R**
+
+| Mã | Điều kiện |
+|---|---|
+| P-G1 | Mỗi dòng ANOVA có đủ 9 khóa `Source, Ss, Df, Ms, F, PValue, ErrorTerm, DenominatorDf, FDiagnostic`. Thiếu khóa là hỏng; khóa có giá trị null là hợp lệ |
+| P-G2 | `Full` **luôn** có đúng 5 dòng, theo thứ tự: `Part`, `Operator`, `Part × Operator`, `Repeatability`, `Total`, kể cả khi không chọn được mô hình |
+| P-G3 | `SelectedModel` là null, `"WITH_INTERACTION"` hoặc `"WITHOUT_INTERACTION"` |
+| P-G4 | `SelectedModel` **null**: `Final` rỗng, `Components` rỗng, `GrrRatio`, `NdcRaw`, `SelectionReason` đều null, phân loại Not Evaluated `CLS-NE-MISSING`, `NdcInteger` null |
+| P-G5 | `SelectedModel` **khác null**: `Final` có đúng 5 dòng như `Full` (`WITH_INTERACTION`) hoặc 4 dòng `Part`, `Operator`, `Pooled Error`, `Total` (`WITHOUT_INTERACTION`); `Components` có đúng 7 dòng, mỗi tên một lần: `Repeatability`, `Operator`, `Part × Operator`, `Reproducibility`, `Total GR&R`, `Part-to-Part`, `Total Variation`; `GrrRatio` và `NdcRaw` khác null |
+
+**AR&R**
+
+| Mã | Điều kiện |
+|---|---|
+| P-A1 | `Appraisers` có **ít nhất 1** dòng (không phải 2: Study AR&R 1 người là hợp lệ) |
+| P-A2 (nên có) | Tổng từng ô `TrueAccept`, `FalseAccept`, `FalseReject`, `TrueReject` của mọi người đánh giá bằng ô tương ứng của `Confusion` hệ thống. Bắt được trường hợp mất một vài người, trừ người có cả bốn ô bằng 0 (Study không có mẫu chuẩn) |
+
+**Trường hợp hợp lệ, không được chặn**
+
+- Không chọn được mô hình (kiểm định tương tác 0/0): không chỉ khi mọi số đo bằng nhau (G-NE1), mà cả khi các lần đo lặp giống hệt nhau và không có tương tác, dù mẫu hoặc người đo khác nhau (G-NE2). `Full` vẫn đủ 5 dòng.
+- **Có mô hình nhưng Not Evaluated**: `NdcRaw ≥ 2³¹` cho `CLS-NE-INVALID`, `NdcInteger` null, `Components` và `GrrRatio` đầy đủ (H-1). Không được suy "Not Evaluated thì phải rỗng", cũng không được đòi `NdcInteger` khi có mô hình.
+- `NdcRaw = 0` và `GrrRatio = 1` khi phương sai Part-to-Part bị cắt về 0 (H-2, H-3).
+- Dòng ANOVA: `F, PValue, ErrorTerm, DenominatorDf, FDiagnostic` null ở dòng sai số và `Total` (dòng này có thêm `Ms` null). Dòng được kiểm định có `F` null khi mẫu số 0 (`FDiagnostic` là `ABOVE_FINITE_RANGE` với p = 0, hoặc `UNDEFINED` với p null).
+- Thành phần `Part × Operator` có mọi giá trị số null và `IsIncluded = false` khi `WITHOUT_INTERACTION`. `RawVariance` null ở `Reproducibility`, `Total GR&R`, `Total Variation`. `ToleranceRatio` null khi không có LSL/USL hợp lệ.
+- AR&R: 1 người, 1 lần thử hoặc không có mẫu chuẩn: các `Total` bằng 0, `FleissKappa`, `FleissConfidence95` và khoảng tin cậy null (A-NE2).
+
+**Căn cứ P-G5.** Có mô hình nghĩa là MS tương tác và MS sai số không cùng bằng 0, nên σ²_GRR > 0; do đó tổng phương sai > 0, `GrrRatio` và `NdcRaw` xác định. Nhánh "tổng phương sai bằng 0" sau khi đã chọn mô hình chỉ tới được khi số `double` tràn xuống 0, không xảy ra với số đo `decimal` (bước nhỏ nhất 10⁻²⁸, bình phương 10⁻⁵⁶).
+
+**Kiểm chứng (28/12/2026).** Harness riêng gọi `MSA.Analyzer.Core.dll` Release: 5 fixture GR&R, 5 ca biên, 200.000 bộ dữ liệu ngẫu nhiên (thang 10⁻²⁰..10¹⁹), 12 fixture AR&R và 5.001 bộ AR&R khác: 0 run lành vi phạm P-G2..P-G5, P-A1, P-A2. P-G1 suy từ mã: bộ ghi mặc định ghi cả khóa null. **NOT VERIFIED:** payload của `crossed-random-effects-1.0` (bản phát triển trước khi TASK-020 đóng), vì không có mẫu để thử.
 
 ## 6. Ca biên
 
@@ -302,7 +355,7 @@ Tên chỉ số AR&R trên tem và trang tra cứu theo AIAG ("Miss rate", "Fals
 | A-B3 | A1 False alarm | 0,05 (3/60) | 0,05 | 0 | PASS |
 | A-L1 (100 người, 6000 dòng) | hệ thống; A100 | Eff 0,9998333 / FA 0,000333 / Cohen 0,9996667 / Fleiss 0,9993333; A100 FA 0,0333333 | như mong đợi | 0 | PASS |
 
-### 9.3. Quyết định QR mong đợi (hàm chưa được cài đặt: NOT VERIFIED trên ứng dụng)
+### 9.3. Quyết định QR mong đợi (tính bằng script độc lập)
 
 Mặc định: `AllowConditional = false`, `ToleranceGate = true`, `RequireTolerance = false`, `Arr.Enabled = true` (bật riêng cho kiểm thử; mặc định sản phẩm là `false` → mọi ca A-* cho `NotEvaluated` `QR-A-NE-SPEC`).
 
@@ -348,6 +401,25 @@ Mặc định: `AllowConditional = false`, `ToleranceGate = true`, `RequireToler
 | S-5 | Sửa dữ liệu rồi phân tích lại | Run cũ NotEligible, run mới được đánh giá độc lập |
 | S-6 | Run GR&R gắn với Study AR&R | NotEligible (QR-C-01) |
 | S-7 | Đổi `Grr.ToleranceGate` | Dấu vân tay đổi. Quyết định đã lưu của tem cũ không đổi. Lần mở/tải tem kế tiếp được đánh giá theo cấu hình mới (E24) |
+| S-8 | Thuật toán 1.1, payload là `{}`, chuỗi không phải JSON, hoặc thiếu một trường (`StudyVariationRatio`, `SpecificationVersion`…) | NotEvaluated, chỉ `QR-C-INTEGRITY` |
+| S-9 | Như S-8 nhưng cột `AlgorithmVersion = crossed-random-effects-1.0` | NotEligible, chỉ `QR-C-ALGO` |
+| S-10 | Payload đọc được, thuật toán 1.1, `SpecificationVersion = "SPEC-GRR-ANOVA v1.1"` | NotEligible, `QR-C-ALGO` |
+| S-11 | Như S-8 nhưng Study đã lưu trữ / run đã lịch sử | NotEligible, `QR-C-ARCHIVED` / `QR-C-HISTORICAL` |
+| S-12 | AR&R bật, payload hỏng, thuật toán `attribute-agreement-1.1` / `1.0` | NotEvaluated `QR-C-INTEGRITY` / NotEligible `QR-C-ALGO`. Khi tắt: `QR-A-NE-SPEC` |
+
+### 9.5. Ca payload đầy đủ (§5.4)
+
+Run lành phải **đọc được** (3 mẫu × 2 người × 2 lần; i, j, t đếm từ 0):
+
+| Ca | Số đo | Mong đợi |
+|---|---|---|
+| H-1 | i·10¹⁰, riêng (i, j, t) = (0, 0, 1) là 0,1 | `WITHOUT_INTERACTION`; %GRR ≈ 2,88674E−12; ndc thô ≈ 4,88440E+11; Not Evaluated `CLS-NE-INVALID`; 7 thành phần |
+| H-2 | 1 nếu i = j, còn lại 0 | `WITH_INTERACTION`; tương tác F null, p = 0, `ABOVE_FINITE_RANGE`; %GRR = 1; ndc 0; Failed `CLS-NDC-LT5` |
+| H-3 | t | `WITHOUT_INTERACTION`; %GRR = 1; ndc 0; Failed `CLS-NDC-LT5`; trong `Full`, dòng Part và Operator có p null, `UNDEFINED` |
+| H-4 | G-NE1, G-NE2 | `SelectedModel` null; `Full` 5 dòng, `Final` và `Components` rỗng; Not Evaluated |
+| H-5 | A-NE2 (1 người, 1 lần, không chuẩn) | `Appraisers` 1 dòng; đọc được |
+
+Payload hỏng phải **không đọc được** (sửa từ một run Passed có mô hình, hoặc run AR&R): bỏ khóa `F`, `PValue`, `ErrorTerm`, `DenominatorDf` hoặc `FDiagnostic`; `Full` rỗng; `Final` rỗng; `Components` rỗng; mất hoặc lặp dòng `Total GR&R`; `GrrRatio` null; `NdcRaw` null; `SelectedModel` null nhưng còn `Components`; `Appraisers` rỗng; mất một người đánh giá có mẫu chuẩn (P-A2).
 
 ## 10. Câu hỏi cho Project Owner và câu trả lời (26/12/2026)
 
@@ -370,12 +442,12 @@ Căn cứ: dòng "Project Owner quyết định trực tiếp về TASK-038" ng�
 
 ## 11. NOT VERIFIED
 
-- Hàm quyết định QR chưa được cài đặt. Cột "quyết định QR" ở §9.3 chỉ được tính bằng script độc lập, chưa kiểm trên ứng dụng.
+- (Đã đóng) Hàm quyết định QR đã cài ở TASK-043; QC-TASK-043 đối chiếu ứng dụng với §9.3 và §9.4 (U-*, S-1..S-6), harness 296/296 đạt. Các ca S-8..S-12 và §9.5 (v1.3) chưa kiểm trên ứng dụng.
 - Số trang AIAG MSA 4th ed. chưa đối chiếu với bản in; chỉ dẫn mức chương/mục. Ngưỡng Kappa > 0,75 lấy theo AIAG. Biểu mẫu QCC-06-155 v02 chỉ có bảng Effectiveness/Miss/False alarm; ngưỡng Kappa của nhà máy chưa xác định.
 - Bộ tính AR&R chưa được kiểm chứng với workbook nhà máy (chưa có SPEC-ARR). Đối chiếu ở §9.2 chỉ chứng minh ứng dụng khớp định nghĩa AIAG trên fixture tổng hợp.
 - Định dạng vi-VN (`P4`, `P2`, `F4`, `G9`) chỉ kiểm trên máy này (.NET 10, Windows 11), chưa kiểm trên máy chủ nhà máy.
 - Câu "AR&R có quyết định riêng" ở ADR-007 §1 chưa tìm được tài liệu nguồn. Mã hiện tại không có phân loại AR&R.
-- Hiển thị chỉ số trên trang tem và PDF tem (`P4`, ndc số nguyên, `N/A`) chưa có mã để kiểm; khi có (TASK-045), QC đối chiếu chuỗi hiển thị trên tem với trang Results GR&R của cùng run.
+- (Đã đóng) Hiển thị chỉ số trên trang tem và PDF tem: QC-TASK-045 xác nhận %GRR, ndc, %Tolerance và `N/A` khớp payload và trang Kết quả.
 - Tem in ra giấy, máy in, kích thước tem, khả năng quét QR: ngoài phạm vi tài liệu này ([SPEC] §11, AC-QR-35, AC-QR-40).
 
 ## 12. Quan sát ngoài phạm vi (không tự sửa)
@@ -384,7 +456,7 @@ Căn cứ: dòng "Project Owner quyết định trực tiếp về TASK-038" ng�
 - **OBS-2 (TASK-025):** AR&R hiển thị không đồng nhất: trang Results dùng `P2`/`F4`, báo cáo PDF/Excel dùng `P4`/`G9`. Giá trị thô giống nhau, chỉ khác số chữ số. Project Owner 26/12/2026 (PO-QR-11): **chưa đổi**. Giữ mở, không giao developer.
 - **OBS-3:** Trang Results và báo cáo AR&R chưa hiển thị Effectiveness (`DecisionAgreement`) và chưa ghi tên AIAG (Miss rate, False alarm rate) bên cạnh FAR/FRR. Project Owner 26/12/2026 (PO-QR-12): **làm cùng TASK QR AR&R sau này**. Không thuộc TASK-043..047.
 - **OBS-4:** Ứng dụng không tính Cohen kappa theo cặp người đánh giá (A-B, B-C, C-A) như biểu mẫu nhà máy. Xử lý trong SPEC-ARR.
-- **OBS-5 (v1.1, chuyển solution-architect):** Múi giờ của ngày trên tem chưa thống nhất. [SPEC] §4.2 ghi "Ngày phê duyệt: giờ địa phương máy chủ" nhưng không nêu múi giờ của "Ngày phân tích". Ứng dụng hiện hiển thị mọi thời điểm theo UTC, không đổi sang giờ địa phương (`DisplayFormat.cs`), và §7.2 của tài liệu này giữ quy ước đó cho trang tra cứu. Run chạy từ 00:00 đến 06:59 giờ Việt Nam (UTC+7) sẽ có ngày UTC sớm hơn ngày địa phương một ngày. Khi đó tem và trang tra cứu có thể lệch ngày, hoặc ngày phân tích muộn hơn ngày phê duyệt. Không ảnh hưởng quyết định thống kê (quyết định không dùng ngày). Đề nghị: dùng **cùng một** múi giờ cho cả hai ngày trên tem, khớp quy ước của trang tra cứu. Đây là quy ước hiển thị nên tài liệu này không tự chọn. **Đã đóng ở v1.2 (27/12/2026):** điều phối viên quyết định (theo ủy quyền Project Owner) cả hai ngày dùng giờ địa phương của máy chủ, trang tra cứu hiện hai ngày đó giống tem; §7.1 và §7.2 đã sửa theo. Việc còn lại thuộc vai trò khác: TASK-045/TASK-046 cài đặt (developer); kiểm múi giờ máy chủ (SE Asia Standard Time) trong go-live checklist (security-devops). Chữ `yyyyMMdd` của số tem đọc bằng mắt thuộc [SPEC] §4.2, không thuộc tài liệu này; đề nghị solution-architect ghi rõ nó dùng cùng múi giờ để người đọc không thấy hai ngày khác nhau trên cùng một tem.
+- **OBS-5 (v1.1, chuyển solution-architect):** Múi giờ của ngày trên tem chưa thống nhất. [SPEC] §4.2 ghi "Ngày phê duyệt: giờ địa phương máy chủ" nhưng không nêu múi giờ của "Ngày phân tích". Ứng dụng hiện hiển thị mọi thời điểm theo UTC, không đổi sang giờ địa phương (`DisplayFormat.cs`), và §7.2 của tài liệu này giữ quy ước đó cho trang tra cứu. Run chạy từ 00:00 đến 06:59 giờ Việt Nam (UTC+7) sẽ có ngày UTC sớm hơn ngày địa phương một ngày. Khi đó tem và trang tra cứu có thể lệch ngày, hoặc ngày phân tích muộn hơn ngày phê duyệt. Không ảnh hưởng quyết định thống kê (quyết định không dùng ngày). Đề nghị: dùng **cùng một** múi giờ cho cả hai ngày trên tem, khớp quy ước của trang tra cứu. Đây là quy ước hiển thị nên tài liệu này không tự chọn. **Đã đóng ở v1.2 (27/12/2026):** điều phối viên quyết định (theo ủy quyền Project Owner) cả hai ngày dùng giờ địa phương của máy chủ, trang tra cứu hiện hai ngày đó giống tem; §7.1 và §7.2 đã sửa theo. Đã cài đặt: tem ở TASK-045 (nghiệm thu 27/12/2026), trang tra cứu ở TASK-046 (nghiệm thu 28/12/2026). Việc còn lại: kiểm múi giờ máy chủ (SE Asia Standard Time) trong go-live checklist (security-devops, trước khi bật `Qr:Enabled` ở TASK-047). Chữ `yyyyMMdd` của số tem đọc bằng mắt: [SPEC] §4.2 đã ghi rõ là ngày phê duyệt, giờ địa phương máy chủ.
 
 ## 13. Tài liệu tham chiếu
 
@@ -400,3 +472,4 @@ Căn cứ: dòng "Project Owner quyết định trực tiếp về TASK-038" ng�
 | 1.0 | 26/12/2026 | msa-statistician | Bản đề xuất đầu tiên (TASK-038), commit `35a1f26`. Chờ Project Owner duyệt |
 | 1.1 | 26/12/2026 | msa-statistician | Theo quyết định Project Owner 26/12/2026 và [SPEC] v1.1 (chế độ tem web/PDF). Trạng thái chuyển sang APPROVED 26/12/2026 (Project Owner), ghi theo căn cứ ở đầu tài liệu. §10: câu trả lời Q1–Q10 (PO-QR-01..10), OBS-2/OBS-3 (PO-QR-11/12), tất cả theo mặc định. §5.2: các bước đánh giá lại ở chế độ web (đề nghị; phê duyệt và tạo tem; mỗi lần mở/tải tem; in lại) thay cho "tạo lệnh in / trước khi gửi tới máy in"; định nghĩa "cho phép" từng bước. §5.3: `CriteriaVersion = "QR-PASS-CRITERIA v1.1"`. §7: bỏ gợi ý QR chứa `PrintJobId`/`RunId`; QR chỉ chứa URL tra cứu với mã tem ngẫu nhiên; danh sách trường trên tem khớp [SPEC] §4.2 (thêm "Ngày phân tích", "Ngày phê duyệt", số tem; bỏ nhãn phân loại khỏi tem); tách §7.1 tem và §7.2 trang tra cứu. E14, E16, E20, E24, S-7, I-1, I-3, I-5: đổi "lệnh in"/"nhãn"/"in mới" sang "tem"/"mở/tải tem"/"in lại". Thêm OBS-5 (múi giờ ngày trên tem). **Không đổi** công thức, ngưỡng, tham số mặc định, quy tắc làm tròn, 26 ca kiểm chứng và dữ liệu chuẩn (tái lập trùng byte, §9.1) |
 | 1.2 | 27/12/2026 | msa-statistician | PROPOSED, chỉ sửa văn bản; APPROVED 27/12/2026 (điều phối viên theo ủy quyền Project Owner). (1) OBS-5 đóng theo quyết định của điều phối viên 27/12/2026 (theo ủy quyền Project Owner): §7.1 "Ngày phân tích" và "Ngày phê duyệt" dùng giờ địa phương của máy chủ, khớp [SPEC] §4.2; §7.2 trang tra cứu hiện hai ngày đó giống tem, các thời điểm khác giữ UTC có nhãn; §12 OBS-5 ghi đã đóng. (2) §3.2 thêm ghi chú trả lời QS-S1/QS-S2 (ADR-007 §34): `ToleranceRatio(Total GR&R)` null khi LSL/USL hợp lệ chỉ do phép chia tràn `double`, không xảy ra được trên dữ liệu `decimal` nhập qua ứng dụng; xác nhận áp QR-G-05 (`QR-G-TOL-GT30`, `NotEligible`) như TASK-043 đã cài; đề nghị câu lý do trung tính thay câu ở ADR-007 §34 mục 2. (3) §5.3: `CriteriaVersion` là phiên bản bộ quy tắc quyết định; bản 1.2 **giữ** `"QR-PASS-CRITERIA v1.1"` và dấu vân tay mặc định `00f2e3a2…fc65`. **Không đổi** quy tắc, thứ tự, ngưỡng, tham số, quy tắc làm tròn, 26 ca kiểm chứng §9, 17 CSV và `expected_results.json` (trùng byte, kiểm SHA-256 trước và sau khi sửa) |
+| 1.3 | 28/12/2026 | msa-statistician | PROPOSED; APPROVED 28/12/2026 (điều phối viên theo ủy quyền Project Owner). (1) §5.1.1: thứ tự QR-C-04/QR-C-05 khi payload hỏng (BUG-085). (2) §5.4: điều kiện payload đầy đủ và các trường hợp rỗng/null hợp lệ (BUG-086). (3) §9.4 thêm S-8..S-12; §9.5 mới. (4) Cập nhật trạng thái đã làm ở §9.3, §11 và OBS-5 (TASK-043, TASK-045, TASK-046 đã nghiệm thu). §5.3: giữ `CriteriaVersion` và dấu vân tay. **Không đổi** ngưỡng, công thức, tham số, quy tắc làm tròn, kết quả hay mã của run lành, 26 ca kiểm chứng và dữ liệu chuẩn |
