@@ -29,7 +29,7 @@ public enum QrActionStatus
     NotAllowed,
     /// <summary>Dữ liệu hoặc trạng thái đổi giữa lúc tải trang/pha đọc và pha ghi → 409.</summary>
     Changed,
-    /// <summary>TASK-045: vượt giới hạn số lần mở/tải tem của người dùng → 429.</summary>
+    /// <summary>TASK-045: vượt giới hạn số lần mở/tải tem của người dùng; TASK-046: vượt giới hạn số lần in lại của người dùng → 429.</summary>
     RateLimited
 }
 
@@ -39,13 +39,32 @@ public sealed record QrActionResult(QrActionStatus Status, string Message)
     public IReadOnlyList<string> Reasons { get; init; } = [];
     public Guid? LabelId { get; init; }
     public string? DisplayNumber { get; init; }
+    /// <summary>TASK-046: với <see cref="QrActionStatus.RateLimited"/>, thời gian tới lúc được in lại tiếp.</summary>
+    public TimeSpan? RetryAfter { get; init; }
     public bool Succeeded => Status == QrActionStatus.Success;
 }
 
-/// <summary>Một tem trong khối "Tem QR" (TASK-044 chỉ hiện số tem và trạng thái).</summary>
+/// <summary>TASK-046 ([SPEC] §3.4, §6): số lần mở/tải của một tem và lần cuối (<see cref="LastFormat"/>: một trong <see cref="LabelRenderEvent.Formats"/>).</summary>
+public sealed record QrRenderSummary(int Count, DateTime? LastAtUtc, string? LastFormat)
+{
+    public static QrRenderSummary None { get; } = new(0, null, null);
+}
+
+/// <summary>Một tem trong khối "Tem QR" và trong danh sách tem của trang tra cứu.</summary>
 public sealed record QrLabelSummary(Guid Id, string DisplayNumber, string ResultText, DateTime CreatedAtUtc, bool Revoked, bool Superseded)
 {
     public string StatusText => Revoked ? "Đã thu hồi" : Superseded ? "Đã thay thế" : "Hiệu lực";
+    public QrRenderSummary Renders { get; init; } = QrRenderSummary.None;
+    /// <summary>Số tem của tem thay thế.</summary>
+    public string? SupersededBy { get; init; }
+    public string? RevocationReason { get; init; }
+    public DateTime? RevokedAtUtc { get; init; }
+    /// <summary>TASK-046 (QS-45-3): lý do máy chủ chắc chắn từ chối mở/tải tem này theo dữ liệu vừa đọc (rỗng: hiện nút mở/tải).</summary>
+    public IReadOnlyList<string> OpenRefusalCodes { get; init; } = [];
+    public IReadOnlyList<string> OpenRefusalReasons { get; init; } = [];
+    public bool CanOpen => OpenRefusalCodes.Count == 0;
+    /// <summary>In lại được theo dữ liệu vừa đọc (chưa xét giới hạn số lần).</summary>
+    public bool CanReprint { get; init; }
 }
 
 /// <summary>Sự kiện phê duyệt để hiển thị (không có mã định danh nhạy cảm ngoài tên đăng nhập đã chụp).</summary>
@@ -67,7 +86,8 @@ public sealed record QrPanel(
     string? ExecutedByUserId,
     IReadOnlyList<QrLabelSummary> Labels,
     int ReasonMinLength,
-    int ConditionalReasonMinLength);
+    int ConditionalReasonMinLength,
+    int ReprintReasonMinLength = 10);
 
 /// <summary>
 /// TASK-044 (SPEC-QR-PRINT v1.1 §3.2, §3.8, §7; ADR-007 §18.1, §29.1; QR-PASS-CRITERIA v1.2 §5): đề nghị, rút đề nghị, phê duyệt, từ chối
@@ -84,8 +104,9 @@ public sealed record QrPanel(
 /// </list>
 /// Không ghi <c>AnalysisStudies</c> hay bảng run (AC-QR-11). Thao tác bị từ chối vì không đủ điều kiện không ghi dòng nào (AC-QR-06; chỉ log);
 /// vi phạm bốn mắt ghi đúng một <c>Access.Denied</c> (AC-QR-07). Sau commit tạo tem: một dòng log Information (ADR-007 §29.4).
+/// <para>TASK-046: in lại, thu hồi tem, thu hồi phê duyệt ở <c>QrApprovalService.Labels.cs</c>, cùng ba pha và cùng <c>WriteAsync</c>.</para>
 /// </summary>
-public sealed class QrApprovalService
+public sealed partial class QrApprovalService
 {
     public const string ChangedMessage = "Dữ liệu hoặc trạng thái vừa thay đổi. Hãy tải lại trang.";
     public const string NotFoundMessage = "Không tìm thấy lần phân tích của nghiên cứu này.";
@@ -140,24 +161,27 @@ public sealed class QrApprovalService
     /// <summary>Dữ liệu khối "Tem QR"; null khi run không thuộc Study hoặc khác loại.</summary>
     public async Task<QrPanel?> GetPanelAsync(Guid studyId, Guid runId, CancellationToken ct)
     {
-        var (context, labels) = await AnalysisTransactions.ReadSnapshotAsync(db, async () =>
+        var (context, history) = await AnalysisTransactions.ReadSnapshotAsync(db, async () =>
         {
             var loaded = await LoadAsync(studyId, runId, ct);
-            if (loaded is null) return (null, (IReadOnlyList<QrLabelSummary>)[]);
-            var rows = await LabelsOf(loaded).AsNoTracking().OrderBy(x => x.CreatedAtUtc).ThenBy(x => x.DisplayNumber)
-                .Select(x => new { x.Id, x.DisplayNumber, x.ResultText, x.CreatedAtUtc }).ToListAsync(ct);
-            var ids = rows.Select(x => x.Id).ToList();
-            var revoked = await db.LabelRevocations.AsNoTracking().Where(x => ids.Contains(x.LabelId)).Select(x => x.LabelId).ToListAsync(ct);
-            var superseded = await db.Labels.AsNoTracking().Where(x => x.SupersedesLabelId != null && ids.Contains(x.SupersedesLabelId.Value))
-                .Select(x => x.SupersedesLabelId!.Value).ToListAsync(ct);
-            return ((QrRunContext?)loaded, (IReadOnlyList<QrLabelSummary>)rows.Select(x => new QrLabelSummary(x.Id, x.DisplayNumber, x.ResultText,
-                x.CreatedAtUtc, revoked.Contains(x.Id), superseded.Contains(x.Id))).ToList());
+            return loaded is null ? (null, null) : ((QrRunContext?)loaded, (QrLabelHistory?)await QrLabelHistory.LoadAsync(db, LabelsOf(loaded), ct));
         }, ct);
-        if (context is null) return null;
+        if (context is null || history is null) return null;
         var evaluation = Evaluate(context);
+        // QS-45-3: cùng hàm kiểm với máy chủ lúc mở/tải và in lại, nên nút không hiện cho tem chắc chắn bị từ chối.
+        var labels = history.Summaries().Select(x =>
+        {
+            var label = history.Labels.First(l => l.Id == x.Id);
+            var open = evaluator.CheckLabel(label, context, x.Revoked, x.Superseded, evaluated: evaluation);
+            return x with
+            {
+                OpenRefusalCodes = open.Codes, OpenRefusalReasons = open.Reasons,
+                CanReprint = evaluator.CheckLabel(label, context, x.Revoked, x.Superseded, contentRequired: false, evaluated: evaluation).Codes.Count == 0
+            };
+        }).ToList();
         return new QrPanel(studyId, runId, evaluation.Result.Outcome, evaluation.Allowed, evaluation.Codes, evaluation.Reasons, context.State,
             context.LastSequence, Summary(context.Last), context.State == QrApprovalState.Requested ? Summary(context.Last) : null,
-            context.ExecutedByUserId, labels, options.ReasonMinLength, options.ConditionalReasonMinLength);
+            context.ExecutedByUserId, labels, options.ReasonMinLength, options.ConditionalReasonMinLength, options.ReprintReasonMinLength);
     }
 
     // ───────────────────────────── Đề nghị ─────────────────────────────
@@ -412,9 +436,11 @@ public sealed class QrApprovalService
     /// bốn mắt), rồi <paramref name="write"/> thêm dòng và <c>SaveChanges</c>, commit. Khác bất kỳ giá trị nào → <see cref="QrActionStatus.Changed"/>,
     /// không ghi. Vi phạm ràng buộc (mã 19: chỉ mục duy nhất hoặc trigger) → rollback; nếu là trùng mã tem <paramref name="retryOnCodeClash"/>
     /// thì ném <see cref="LookupCodeClashException"/> để thử lại một lần, ngược lại <see cref="QrActionStatus.Changed"/>.
+    /// <para>TASK-046: <paramref name="write"/> trả kết quả khác thành công (tem hết hiệu lực, vượt giới hạn) thì không lưu gì.
+    /// <paramref name="compareStudyData"/> = false cho thu hồi: thu hồi được "bất kỳ lúc nào" ([SPEC] §3.1), kể cả khi Study vừa đổi dữ liệu hoặc lưu trữ.</para>
     /// </summary>
     private async Task<QrActionResult> WriteAsync(QrRunContext context, Func<Task<QrActionResult>> write, string? requireRequester,
-        CancellationToken ct, string? fourEyesActor = null, string? retryOnCodeClash = null)
+        CancellationToken ct, string? fourEyesActor = null, string? retryOnCodeClash = null, bool compareStudyData = true)
     {
         db.ChangeTracker.Clear();
         var clash = false;
@@ -423,8 +449,8 @@ public sealed class QrApprovalService
             var study = await db.AnalysisStudies.AsNoTracking().Where(x => x.Id == context.StudyId)
                 .Select(x => new { x.Type, x.IsArchived, x.ConcurrencyToken, x.AnalysisDataToken, x.AnalysisDataTokenBase })
                 .SingleOrDefaultAsync(ct);
-            if (study is null || study.Type != context.Type || study.IsArchived != context.IsArchived ||
-                StudyTokens.Effective(study.ConcurrencyToken, study.AnalysisDataToken, study.AnalysisDataTokenBase) != context.EffectiveToken)
+            if (study is null || study.Type != context.Type || compareStudyData && (study.IsArchived != context.IsArchived ||
+                StudyTokens.Effective(study.ConcurrencyToken, study.AnalysisDataToken, study.AnalysisDataTokenBase) != context.EffectiveToken))
                 return Changed();
             var run = context.Type == StudyType.Grr
                 ? await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.Id == context.RunId && x.StudyId == context.StudyId)
@@ -444,6 +470,7 @@ public sealed class QrApprovalService
             if (requireRequester is not null && !string.Equals(last?.ActorUserId, requireRequester, StringComparison.Ordinal)) return Changed();
 
             var result = await write();
+            if (!result.Succeeded) return result;
             await Hook("write");
             try
             {

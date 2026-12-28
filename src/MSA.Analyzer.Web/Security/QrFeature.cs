@@ -18,8 +18,10 @@ public sealed class QrFeatureAttribute : Attribute;
 /// <summary>
 /// TASK-044: authorization filter thứ tự <see cref="FilterOrder"/> (trước kiểm quyền cấp trang 800, giới hạn thân 900, antiforgery 1000).
 /// Với <c>Qr:Enabled=false</c>, yêu cầu tới handler có <see cref="QrFeatureAttribute"/> nhận 404 và không chạm CSDL: không có dòng nghiệp vụ,
-/// không có <c>Access.Denied</c> (handler coi như không tồn tại). Handler được xác định như <see cref="PagePermissions.For"/>: cùng phương thức,
-/// cùng tên (không phân biệt hoa thường; handler không tên như GET của trang tem so với yêu cầu không có tên handler, TASK-045).
+/// không có <c>Access.Denied</c> (handler coi như không tồn tại). Handler được xác định như Razor Pages: cùng phương thức (HEAD như GET), cùng tên
+/// (không phân biệt hoa thường).
+/// <para>BUG-083: không có tên khớp (<c>GET ?handler=Open</c>, <c>POST /Labels/{id}</c> thiếu tên) thì chặn khi mọi handler cùng phương thức của trang đều
+/// là tem QR: trang đó coi như không tồn tại. Trước đây <c>GET /Labels/{id}?handler=Open</c> không khớp tên nên lọt tới kiểm quyền và ghi <c>Access.Denied</c>.</para>
 /// </summary>
 public sealed class QrFeatureFilter(QrOptions options) : IAuthorizationFilter, IOrderedFilter
 {
@@ -34,11 +36,9 @@ public sealed class QrFeatureFilter(QrOptions options) : IAuthorizationFilter, I
         if (RejectUnmatchedHandlerAttribute.IsErrorReExecution(http)) return;
         var name = PageHandlerName.Selected(http);
         var method = HttpMethods.IsHead(http.Request.Method) ? HttpMethods.Get : http.Request.Method;
-        var gated = page.HandlerMethods.Any(h =>
-            string.Equals(h.HttpMethod, method, StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(h.Name ?? "", name ?? "", StringComparison.OrdinalIgnoreCase) &&
-            h.MethodInfo.IsDefined(typeof(QrFeatureAttribute), inherit: false));
-        if (!gated) return;
+        var candidates = page.HandlerMethods.Where(h => string.Equals(h.HttpMethod, method, StringComparison.OrdinalIgnoreCase)).ToList();
+        var selected = candidates.FirstOrDefault(h => string.Equals(h.Name ?? "", name ?? "", StringComparison.OrdinalIgnoreCase));
+        if (selected is not null ? !IsQrHandler(selected) : candidates.Count == 0 || !candidates.All(IsQrHandler)) return;
         RejectedRequest.CloseIfBodyPending(http);
         context.Result = new NotFoundResult();
     }

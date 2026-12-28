@@ -314,7 +314,8 @@ public sealed class AnalysisTokenInvariantTests
             .GroupBy(x => x).ToDictionary(g => g.Key, g => g.Count());
         Assert.Equal(new Dictionary<string, int>
         {
-            ["Services/ArrAnalysisService.cs"] = 1, ["Services/GrrWorksheetService.cs"] = 2, ["Services/ReportVersionService.cs"] = 1
+            ["Services/ArrAnalysisService.cs"] = 1, ["Services/GrrWorksheetService.cs"] = 2, ["Services/ReportVersionService.cs"] = 1,
+            ["Qr/LabelLookupService.cs"] = 1 // TASK-046: trạng thái "Kết quả lịch sử" của trang tra cứu tem
         }, readers);
     }
 

@@ -27,10 +27,7 @@ public sealed record QrLabelOptions
 
     internal static QrLabelOptions Read(IConfiguration configuration, List<string> errors)
     {
-        string[] known = [WidthKey, HeightKey, MarginKey, IncludeMetricsKey, RenderLimitKey];
-        foreach (var child in configuration.GetSection(Section).GetChildren())
-            if (!known.Contains(child.Path, StringComparer.OrdinalIgnoreCase))
-                errors.Add($"Cấu hình '{Section}:{child.Key}' không được hỗ trợ (khóa lạ hoặc viết sai tên).");
+        QrOptions.UnknownKeys(errors, configuration.GetSection(Section), [WidthKey, HeightKey, MarginKey, IncludeMetricsKey, RenderLimitKey]);
         var defaults = new QrLabelOptions();
 
         decimal Millimetres(string key, decimal fallback, int min, int max)

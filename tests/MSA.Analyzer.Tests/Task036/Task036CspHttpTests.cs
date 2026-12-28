@@ -162,6 +162,8 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
             ["/Pages/Reports/Download.cshtml"] = $"/Reports/Versions/{version}/Download",
             // TASK-045: Qr:Enabled=false → 404 (quét ở "Trang lỗi"); trang tem thật quét ở Task045.LabelHttpTests.
             ["/Pages/Labels/Label.cshtml"] = $"/Labels/{Guid.Empty}",
+            // TASK-046: mã không có → 404; trang có tem quét ở Task046.QrManageHttpTests.
+            ["/Pages/Labels/Lookup.cshtml"] = "/q/ABCDEFGHIJKLMNOPQRSTUV2345",
             // TASK-034: trang đăng nhập và quản trị (quét riêng bên dưới bằng client ẩn danh / Quản trị).
             ["/Pages/Account/Login.cshtml"] = "/Account/Login",
             ["/Pages/Account/Logout.cshtml"] = "/Account/Logout",
@@ -200,7 +202,7 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
             return await Scan("POST " + url, response, expected, by);
         }
 
-        foreach (var (_, url) in pages.Where(p => p.Key is not ("/Pages/Index.cshtml" or "/Pages/Reports/Download.cshtml" or "/Pages/Labels/Label.cshtml") && !p.Key.StartsWith("/Pages/Admin/", StringComparison.Ordinal) &&
+        foreach (var (_, url) in pages.Where(p => p.Key is not ("/Pages/Index.cshtml" or "/Pages/Reports/Download.cshtml" or "/Pages/Labels/Label.cshtml" or "/Pages/Labels/Lookup.cshtml") && !p.Key.StartsWith("/Pages/Admin/", StringComparison.Ordinal) &&
                      p.Key is not ("/Pages/Account/Login.cshtml" or "/Pages/Audit/Index.cshtml"))) await ScanGet(url);
         // TASK-034: trang đăng nhập (ẩn danh), quản trị người dùng (Quản trị), trang 403 thật (Người xem).
         var login = await ScanGet(pages["/Pages/Account/Login.cshtml"], by: anonymous);
@@ -259,11 +261,13 @@ public sealed class Task036CspHttpTests(WebAppFixture fixture)
         await ScanGet("/khong-ton-tai", HttpStatusCode.NotFound);
         await ScanGet($"/Studies/{Guid.Empty}", HttpStatusCode.NotFound);
         await ScanGet(pages["/Pages/Labels/Label.cshtml"], HttpStatusCode.NotFound);
+        await ScanGet(pages["/Pages/Labels/Lookup.cshtml"], HttpStatusCode.NotFound);
         foreach (var code in new[] { 400, 403, 413, 429, 500, 503 }) await ScanGet($"/StatusCode/{code}");
 
         // TASK-035: +3 (trang /Audit, trang Study có thẻ Lịch sử thao tác, /Audit có bộ lọc sai).
         // TASK-045: +1 (đường dẫn trang tem khi QR tắt).
-        Assert.Equal(17 + 9 + 6 + 10 + 9 + 3 + 1, scanned.Count);
+        // TASK-046: +1 (tra cứu tem không thấy).
+        Assert.Equal(17 + 9 + 6 + 10 + 9 + 3 + 1 + 1, scanned.Count);
         // Mọi tệp JS theo trang đều được ít nhất một trang nạp và tải được.
         Assert.Equal(["arr-import", "arr-results", "arr-worksheet", "dashboard", "grr-results", "grr-worksheet", "report-preview", "status-code", "study-form"],
             scripts.Order(StringComparer.Ordinal).ToArray());

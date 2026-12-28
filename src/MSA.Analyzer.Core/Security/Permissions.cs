@@ -14,11 +14,11 @@ public static class Permissions
     public const string WorksheetExport = "worksheet.export";
     public const string AnalysisRun = "analysis.run";
     public const string ReportExport = "report.export";
-    /// <summary>Tương lai (phê duyệt run, bốn mắt PO-A6). Chưa có handler dùng.</summary>
+    /// <summary>TASK-044 (bốn mắt, PO-A6): phê duyệt hoặc từ chối đề nghị tạo tem QR. Chỉ Approver. Handler: trang Kết quả GR&amp;R.</summary>
     public const string ResultApprove = "result.approve";
-    /// <summary>Tương lai (ADR-007). Chưa có handler dùng.</summary>
+    /// <summary>TASK-045, TASK-046 (ADR-007): mở, tải PDF và in lại tem QR. Handler: trang tem <c>/Labels/{id}</c> và trang Kết quả GR&amp;R.</summary>
     public const string QrPrint = "qr.print";
-    /// <summary>TASK-043 (SPEC-QR-PRINT v1.1 §2, PO-QR-23): thu hồi tem, thu hồi phê duyệt. Chỉ Approver. Chưa có handler dùng (TASK-046).</summary>
+    /// <summary>TASK-043 (SPEC-QR-PRINT v1.1 §2, PO-QR-23): thu hồi tem, thu hồi phê duyệt. Chỉ Approver. Handler: trang Kết quả GR&amp;R (TASK-046).</summary>
     public const string QrRevoke = "qr.revoke";
     public const string UserManage = "user.manage";
     /// <summary>Xem nhật ký kiểm toán: trang <c>/Audit</c> và thẻ Lịch sử thao tác của Study (TASK-035).</summary>
@@ -71,7 +71,7 @@ public static class Roles
         Admin => "Quản lý tài khoản, vai trò, mở khóa. Không tự có quyền nghiệp vụ MSA.",
         MsaEngineer => "Tạo/sửa/nhân bản/lưu trữ nghiên cứu, nhập dữ liệu, chạy phân tích, xuất báo cáo.",
         DataEntry => "Nhập/lưu Worksheet và nhập tệp cho nghiên cứu đang mở; xem.",
-        Approver => "Xem, xuất báo cáo, phê duyệt kết quả (chức năng sau).",
+        Approver => "Xem, xuất báo cáo, xem nhật ký; phê duyệt kết quả để tạo tem QR, in, in lại và thu hồi tem.",
         Viewer => "Chỉ xem và in từ trang xem trước.",
         _ => ""
     };

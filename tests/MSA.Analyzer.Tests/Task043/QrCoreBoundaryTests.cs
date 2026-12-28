@@ -61,14 +61,15 @@ public sealed class QrCoreBoundaryTests
     }
 
     [Fact]
-    public void QrRevoke_HasNoHandlerYet()
+    public void QrRevoke_IsUsedOnlyByResultsPage()
     {
         var web = Path.Combine(RepoRoot(), "src", "MSA.Analyzer.Web");
         var uses = Directory.GetFiles(web, "*.cs*", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
                 !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            .Where(f => File.ReadAllText(f).Contains("QrRevoke", StringComparison.Ordinal) || File.ReadAllText(f).Contains("qr.revoke", StringComparison.Ordinal));
-        Assert.Empty(uses);
+            .Where(f => File.ReadAllText(f).Contains("Permissions.QrRevoke", StringComparison.Ordinal))
+            .Select(Path.GetFileName);
+        Assert.Equal(["Results.cshtml.cs"], uses); // TASK-046
     }
 
     [Fact]

@@ -107,7 +107,7 @@ public sealed class LabelRenderService
         var label = loaded.Label;
         LabelRenderResult<T> Result(QrActionStatus status, string message) => new(status, message) { StudyId = label.StudyId, RunId = RunIdOf(label) };
 
-        var check = Check(loaded);
+        var check = evaluator.CheckLabel(label, loaded.Run, loaded.Revoked, loaded.Superseded);
         if (check.Codes.Count > 0 || check.Evaluation is not { } evaluation || check.Content is not { } content || loaded.Run is not { } run)
         {
             // [SPEC] §7: thao tác bị từ chối vì không đủ điều kiện không ghi dòng (chỉ log).
@@ -162,43 +162,6 @@ public sealed class LabelRenderService
     }
 
     private static Guid RunIdOf(Label label) => (label.GrrRunId ?? label.ArrRunId)!.Value;
-
-    private sealed record CheckResult(List<string> Codes, List<string> Reasons, QrRunEvaluation? Evaluation, GrrLabelContent? Content);
-
-    /// <summary>[SPEC] §3.3: các lý do không cho mở/tải (rỗng = cho phép). Quy tắc quy trình của tem trước, rồi hàm quyết định.</summary>
-    private CheckResult Check(Loaded loaded)
-    {
-        var codes = new List<string>();
-        var reasons = new List<string>();
-        void Refuse(string code, string? reason = null)
-        {
-            codes.Add(code);
-            reasons.Add(reason ?? QrRuleCodes.Describe(code));
-        }
-        if (loaded.Revoked) Refuse(QrRuleCodes.ProcessLabelRevoked);
-        if (loaded.Superseded) Refuse(QrRuleCodes.ProcessLabelSuperseded);
-        if (loaded.Run is not { } run)
-        {
-            Refuse(QrRuleCodes.RunMismatch);
-            return new(codes, reasons, null, null);
-        }
-        var approval = run.Last is { Action: QrApprovalEvent.Approved } last && last.Id == loaded.Label.ApprovalEventId ? last : null;
-        if (approval is null) Refuse(QrRuleCodes.ProcessApprovalNotInForce);
-        var evaluation = evaluator.Evaluate(run);
-        if (!evaluation.Allowed)
-        {
-            codes.AddRange(evaluation.Codes);
-            reasons.AddRange(evaluation.Reasons);
-        }
-        else if (approval is not null && evaluation.Result.Outcome == QrEligibilityOutcome.RequiresConditionalApproval &&
-                 string.IsNullOrWhiteSpace(approval.ConditionalReason))
-            Refuse(QrRuleCodes.ProcessNoConditionalReason);
-        // Bản đầu chỉ có tem GR&R (QR-PASS-CRITERIA §7.1).
-        if (codes.Count == 0 && run.Type != StudyType.Grr) Refuse(QrRuleCodes.ArrSpecMissing, QrApprovalService.ArrLabelMessage);
-        var content = LabelContentBuilder.ReadGrr(loaded.Label.ContentJson);
-        if (codes.Count == 0 && content is null) Refuse(QrRuleCodes.Integrity, UnreadableContentMessage);
-        return new(codes, reasons, evaluation, content);
-    }
 
     /// <summary>Pha 3: mọi điều kiện của pha 1 có thể đổi do người khác ghi còn nguyên.</summary>
     private async Task<bool> UnchangedAsync(Label label, QrRunContext run, CancellationToken ct)
