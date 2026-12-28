@@ -370,6 +370,10 @@ public sealed partial class QrManageHttpTests
     [InlineData("Qr:Approval:La:Sau", true)]
     [InlineData("Qr:Reprint:MaxPerRunPerDay:Zzz", true)]
     [InlineData("Qr:Reprint:La", true)]
+    [InlineData("Qr:Zzz", true)]
+    [InlineData("Qr:Zzz:A", true)]
+    [InlineData("Qr:Zzz:A:B", true)] // DEV-FIX-085 (QS-46-2): nhóm lạ
+    [InlineData("Qr:Zzz:A:B:C", true)]
     public void UnknownNestedKey_StopsStartup_NamingFullKey(string key, bool alsoWhenDisabled)
     {
         var error = Assert.Throws<InvalidOperationException>(() => Read((key, "bi-mat-77")));
@@ -377,6 +381,18 @@ public sealed partial class QrManageHttpTests
         Assert.DoesNotContain("bi-mat-77", error.Message, StringComparison.Ordinal);
         if (alsoWhenDisabled) Assert.Throws<InvalidOperationException>(() => Read((key, "1"), ("Qr:Enabled", "false")));
         else Assert.False(Read((key, "1"), ("Qr:Enabled", "false")).Enabled);
+    }
+
+    /// <summary>DEV-FIX-085 (QS-46-2): một nhóm lạ có nhiều khóa và một khóa nhóm có giá trị → nêu đủ, mỗi khóa một lần, không lộ giá trị.</summary>
+    [Fact]
+    public void UnknownGroup_NamesEveryKeyOnce()
+    {
+        var message = Assert.Throws<InvalidOperationException>(() => Read(("Qr:Zzz:A:B", "bi-mat-77"), ("Qr:Zzz:A:C", "bi-mat-77"), ("Qr:Zzz:D", ""),
+            ("Qr:Yyy", "bi-mat-77"), ("Qr:Yyy:E", "bi-mat-77"), ("Qr:Reprint", "bi-mat-77"))).Message;
+        foreach (var key in new[] { "Qr:Zzz:A:B", "Qr:Zzz:A:C", "Qr:Zzz:D", "Qr:Yyy", "Qr:Yyy:E", "Qr:Reprint" })
+            Assert.Equal(2, message.Split($"'{key}'").Length);
+        Assert.Equal(7, message.Split("Cấu hình '").Length);
+        Assert.DoesNotContain("bi-mat-77", message, StringComparison.Ordinal);
     }
 
     [Theory]

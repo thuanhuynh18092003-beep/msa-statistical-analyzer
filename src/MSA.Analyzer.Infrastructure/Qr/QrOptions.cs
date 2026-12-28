@@ -18,7 +18,7 @@ namespace MSA.Analyzer.Infrastructure.Qr;
 /// </list>
 /// Khóa con <c>Qr:Criteria:*</c> do Core kiểm (<c>QrCriteriaOptions</c>).
 /// Khóa lạ ở gốc <c>Qr:</c>, dưới <c>Qr:Approval:</c>, <c>Qr:Reprint:</c> hoặc (khi bật) dưới <c>Qr:Label:</c> → lỗi khởi động, kể cả khóa lồng dưới một
-/// khóa đúng (<c>Qr:Label:MarginMm:Zzz</c>, QS-45-1). Kích thước module QR kiểm ở tầng Web
+/// khóa đúng (<c>Qr:Label:MarginMm:Zzz</c>, QS-45-1) hoặc dưới nhóm lạ (<c>Qr:Zzz:A:B</c>, QS-46-2). Kích thước module QR kiểm ở tầng Web
 /// (cần thư viện QR).
 /// </summary>
 public sealed record QrOptions
@@ -71,8 +71,13 @@ public sealed record QrOptions
         foreach (var child in section.GetChildren())
         {
             if (child.Key.Equals("Enabled", StringComparison.OrdinalIgnoreCase) || child.Key.Equals("PublicBaseUrl", StringComparison.OrdinalIgnoreCase)) continue;
-            if (Subsections.Contains(child.Key, StringComparer.OrdinalIgnoreCase) && child.Value is null) continue;
-            errors.Add($"Cấu hình '{Section}:{child.Key}' không được hỗ trợ (khóa lạ hoặc viết sai tên).");
+            if (Subsections.Contains(child.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                if (child.Value is not null) errors.Add(UnknownKey(child));
+                continue;
+            }
+            // DEV-FIX-085 (QS-46-2): nhóm lạ cũng nêu đủ tên khóa ở mọi độ sâu.
+            Unknown(errors, child, []);
         }
         UnknownKeys(errors, section.GetSection("Enabled"), [EnabledKey]);
         UnknownKeys(errors, section.GetSection("PublicBaseUrl"), [PublicBaseUrlKey]);
@@ -116,14 +121,18 @@ public sealed record QrOptions
     /// </summary>
     internal static void UnknownKeys(List<string> errors, IConfigurationSection section, IReadOnlyCollection<string> known)
     {
-        foreach (var child in section.GetChildren())
-        {
-            var nested = child.GetChildren().Any();
-            if (!known.Contains(child.Path, StringComparer.OrdinalIgnoreCase) && (child.Value is not null || !nested))
-                errors.Add($"Cấu hình '{child.Path}' không được hỗ trợ (khóa lạ hoặc viết sai tên).");
-            if (nested) UnknownKeys(errors, child, known);
-        }
+        foreach (var child in section.GetChildren()) Unknown(errors, child, known);
     }
+
+    /// <summary>Báo <paramref name="key"/> nếu lạ và có giá trị (hoặc không có khóa con), rồi mọi khóa lạ dưới nó.</summary>
+    private static void Unknown(List<string> errors, IConfigurationSection key, IReadOnlyCollection<string> known)
+    {
+        if (!known.Contains(key.Path, StringComparer.OrdinalIgnoreCase) && (key.Value is not null || !key.GetChildren().Any()))
+            errors.Add(UnknownKey(key));
+        UnknownKeys(errors, key, known);
+    }
+
+    private static string UnknownKey(IConfigurationSection key) => $"Cấu hình '{key.Path}' không được hỗ trợ (khóa lạ hoặc viết sai tên).";
 
     private static int Length(List<string> errors, IConfiguration configuration, string key, int fallback, int max = ReasonMaxLength)
     {
