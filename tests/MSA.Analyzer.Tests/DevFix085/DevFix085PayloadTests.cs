@@ -203,13 +203,20 @@ public sealed class DevFix085PayloadTests
         var html = WebUtility.HtmlDecode(await engineer.GetStringAsync(page));
         Assert.Contains(Message, html, StringComparison.Ordinal);
         Assert.Contains($"data-label-id=\"{labelId}\"", html, StringComparison.Ordinal);
+        // BUG-085: khối Tem QR nêu đúng nguyên nhân, không khuyên phân tích lại (phân tích lại trả về chính run hỏng).
+        Assert.Contains("data-outcome=\"NotEvaluated\">Không đánh giá được<", html, StringComparison.Ordinal);
+        Assert.Contains(QrRuleCodes.Describe(QrRuleCodes.Integrity), html, StringComparison.Ordinal);
+        Assert.DoesNotContain(QrRuleCodes.Describe(QrRuleCodes.Algorithm), html, StringComparison.Ordinal);
         var lookup = await engineer.GetStringAsync("/q/" + code);
         Assert.Matches("id=\"lookup-status\" data-state=\"(?!Valid)", lookup);
         Assert.DoesNotContain("id=\"lookup-figures\"", lookup, StringComparison.Ordinal);
         using (var reprint = await PostAsync(engineer, "QrReprint", html))
         {
-            Assert.InRange((int)reprint.StatusCode, 400, 499);
-            Assert.Contains(Message, WebUtility.HtmlDecode(await reprint.Content.ReadAsStringAsync()), StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.Conflict, reprint.StatusCode);
+            var refused = WebUtility.HtmlDecode(await reprint.Content.ReadAsStringAsync());
+            Assert.Contains(Message, refused, StringComparison.Ordinal);
+            Assert.Contains(QrRuleCodes.Integrity, refused, StringComparison.Ordinal);
+            Assert.DoesNotContain(QrRuleCodes.Algorithm, refused, StringComparison.Ordinal);
         }
         Assert.Equal(before, await RoleMatrixHttpTests.SnapshotAsync(app.DatabasePath));
         using (var revoke = await PostAsync(approver, "QrRevokeLabel", await approver.GetStringAsync(page)))
