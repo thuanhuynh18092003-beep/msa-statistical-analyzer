@@ -108,6 +108,7 @@ D. Lai (Windows cho văn phòng + Identity cho xưởng): linh hoạt nhưng hai
 | `audit.read` | Xem nhật ký kiểm toán | ✓ | – | – | ✓ | – |
 
 Ghi chú:
+- *(28/12/2026)* `result.approve` và `qr.print` ghi "(Tương lai)" ở bảng trên đã được thực hiện: phê duyệt ở TASK-044; mở, tải và in lại tem ở TASK-045, TASK-046. Thu hồi tem dùng quyền riêng `qr.revoke` (chỉ `Approver`), không dùng `qr.print`. Tem đầu tiên được tạo khi phê duyệt, không tự in. Bản hiệu lực: `SPEC-QR-PRINT-v1.0.md` §2.
 - `DataEntry` sửa được dữ liệu **mọi** Study đang mở (chưa lưu trữ). Phân quyền theo từng Study/bộ phận chưa cần ở giai đoạn này. **[PO-A4]**
 - Admin cần quyền nghiệp vụ thì gán thêm vai trò; mọi thao tác vẫn được ghi kiểm toán dưới tên người đó.
 - Kiểm tra nghiệp vụ hiện có (Study đã lưu trữ, token cũ, dữ liệu chưa sẵn sàng…) giữ nguyên và chạy **sau** kiểm tra quyền.
@@ -336,3 +337,4 @@ Giả định: ≤ 50 tài khoản, ≤ 20 người dùng đồng thời; một 
 | 25/12/2026 | solution-architect | §4.5 (ghi chú sau bảng) | Đánh giá "đăng xuất không thu hồi cookie phía máy chủ": S4, khuyến nghị L0 (giữ), điều kiện chuyển L1 | Đánh giá, Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner | QC-TASK-034 phát hiện ngoài phạm vi mục 4; quyết định 25/12/2026 |
 | 27/12/2026 | solution-architect | §4.5 (bổ sung sau đánh giá đăng xuất) | TASK-033 phần cục bộ không xem lại; giữ L0; điểm xem lại chuyển sang `go-live-checklist.md` (security-devops) | Ghi chú, Đề xuất | `TASK-033_Nghiem_thu.md`; quyết định 21/12/2026 (hẹn ghi chú ADR-002) |
 | 27/12/2026 | solution-architect | §4.7 (bổ sung sau ghi chú 25/12/2026) | Công cụ tự động dùng chung tài khoản chịu chung giới hạn (F-033-07); miễn giới hạn cho tệp tĩnh và `/healthz` giữ nguyên | Ghi chú, không đổi quyết định | `TASK-033_Development_Report.md` (F-033-07); `backup-restore.md` §6.1 B1a |
+| 28/12/2026 | solution-architect | §4.3 (ghi chú sau bảng) | `result.approve`, `qr.print` đã thực hiện; thu hồi tem dùng `qr.revoke` | Ghi nhận hiện trạng đã nghiệm thu, không đổi quyết định | SPEC-QR-PRINT v1.1 §2 (duyệt 26/12/2026); nghiệm thu TASK-044..046 |

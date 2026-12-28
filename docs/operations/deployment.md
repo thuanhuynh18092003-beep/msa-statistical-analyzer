@@ -23,6 +23,9 @@
 > Cập nhật 27/12/2026 (solution-architect, sau khi nghiệm thu TASK-045): §6.6 mới — khóa `Qr:Label:*`, tem QR dùng cổng khác 443, chữ nhỏ trên tem;
 > §6 — `AllowedHosts` không có khoảng trắng thừa, ngoại lệ mục `tên:cổng`. Nội dung theo mã tại `main` = `e3d8b6b`.
 >
+> Cập nhật 28/12/2026 (solution-architect, sau khi nghiệm thu TASK-046): §6.6 — khóa `Qr:Reprint:*`, khóa lạ ở mọi độ sâu, bỏ hạn chế QS-45-1 đã sửa,
+> dòng log để phát hiện dò mã tem. Nội dung theo mã tại `main` = `e429324`.
+>
 > Lịch sử: security-devops, TASK-027, 05/12/2026 (bản nháp đầu).
 >
 > Cập nhật 06/12/2026 (developer, DEV-FIX-027A, chờ Independent QC): mục 2, 4, 6, 8, 10 được chỉnh cho khớp thay đổi mã
@@ -585,7 +588,7 @@ Trình tự:
    Kiểm dòng `CSDL:` và đường dẫn trong câu "Sẽ tính lại trạng thái … Study trong CSDL …" trùng bước 2, rồi gõ `CO` → mã 0, số Study "đã đổi" khớp bước 2.
 5. Khởi động App Pool, mở Dashboard và trang chi tiết các Study vừa đổi: trạng thái khớp bước 4, không còn cảnh báo "lỗi thời"; `/Audit` có sự kiện "Tính lại trạng thái nghiên cứu (công cụ)".
 
-### 6.6 Tem QR: `Qr:Label:*`, địa chỉ trên tem và `AllowedHosts` (TASK-045; ADR-007 §30–§31)
+### 6.6 Tem QR: `Qr:Label:*`, `Qr:Reprint:*`, `AllowedHosts` và log dò mã (TASK-045, TASK-046; ADR-007 §29–§31)
 
 Giữ `Qr__Enabled=false` (mặc định) tới khi có tên DNS cố định: địa chỉ đã in trên tem không sửa được. Đổi khóa nào dưới đây cũng phải khởi động lại ứng dụng.
 
@@ -596,11 +599,15 @@ Giữ `Qr__Enabled=false` (mặc định) tới khi có tên DNS cố định: �
 | `Qr__Label__MarginMm` | `2` | Lề, 1–10 mm |
 | `Qr__Label__IncludeMetrics` | `true` | `true`/`false`. `false`: tem không in %GRR, ndc, %Tolerance |
 | `Qr__Label__RenderMaxPerUserPerHour` | `10` | Số lần mở trang tem hoặc tải PDF của một người trong 60 phút, số nguyên 1–1000. Vượt thì nhận HTTP 429 |
+| `Qr__Reprint__ReasonMinLength` | `10` | Số ký tự tối thiểu của lý do in lại, số nguyên 1–500 |
+| `Qr__Reprint__MaxPerUserPerHour` | `10` | Số lần in lại của một người trong 60 phút, số nguyên 1–1000. Vượt thì nhận HTTP 429 |
+| `Qr__Reprint__MaxPerRunPerDay` | `3` | Số lần in lại của một lần phân tích trong 24 giờ gần nhất, số nguyên 1–1000. Vượt thì nhận HTTP 409 kèm thời điểm in lại được tiếp |
 
 - Ba khóa kích thước viết dấu thập phân bằng **dấu chấm**, tối đa 2 chữ số lẻ (`62.5`, không phải `62,5`). Khóa để trống thì dùng mặc định.
-- **Khi giá trị sai:** ứng dụng dừng khi khởi động, thông điệp nêu tên khóa và quy tắc, không in giá trị. Khóa lạ dưới `Qr:Label:` cũng làm dừng.
-  Các khóa này chỉ được kiểm khi `Qr__Enabled=true`, nên lỗi gõ có thể chỉ lộ ra lúc bật QR.
-  Hạn chế (QS-45-1): bản `e3d8b6b` không báo khóa lạ lồng dưới một khóa đúng, ví dụ `Qr__Label__MarginMm__Zzz`; việc sửa nằm trong TASK-046.
+- **Khi giá trị sai:** ứng dụng dừng khi khởi động, thông điệp nêu tên khóa và quy tắc, không in giá trị.
+- **Khóa lạ hoặc viết sai tên** dưới `Qr__`, ở mọi độ sâu (ví dụ `Qr__Label__MarginMm__Zzz`), cũng làm ứng dụng không khởi động: `Cấu hình 'Qr:Label:MarginMm:Zzz' không được hỗ trợ (khóa lạ hoặc viết sai tên).`
+  Nếu cả nhóm sai tên (`Qr__Zzz__A__B`), thông báo chỉ nêu `Qr:Zzz`; tìm mọi biến bắt đầu bằng `Qr__Zzz`.
+- **Khi `Qr__Enabled=false`:** `Qr__Reprint__*`, `Qr__Approval__*` và `Qr__Criteria__*` vẫn được kiểm. Riêng `Qr__Label__*` chỉ được kiểm khi `Qr__Enabled=true`, nên lỗi gõ ở nhóm này có thể chỉ lộ ra lúc bật QR.
 - **Tem quá nhỏ cho mã QR:** mỗi ô QR nhỏ hơn 0,5 mm thì ứng dụng cũng không khởi động. Tăng kích thước tem, giảm lề hoặc dùng tên máy chủ ngắn hơn. Ví dụ với tên máy chủ developer và QC đã thử, khổ 30 × 20,5 mm cần lề 1 mm.
 - Đổi kích thước áp dụng cho mọi lần mở tem sau đó, kể cả tem đã tạo; nội dung tem không đổi.
 - Tải PDF tem cần phông như PDF báo cáo (mục 5). Thiếu phông: HTTP 503, không ghi nhật ký mở tem; trang tem vẫn mở và in được.
@@ -621,6 +628,21 @@ Cảnh báo này **không** phát hiện mã Study dài toàn chữ rộng (QS-4
 - Mã QR không bị ảnh hưởng; mã Study đầy đủ luôn xem được trên trang Kết quả.
 - Đặt `Qr__Label__IncludeMetrics=false` **không** giúp trường hợp này (QC đo vẫn 0,97 mm), vì dòng mã bị giới hạn bởi bề ngang. Muốn chữ lớn hơn thì tăng chiều rộng tem hoặc đặt mã Study ngắn hơn. Tính theo mã nguồn, khổ 55 × 30 mm cho khoảng 1,2 mm với mã xấu nhất này; chưa đo.
 - Trước khi chốt khổ tem, in thử một tem có mã Study dài nhất đang dùng.
+
+**Phát hiện dò mã tem.** Mỗi lần có người đã đăng nhập tra cứu một mã không tồn tại (`/q/…`), log có một dòng `Warning` như sau (phần sau `CorrelationId`):
+
+`Tra cuu tem khong thay: Code=… CodeLength=… User=… ClientIp=… SuppressedSinceLast=…`
+
+Tìm trong log hôm nay (đổi `D:\MSALogs` nếu đặt thư mục khác):
+
+```powershell
+Select-String -Path "D:\MSALogs\msa-$(Get-Date -Format yyyyMMdd)*.log" -Pattern 'Tra cuu tem khong thay'
+```
+
+- **Đáng nghi:** nhiều mã khác nhau từ cùng `User` hoặc `ClientIp` trong vài phút, hoặc `SuppressedSinceLast` lớn hơn 0 (đã vượt 30 dòng trong 60 giây trên toàn máy chủ). Hỏi người dùng; nếu không giải thích được thì khóa tài khoản và báo người phụ trách MSA.
+- **Thường vô hại:** một mã lặp lại vài lần. Nguyên nhân hay gặp là gõ sai, tem của máy chủ thử nghiệm, hoặc tem tạo sau bản sao lưu vừa khôi phục ([backup-restore.md](backup-restore.md) §5).
+- Dòng log có tên đăng nhập và địa chỉ IP. Log tệp được giữ 90 ngày (`Logging:File:RetainedDays`). Vì ở mức `Warning`, dòng này cũng vào Windows Event Log, nơi thời gian giữ do cấu hình của Windows quyết định. Xem lại nội dung trước khi gửi log ra ngoài bộ phận IT (ADR-004 §4.5).
+- `Test-MsaHealth.ps1` chưa đếm dòng này, nên phải tìm bằng tay.
 
 **NOT VERIFIED:** máy in, máy quét và điện thoại thật; tỉ lệ in của driver; phông PDF khác Arial; IIS, HTTPS và DNS của nhà máy.
 

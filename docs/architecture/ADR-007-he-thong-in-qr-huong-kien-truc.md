@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | §1–§11: **APPROVED (hướng kiến trúc), Project Owner 07/12/2026, theo khuyến nghị.** Chỉ chốt **hướng**: xây trong solution này hay tách dịch vụ, và số phận repo `calibration-management-system`. **Phần C §26–§33 (bản đầu: tem web/PDF): Chấp nhận** theo quyết định Project Owner 26/12/2026 (dòng "Project Owner quyết định trực tiếp về TASK-038", `TASK-027_Quyet_dinh_Project_Owner.md`) cùng `SPEC-QR-PRINT` v1.1 (Đã duyệt). **Phần B §12–§25:** các mục dùng cho bản đầu là Chấp nhận (có sửa theo Phần C); các mục in trực tiếp (ZPL/TCP 9100, `PrintJobs`, worker, hàng đợi, tạm dừng, nhật ký in) là **Hoãn, giai đoạn sau**, xem bảng đầu Phần B. Phần C thắng khi khác Phần B. **§34 (27/12/2026, câu lý do `QR-G-TOL-GT30` khi %Tolerance không biểu diễn được, QS-43-5): Đề xuất** — chỉ đổi văn bản hiển thị, không đổi quyết định |
+| Trạng thái | §1–§11: **APPROVED (hướng kiến trúc), Project Owner 07/12/2026, theo khuyến nghị.** Chỉ chốt **hướng**: xây trong solution này hay tách dịch vụ, và số phận repo `calibration-management-system`. **Phần C §26–§33 (bản đầu: tem web/PDF): Chấp nhận** theo quyết định Project Owner 26/12/2026 (dòng "Project Owner quyết định trực tiếp về TASK-038", `TASK-027_Quyet_dinh_Project_Owner.md`) cùng `SPEC-QR-PRINT` v1.1 (Đã duyệt). **Phần B §12–§25:** các mục dùng cho bản đầu là Chấp nhận (có sửa theo Phần C); các mục in trực tiếp (ZPL/TCP 9100, `PrintJobs`, worker, hàng đợi, tạm dừng, nhật ký in) là **Hoãn, giai đoạn sau**, xem bảng đầu Phần B. Phần C thắng khi khác Phần B. **§34 (27/12/2026, câu lý do `QR-G-TOL-GT30` khi %Tolerance không biểu diễn được, QS-43-5): Chấp nhận, đã thực hiện ở TASK-044** — chỉ đổi văn bản hiển thị, không đổi quyết định. **Triển khai Phần C:** TASK-043..046 đã nghiệm thu (TASK-046: 28/12/2026); còn TASK-047, chờ máy chủ và tên DNS của nhà máy |
 | Ngày đề xuất | 06/12/2026; bản chi tiết 26/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | CLAUDE.md "Giai đoạn sau: hệ thống in QR tự động khi kết quả đạt (cần đặc tả trước khi code)"; `D:\thuancoder\calibration-management-system\PROJECT_CONTEXT.md`. Bản chi tiết: `docs/specs/SPEC-QR-PRINT-v1.0.md`, `docs/statistical-methods/QR-PASS-CRITERIA-v1.0.md` (msa-statistician), `docs/operations/qr-printing-integration-notes.md` (security-devops), mã `main` = `d7f7f48` (chỉ đọc) |
@@ -404,6 +404,7 @@ Câu hỏi riêng của bản chi tiết (ngoài [SPEC] §10): **PO-QR-26** ch�
 | 27/12/2026 | solution-architect | §30.4 (mới) | OBS-5: hai ngày dùng giờ địa phương máy chủ, có nhãn múi giờ. Nhãn lưu trong `ContentJson` | Quyết định của điều phối viên theo ủy quyền Project Owner |
 | 27/12/2026 | solution-architect | §31 | BUG-081: quy tắc `AllowedHosts` khi `Qr:PublicBaseUrl` có cổng khác 443 | Quyết định của điều phối viên theo ủy quyền Project Owner |
 | 27/12/2026 | solution-architect | §29.2, §30.2, §30.4, §30.5 (mới), §31 | Ghi theo mã đã nghiệm thu ở TASK-045 (`e3d8b6b`): `QrRunEvaluator` dùng chung; thiếu phông trả 503 trước khi ghi; chọn `/labels/print.css`; nhãn hai độ lệch múi giờ; cách thu nhỏ QR và xếp chữ; khoảng trắng trong `AllowedHosts` | Quyết định của điều phối viên theo ủy quyền Project Owner; không đổi lược đồ |
+| 28/12/2026 | solution-architect | Bảng trạng thái, §29.3, §29.5 (mới), §30.4, §33, §34 | Ghi theo mã đã nghiệm thu ở TASK-046 (`e429324`): `QrRunEvaluator.CheckLabel` dùng chung; tra cứu không gọi hàm quyết định; log dò mã; §34 đã thực hiện, câu lý do theo [CRIT] v1.2 | Ghi theo hiện trạng; không đổi quyết định, không đổi lược đồ |
 
 ---
 
@@ -506,9 +507,37 @@ POST (antiforgery, `qr.print`), theo `LabelId`.
 - In lại: pha 3 kiểm tem cũ còn hiệu lực, số tem in lại của run trong 24 giờ < 3, của người này trong 60 phút < 10 (đếm trên `Labels`); ghi `QrEligibilityDecisions(Reprint)` → `Labels(SupersedesLabelId)` → `AuditEvents` (`Label.Reprint`, `Label.Create`).
 - Thu hồi tem: `LabelRevocations(Scope=Label)` + `Label.Revoke`. Thu hồi phê duyệt: `QrApprovalEvents(Revoked)` + `LabelRevocations(Scope=Approval)` cho mọi tem chưa thu hồi của lần phê duyệt + `Qr.ApprovalRevoke`, một giao dịch.
 
+**Đã thực hiện ở TASK-046** (nghiệm thu 28/12/2026; điều phối viên chấp nhận theo ủy quyền Project Owner):
+
+- **Một phép kiểm trạng thái tem dùng chung.** `QrRunEvaluator.CheckLabel` kiểm thu hồi, thay thế, tem có đúng run, phê duyệt còn hiệu lực, kết quả đánh giá và nội dung tem. Ba nơi gọi: `LabelRenderService` (mở/tải), in lại, và khối "Tem QR" trên trang Kết quả. Vì vậy nút hiện trên khối và quyết định của máy chủ dựa trên cùng quy tắc (QS-45-3).
+- Khối "Tem QR" đánh giá run một lần rồi dùng kết quả đó cho mọi tem trong bảng. Kết quả này chỉ để hiện hay ẩn nút: mọi POST vẫn được máy chủ kiểm lại. Khối chưa xét giới hạn số lần in lại, nên nút "In lại" có thể hiện khi đã hết lượt; máy chủ từ chối kèm lý do.
+- In lại không đòi nội dung tem cũ đọc được, vì tem mới có bản chụp riêng.
+- Giới hạn in lại được đếm trong giao dịch ghi, theo run trước rồi theo người.
+- Thu hồi không đánh giá lại và không so token phân tích, nên dùng được với Study đã lưu trữ và run lịch sử.
+- Chi tiết nghiệp vụ và thông báo: [SPEC] §3.5, §3.6.
+
 ### 29.4 Log có cấu trúc thay nhật ký in (thay §17.3)
 
 Sau commit tạo tem và mở/tải tem: một dòng Serilog mức Information (thư mục log ngoài CSDL, ADR-004 §4.5): sự kiện, `LabelId`, số tem, `LookupCode`, `RunId`, mã Study, dạng, thời điểm UTC. Không có giá trị đo. Chỉ dùng đối chiếu sau khôi phục ([SPEC] §3.7); không có cơ chế tự tạm dừng (không có hàng đợi). Log chỉ ghi sau commit, nên có thể thiếu dòng khi tiến trình dừng giữa commit và log: chấp nhận được vì mục đích là lập danh sách tem cần rà, không phải nguồn sự thật.
+
+### 29.5 Tra cứu và log dò mã (bổ sung 28/12/2026, TASK-046)
+
+**Tra cứu chỉ đọc.** `LabelLookupService` đọc tem, Study, run, phê duyệt, thu hồi và số lần mở trong một giao dịch đọc, không ghi dòng nào.
+
+- **Không gọi hàm quyết định.** Kết luận lấy từ các bản ghi đã lưu và so token phân tích của Study với run. Lý do: tem ghi lại quyết định tại lúc tạo; đổi `Qr:Criteria:*` sau đó không được làm tem đang dán đổi kết luận ([CRIT] E24). Mở và in lại tem thì vẫn đánh giá lại (§29.2).
+- Hai ngày và nhãn múi giờ lấy từ `ContentJson` (§30.4).
+- Vẫn chạy khi `Qr:Enabled=false`, để tem đã dán luôn tra cứu được.
+- Trạng thái và thứ tự: [SPEC] §6.
+
+**Log dò mã.** Mỗi lần tra cứu không thấy tem ghi một dòng `Warning`, category `MSA.Analyzer.Web.Hosting.LabelLookupLogger`, EventId 4601 `LabelLookupNotFound`:
+
+`Tra cuu tem khong thay: Code={Code} CodeLength={CodeLength} User={User} ClientIp={ClientIp} SuppressedSinceLast={Suppressed}`
+
+- Tối đa 30 dòng trong 60 giây cho **toàn máy chủ**, hạn mức riêng, không chung với log 413/429. Số dòng bị bỏ nằm ở `SuppressedSinceLast` của dòng kế tiếp.
+- `Code` cắt còn 40 ký tự và thay ký tự lạ bằng `?`; `User` được lọc và cắt còn 64. `CodeLength` là độ dài thật.
+- Người chưa đăng nhập bị chuyển tới trang đăng nhập trước, nên không sinh dòng này.
+- Dòng log chỉ để phát hiện, không chặn. Mã tem dài 128 bit nên đoán trúng là không thực tế; lớp chặn là đăng nhập và giới hạn tần suất chung.
+- Thời gian giữ và nơi lưu: ADR-004 §4.5. Cách đọc khi vận hành: `deployment.md` §6.6.
 
 ## 30. Trang tem, PDF, QR (kỹ thuật)
 
@@ -541,10 +570,10 @@ Sau commit tạo tem và mở/tải tem: một dòng Serilog mức Information (
 
 Hiện trạng (sau TASK-045): `LabelContentBuilder` đổi cả hai ngày và phần `yyyyMMdd` của số tem sang giờ địa phương máy chủ (từ TASK-044), và chụp nhãn múi giờ vào trường `timeZone` của `ContentJson` (từ TASK-045). CSDL vẫn lưu UTC.
 
-Cách làm (điều phối viên chấp nhận 27/12/2026; mục 1, 3, 4 đã có ở TASK-045, mục 2 thuộc TASK-046):
+Cách làm (điều phối viên chấp nhận 27/12/2026; mục 1, 3, 4 đã có ở TASK-045, mục 2 đã có ở TASK-046):
 1. Thêm nhãn múi giờ (ví dụ `UTC+7`) vào `ContentJson` lúc tạo tem. Không cần migration. Nếu lấy nhãn từ múi giờ máy chủ lúc mở tem, đổi múi giờ máy chủ sẽ làm nhãn của tem cũ sai.
-2. Trang tra cứu (TASK-046) lấy hai ngày và nhãn từ `ContentJson`, không tính lại từ UTC, để luôn trùng chữ trên tem.
-3. Tem tạo bằng bản TASK-044 (chỉ có thể ở CSDL thử, vì `Qr:Enabled=false` mặc định) không có nhãn trong `ContentJson`: phải mở được, không suy đoán nhãn. Tem không in dòng múi giờ; trang tem có câu giải thích trên thanh công cụ.
+2. Trang tra cứu lấy hai ngày và nhãn từ `ContentJson`, không tính lại từ UTC, để luôn trùng chữ trên tem.
+3. Tem tạo bằng bản TASK-044 (chỉ có thể ở CSDL thử, vì `Qr:Enabled=false` mặc định) không có nhãn trong `ContentJson`: phải mở được, không suy đoán nhãn. Tem không in dòng múi giờ; trang tem có câu giải thích trên thanh công cụ; trang tra cứu ghi "(tem không ghi múi giờ)".
 4. Độ lệch được tính tại đúng thời điểm của từng ngày. Hai ngày có độ lệch khác nhau (giờ mùa hè) thì nhãn ghi cả hai, ngày phân tích trước, ví dụ `UTC+1 / UTC+2`. Việt Nam không dùng giờ mùa hè, nên máy chủ đặt đúng múi giờ sẽ luôn ra `UTC+7`.
 
 Các thời điểm khác (khối "Tem QR", trang tra cứu) giữ UTC, có nhãn "UTC". Tem phê duyệt từ 00:00 đến 06:59 giờ Việt Nam vì vậy có ngày khác ngày UTC trên khối "Tem QR"; hai nhãn múi giờ giải thích chênh lệch này.
@@ -600,7 +629,9 @@ Danh sách khóa và mặc định: [SPEC] §8. `Qr:Enabled=false` mặc định
 | In tem "đạt" cho kết quả không còn đúng | Cao | Đánh giá lại ở mọi lần mở/tải và in lại (§29.2); so token ở pha 3 |
 | Sửa/xóa hồ sơ tem bằng công cụ ngoài | Thấp | 15 trigger §28; quyền NTFS (giới hạn đã biết như TASK-041) |
 
-## 33. Chia TASK triển khai (thay §23; Chấp nhận cùng [SPEC] v1.1, chờ giao)
+## 33. Chia TASK triển khai (thay §23; Chấp nhận cùng [SPEC] v1.1)
+
+*Cập nhật 28/12/2026: TASK-043, 044, 045 nghiệm thu 27/12/2026; TASK-046 nghiệm thu 28/12/2026. Còn lại TASK-047 (chờ nhà máy) và TASK-048 (giai đoạn sau, chưa giao).*
 
 Mỗi TASK: một developer làm, một vòng QC; quy tắc chung CLAUDE.md. Chi tiết và thứ tự đề xuất: `docs/architecture/TASK-027-remaining-plan.md` §3 (TASK-043..048) và §4.
 
@@ -615,7 +646,11 @@ Mỗi TASK: một developer làm, một vòng QC; quy tắc chung CLAUDE.md. Chi
 
 Ngoài chuỗi trên, không đổi: SPEC-ARR-AGREEMENT (PO-QR-04, msa-statistician) khi Project Owner mở việc; N1 "nhận trách nhiệm run" không làm (PO-QR-09).
 
-## 34. Câu lý do khi %Tolerance không biểu diễn được (bổ sung 27/12/2026, QS-43-5; Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner)
+## 34. Câu lý do khi %Tolerance không biểu diễn được (bổ sung 27/12/2026, QS-43-5; Chấp nhận, đã thực hiện ở TASK-044)
+
+> **Kết quả (28/12/2026).** Đã thực hiện ở TASK-044: cờ `QrEligibilityResult.ToleranceUnrepresentable`, hai câu cho cùng một mã. Câu thứ hai ở mục 2 dưới đây đã được thay bằng câu trung tính của [CRIT] v1.2 (đã duyệt 27/12/2026), và mã dùng đúng câu này:
+> "Không tính được %Tolerance của Total GR&R: giá trị vượt giới hạn biểu diễn số (lớn hơn rất nhiều so với 30 %). Hệ thống xử lý như %Tolerance lớn hơn 30 % nên không tạo tem QR. Kiểm lại LSL, USL, đơn vị đo và số đo của Study."
+> QS-S1 và QS-S2 đã được msa-statistician trả lời ở [CRIT] v1.2 §3.2: giá trị null chỉ do tràn `double`, không xảy ra với dữ liệu nhập qua ứng dụng; cách xử lý như > 30 % là đúng. Phần dưới giữ nguyên làm lịch sử.
 
 **Bối cảnh.** [CRIT] §3.2, quy tắc QR-G-05: "có tolerance hợp lệ và `ToleranceRatio(Total GR&R) > 0.30`" → `NotEligible` (`QR-G-TOL-GT30`). TASK-043 phải xử lý một trường hợp [CRIT] chưa nêu: LSL/USL hợp lệ (`USL > LSL`) nhưng `ToleranceRatio` của Total GR&R là null, vì bộ tính không biểu diễn được giá trị (tràn `double`). TASK-043 coi trường hợp này là +∞ nên trả `QR-G-TOL-GT30` (QC-TASK-043 §7, quyết định 5). Câu lý do hiện ra là "%Tolerance của Total GR&R lớn hơn 30 %.".
 

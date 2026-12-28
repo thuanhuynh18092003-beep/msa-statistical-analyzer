@@ -43,7 +43,7 @@ QC nêu rõ: nếu tách phần "E2E + gia cố HTTP" thì phần đó đã đ�
 | SP-16 nâng gói, SCA cho JS | TASK-037 | ADR-006 |
 | Hệ thống in QR (đặc tả) | TASK-038 | ADR-007 |
 | (26/12/2026) QS-41-2, QS-41-4, QS-41-5, BUG-061 | TASK-042 | ADR-003 §2 mục 1, nguyên tắc 2–3 `README.md` |
-| (26/12/2026) In QR: triển khai bản đầu tem web/PDF | TASK-043 đến TASK-047 (chia lại 26/12/2026, chờ giao) | ADR-007 Phần C §33; SPEC-QR-PRINT v1.1 |
+| (26/12/2026) In QR: triển khai bản đầu tem web/PDF | TASK-043 đến TASK-047 (chia lại 26/12/2026; TASK-043..046 đã nghiệm thu, TASK-047 chờ nhà máy) | ADR-007 Phần C §33; SPEC-QR-PRINT v1.1 |
 | (26/12/2026) In QR trực tiếp ZPL/TCP 9100 (giai đoạn sau) | TASK-048 (chưa giao) | ADR-007 Phần B (mục Hoãn); SPEC-QR-PRINT Phụ lục A |
 | Quan sát còn mở: "Kết quả lịch sử" sau khi chỉ sửa mô tả; SQL tính lại trạng thái Study cũ; trang 400 Host không hợp lệ bằng tiếng Anh | TASK-039 (cần Project Owner quyết định) | Không |
 
@@ -200,7 +200,7 @@ Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phầ
 | Gộp BUG-081 (S4) | Sửa `QrOptions.ValidateBaseUrl` và thông điệp theo ADR-007 §31: luôn cần mục tên không cổng; cổng khác 443 cần thêm mục `tên:cổng`. **Bắt buộc trước khi bật `Qr:Enabled`.** Tiêu chí: chỉ có `tên:8443` → dừng khởi động, nêu đủ các mục cần có; chỉ có tên không cổng → dừng; có cả hai → chạy và `Host: tên:8443` trả 200, Host lạ trả 400 (tiến trình thật). Đổi ca `cong.local:8443` trong `QrOptionsTests` |
 | Gộp BUG-082 (S4, chỉ `tests/`) | `ConcurrentWriters_OnEveryWritePath_AllSucceed_WithoutBusy` dùng cấu hình kết nối gần sản phẩm (`Pooling=True`) hoặc bớt phụ thuộc tốc độ đĩa. Không tăng hạn cổng ghi 15 s của sản phẩm. Tiêu chí: đạt dưới tải chép tệp của BUG-082; tắt cổng ghi thì ca này phải FAIL |
 | Gộp QS-44-1..4 (S4) | **QS-44-1:** lý do (cả hai mức tối thiểu 10 và 20) không được đạt nhờ ký tự vô hình; 12 × U+200B bị từ chối, 0 dòng. **QS-44-2:** gửi đề nghị cho run AR&R qua đường dẫn GR&R vẫn 409, 0 dòng, nhưng thông điệp nêu đúng lý do kèm mã quy tắc (AC-QR-06), không báo "không tìm thấy". **QS-44-3:** lý do quá ngắn thì trang giữ nội dung đã gõ. **QS-44-4** (tùy chọn): test loại Study đổi giữa pha 1 và pha 3 mà token không đổi |
-| Bổ sung 27/12/2026: OBS-5 ([CRIT] §12) | **ĐÃ CHẤP NHẬN 27/12/2026** (điều phối viên theo ủy quyền Project Owner): "Ngày phân tích" và "Ngày phê duyệt" trên tem, và khi hiện trên trang tra cứu, cùng dùng **giờ địa phương của máy chủ**, có nhãn múi giờ. Các thời điểm khác giữ UTC, có nhãn "UTC". Ghi ở [SPEC] §4.2, ADR-007 §30.4, [CRIT] v1.2 §7. Đã có từ TASK-044: đổi hai ngày sang giờ địa phương. Còn lại: nhãn múi giờ trên tem (TASK-045); hai ngày trên trang tra cứu (TASK-046); kiểm múi giờ máy chủ SE Asia Standard Time (security-devops, TASK-047). Tiêu chí: run chạy lúc 00:30 giờ Việt Nam (17:30Z hôm trước) → ngày phân tích trên tem trùng ngày trên trang tra cứu, và không muộn hơn ngày phê duyệt khi phê duyệt diễn ra sau phân tích |
+| Bổ sung 27/12/2026: OBS-5 ([CRIT] §12) | **ĐÃ CHẤP NHẬN 27/12/2026** (điều phối viên theo ủy quyền Project Owner): "Ngày phân tích" và "Ngày phê duyệt" trên tem, và khi hiện trên trang tra cứu, cùng dùng **giờ địa phương của máy chủ**, có nhãn múi giờ. Các thời điểm khác giữ UTC, có nhãn "UTC". Ghi ở [SPEC] §4.2, ADR-007 §30.4, [CRIT] v1.2 §7. Đã có từ TASK-044: đổi hai ngày sang giờ địa phương. Đã xong: nhãn múi giờ trên tem (TASK-045); hai ngày trên trang tra cứu (TASK-046). Còn lại: kiểm múi giờ máy chủ SE Asia Standard Time (security-devops, TASK-047). Tiêu chí: run chạy lúc 00:30 giờ Việt Nam (17:30Z hôm trước) → ngày phân tích trên tem trùng ngày trên trang tra cứu, và không muộn hơn ngày phê duyệt khi phê duyệt diễn ra sau phân tích |
 | Trạng thái | **Đã nghiệm thu 27/12/2026** (tag `accept/TASK-045` = `bfc8535`, merge `main` = `e3d8b6b`). QC-TASK-045: 1723/1723 ở 3 lượt (1 lượt cổng tắt), 0 SKIP; E2E Edge 131/131; giải mã QR độc lập 195/195. BUG-081, BUG-082 CLOSED; OBS-5 phần tem và QS-44-1..4 đã xong. Hồ sơ: `Report_progress\TASK-045\TASK-045_Nghiem_thu.md`. Việc mở (đều S4): BUG-083, QS-45-1/3/5/7 chuyển TASK-046; QS-45-2 đã ghi ở `deployment.md` §6.6; QS-45-6 vào hướng dẫn người dùng; QS-45-4 không sửa |
 
 #### TASK-046: Tra cứu, in lại, thu hồi, kiểm toán, E2E
@@ -211,20 +211,51 @@ Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phầ
 | AC | AC-QR-16, 18, 29, 32, 34; AC-QR-17, AC-QR-22 phần còn lại |
 | Phụ thuộc | TASK-045 |
 | Vai trò | developer; qc-tester (E2E đề nghị → phê duyệt → mở tem → in PDF → tra cứu → in lại → thu hồi); technical-writer |
-| Trạng thái | Đang thực hiện (developer, 27/12/2026) |
+| Trạng thái | **Đã nghiệm thu 28/12/2026** (tag `accept/TASK-046` = `d0a2c66`, merge `main` = `e429324`; manifest `main` phạm vi TASK-049: 495 tệp `995DA776B438F2D3465B294979AD3393208CB4355C2A568EA547A2D6945C0752`). QC-TASK-046: 1801/1801 ở 3 lượt (1 lượt cổng tắt), 0 SKIP; E2E Edge 131/131; luồng tem 55/55; giải mã QR độc lập 12/12 PDF. BUG-083, BUG-084 CLOSED; QS-45-1/3/5/7 đạt. Hồ sơ: `Report_progress\TASK-046\TASK-046_Nghiem_thu.md`. Việc mở (đều S4): QS-46-1, QS-46-2 và trang Kết quả trả 500 chuyển DEV-FIX-085; QS-46-3 (hướng dẫn) đã sửa, QC chưa kiểm lại |
 | Baseline | `main` = `e3d8b6b`, phạm vi TASK-049: 486 tệp `F6F0B4E6D6849CC87D0EF17560CD09B4B5F3B592333CBD7B5889C62462A30C54` (`Report_progress\TASK-045\source-manifest-main-e3d8b6b-TASK-049.txt`). Các commit sau đó trên `main` chỉ được khác ở tài liệu |
 | Gộp BUG-083 (S4) | Khi `Qr:Enabled=false`, GET `/Labels/{id}?handler=Open`, `PdfLabel`, `PdfA4` phải trả 404 và không ghi dòng nào, với mọi vai trò (hiện trả 302, hoặc 403 kèm một dòng kiểm toán với người thiếu quyền). Yêu cầu chi tiết: `Bug_Reports\BUG-083.md` |
 | Gộp QS-45-1/3/5/7 (S4) | **QS-45-1:** khóa lạ lồng dưới khóa đúng (`Qr:Label:MarginMm:Zzz`) phải bị báo khi khởi động. **QS-45-3:** nút mở tem không hiện khi phê duyệt của tem đã bị thay hoặc nội dung tem hỏng; máy chủ vẫn kiểm. **QS-45-5:** ở 390 px, bảng "Tem đã tạo" phải cuộn ngang mới thấy nút và không có dấu hiệu nào báo còn nút bên phải; QC đề nghị sửa trước khi thêm nút In lại và Thu hồi vào bảng này. **QS-45-7:** thêm test bắt sáu đột biến còn sống Q12, Q13, Q18, Q40, Q43, Q48 (QC-TASK-045 §6) |
 | Xác minh | Trang Kết quả GR&R trả 500 (`NullReferenceException` ở `Results.cshtml`) khi payload của run bị sửa hỏng bằng tay trong CSDL. QC chưa đối chiếu bản cũ. Việc cần làm là xác minh lỗi có từ bản nào và ghi vào báo cáo |
 | Hướng dẫn người dùng (technical-writer) | **QS-45-6:** nút Quay lại về trang tem làm Edge hỏi gửi lại biểu mẫu; gửi lại là một lần mở tem mới, tính vào giới hạn. Dùng nút "Về kết quả" trên trang tem |
 
+#### DEV-FIX-085: Các việc S4 còn lại sau TASK-046
+
+| Mục | Nội dung |
+|---|---|
+| Trạng thái | Đang thực hiện (developer, 28/12/2026) |
+| Baseline | `main` = `e429324`, phạm vi TASK-049: 495 tệp `995DA776B438F2D3465B294979AD3393208CB4355C2A568EA547A2D6945C0752`. Các commit sau đó trên `main` chỉ được khác ở tài liệu |
+| QS-46-1 (chỉ `tests/`) | Thêm test cho 12 hành vi đúng nhưng chưa có test giữ, và cho đột biến N02 (QC-TASK-046). Tiêu chí: mỗi đột biến tương ứng làm ít nhất một test đỏ |
+| QS-46-2 | Khóa lạ dưới nhóm lạ: `Qr:Zzz:A:B` phải được nêu đủ tên, không chỉ `Qr:Zzz`. Sau khi sửa, cập nhật câu tương ứng ở `deployment.md` §6.6 và [SPEC] §8 |
+| Trang Kết quả GR&R trả 500 | Khi payload của run bị sửa hỏng trong CSDL: trang phải báo bằng tiếng Việt là không đọc được kết quả của lần phân tích, không trả 500, không sửa run, không hiện số liệu thiếu như thể hợp lệ. Có test cho JSON hỏng và JSON thiếu phần thống kê |
+| Mô tả vai trò Kỹ sư MSA | `Roles.Description` chưa nêu việc đề nghị phê duyệt, mở và in lại tem QR. Chỉ đổi câu chữ, không đổi quyền |
+| QS-076-1 | Gợi ý tiếng Việt theo mã lỗi SQLite cho hai lệnh một lần: phương án P3, đã chấp nhận 27/12/2026. Thiết kế và 7 tiêu chí test: ADR-004 §4.7 mục 15 |
+| Không làm | Không migration, không đổi gói, công thức, ngưỡng hay ma trận quyền; `Qr:Enabled=false` giữ nguyên |
+| Hoàn thành khi | Các mục trên có test; Release 0 lỗi, 0 cảnh báo; hồi quy PASS ×2 và một lượt cổng ghi tắt, 0 SKIP |
+| Rollback | Triển khai lại bản `e429324`; không có thay đổi CSDL |
+| Vai trò | developer; qc-tester |
+
 #### TASK-047: Môi trường thật cho tem web
+
+**Thông tin Project Owner hoặc nhà máy phải cung cấp** (mã T… theo [thong-tin-can-nha-may.md](../operations/thong-tin-can-nha-may.md)):
+
+| # | Cần gì | Vì sao |
+|---|---|---|
+| 1 | Máy chủ Windows cài được IIS, đã dựng xong theo TASK-033 (PO-T1) | TASK-047 chạy trên máy chủ này |
+| 2 | Tên DNS nội bộ cố định và cổng (PO-T2) | Được in vào mã QR; đổi tên sau đó làm hỏng tem đã dán |
+| 3 | Chứng chỉ HTTPS mà thiết bị quét tin được: CA nội bộ và cách cài CA lên thiết bị | Không tin chứng chỉ thì quét xong không mở được trang |
+| 4 | Thiết bị quét dùng ở xưởng: loại, có vào được mạng của máy chủ không, ai đăng nhập khi quét | Trang tra cứu cần mạng và đăng nhập |
+| 5 | Máy in dùng để thử, khổ tem hoặc giấy decal | Đặt `Qr:Label:*`; chốt ngưỡng chữ nhỏ 1,2 mm |
+| 6 | Mã Study dài nhất đang dùng | In thử trường hợp chữ nhỏ nhất (QS-45-2) |
+| 7 | Quyết định nghiệp vụ: làm gì với tem đã dán khi nghiên cứu bị lưu trữ hoặc kết quả thành lịch sử | Ghi vào quy trình; phần mềm chỉ báo trên trang tra cứu (PO-QR-08) |
+
+Mục 1–3 bắt buộc trước khi bắt đầu. Thiếu mục 4 hoặc 5 thì phần tương ứng của AC-QR-35 ghi NOT VERIFIED. Mục 7 cần trước khi dùng thật.
 
 | Mục | Nội dung |
 |---|---|
 | Phạm vi | Trên staging của TASK-033: đặt `Qr:PublicBaseUrl` theo tên DNS cố định, bật `Qr:Enabled`; in trang tem và PDF trên máy in có sẵn; quét bằng thiết bị của xưởng tới trang tra cứu qua HTTPS; diễn tập khôi phục có tem; cập nhật `deployment.md` (khóa `Qr:*`, migration `AddQrLabels`) và `backup-restore.md` §5. *Bổ sung 27/12/2026:* kiểm múi giờ máy chủ (OBS-5); ở `deployment.md` §6, sửa câu "`AllowedHosts` … (không ghi cổng)" để nêu ngoại lệ mục `tên:cổng` khi tem dùng cổng khác 443 (BUG-081) — *câu này và khóa `Qr:Label:*` đã ghi ở lượt tài liệu sau TASK-045 (`deployment.md` §6, §6.6)*; in thử để chốt ngưỡng cảnh báo chữ 1,2 mm ([SPEC] §4.4); sửa số trigger 20 thành 35 ở phần mô tả bản hiện hành |
 | AC | AC-QR-35, 38 (dòng nào không có máy in/thiết bị ghi NOT VERIFIED) |
-| Phụ thuộc | TASK-046; TASK-033 nghiệm thu; tên DNS cố định của nhà máy |
+| Phụ thuộc | TASK-046 (đã nghiệm thu 28/12/2026); TASK-033 phần máy chủ thật; tên DNS cố định của nhà máy |
+| Baseline | Bản nghiệm thu mới nhất khi có máy chủ (dự kiến DEV-FIX-085) |
 | Vai trò | security-devops (chủ trì); qc-tester |
 
 #### TASK-048: In trực tiếp tới máy in tem (giai đoạn sau, chưa giao)
@@ -374,6 +405,18 @@ lần sửa dòng lệnh kế tiếp   QS-076-1 (ADR-004 §4.7 mục 15, phươn
 
 - Đã nghiệm thu 27/12/2026: TASK-045. Baseline cho TASK-046: `main` = `e3d8b6b` (xem mục TASK-046).
 - Sau TASK-046, phần mềm tem QR của bản đầu chỉ còn TASK-047. TASK-047 chờ máy chủ và tên DNS của nhà máy.
+
+*Cập nhật 28/12/2026 (solution-architect, sau khi nghiệm thu TASK-046). Sơ đồ này thay sơ đồ trên:*
+
+```text
+developer        DEV-FIX-085 (QS-46-1, QS-46-2, trang Kết quả trả 500, mô tả vai trò, QS-076-1) — đang thực hiện
+--- chờ nhà máy cung cấp máy chủ, tên DNS, chứng chỉ ---
+security-devops  TASK-033 phần máy chủ thật ─► TASK-047 tem web trên môi trường thật
+giai đoạn sau    TASK-048 in trực tiếp ZPL (khi có máy in thật và thông tin nhà máy)
+```
+
+- Đã nghiệm thu 28/12/2026: TASK-046. Baseline cho DEV-FIX-085: `main` = `e429324`.
+- Sau DEV-FIX-085, không còn việc phần mềm nào trong kế hoạch làm được mà không cần nhà máy. Hai việc còn lại là TASK-033 phần máy chủ thật và TASK-047; thông tin cần cung cấp ở mục TASK-047.
 
 Lý do:
 - Git trước tiên: mọi TASK sau có commit/tag, rollback source dễ, nâng gói tách commit.

@@ -114,11 +114,26 @@ Mã quy tắc quy trình khi mở/tải tem (TASK-045; hằng số trong `QrRule
 - Tạo tem mới (mã mới, bản chụp nội dung mới theo [CRIT] §7 tại thời điểm in lại), tem trước thành "Đã thay thế" (vẫn tra cứu được, liên kết tới tem thay thế). Không sửa tem cũ: quan hệ thay thế nằm ở tem mới (`SupersedesLabelId`).
 - Giới hạn: 10 lần/giờ/người (vượt → 429 tiếng Việt), 3 lần/run/24 giờ (vượt → thông báo nghiệp vụ, 0 dòng).
 
+Làm rõ theo bản đã nghiệm thu (TASK-046; điều phối viên chấp nhận 28/12/2026 theo ủy quyền Project Owner):
+
+- **Tem mới thuộc cùng lần phê duyệt.** Ngày phê duyệt và phần `yyyyMMdd` của số tem mới lấy theo lần phê duyệt, không theo ngày in lại.
+- **Tem cũ hỏng nội dung vẫn in lại được.** Tem mới có bản chụp mới từ run, nên không cần đọc được bản chụp của tem cũ.
+- **Thứ tự kiểm giới hạn:** theo run trước (HTTP 409, câu báo nêu thời điểm UTC in lại được tiếp), rồi mới theo người (HTTP 429 kèm `Retry-After`). Cả hai đếm số tem in lại đã tạo, trong giao dịch ghi. Khi hết lượt, tem hiện tại vẫn mở và tải được.
+- **Lý do in lại** chỉ lưu ở nhật ký kiểm toán (`Label.Reprint`); bảng `Labels` không có cột này. Chỉ người có `audit.read` xem được.
+
 ### 3.6 Thu hồi
 
 - Thu hồi tem: tem đó thành "Đã thu hồi"; không mở/tải được nữa.
 - Thu hồi phê duyệt: thu hồi mọi tem của lần phê duyệt đó trong cùng giao dịch. Sau đó có thể đề nghị và phê duyệt lại (bốn mắt lại) nếu run còn hiện hành.
 - Thu hồi không xóa gì. Quy trình gỡ tem vật lý do nhà máy quy định (PO-QR-08: chỉ báo trên trang tra cứu).
+
+Làm rõ theo bản đã nghiệm thu (TASK-046; điều phối viên chấp nhận 28/12/2026 theo ủy quyền Project Owner):
+
+- **Luôn thu hồi được**, kể cả khi Study đã lưu trữ, run đã thành lịch sử hoặc tem đã bị thay thế. Thu hồi không đánh giá lại tiêu chí.
+- **Lý do** của cả hai kiểu thu hồi dùng ngưỡng `Qr:Approval:ReasonMinLength`, không dùng ngưỡng của in lại.
+- **Thu hồi tem hiệu lực duy nhất** thì không in lại được nữa, vì in lại cần một tem đang hiệu lực. Muốn có tem mới, Người phê duyệt thu hồi phê duyệt, rồi đề nghị và phê duyệt lại. Khối "Tem QR" nêu cách này.
+- **Thu hồi một tem vừa bị in lại thay thế** (trang mở từ trước đó): từ chối bằng HTTP 409 và yêu cầu tải lại trang, để người dùng thấy tem mới trước khi quyết định.
+- **Thu hồi phê duyệt** đọc danh sách tem trong giao dịch ghi, nên gồm cả tem vừa in lại. Nhật ký có một sự kiện `Qr.ApprovalRevoke` kèm danh sách tem, không có `Label.Revoke` cho từng tem.
 
 ### 3.7 Khôi phục CSDL (thay cho "tạm dừng hàng đợi" của bản 1.0)
 
@@ -194,7 +209,7 @@ Mọi trang mới theo CSP ADR-005, tiếng Việt, số và ngày theo vi-VN. T
 ## 6. Trang tra cứu `/q/{mã}`
 
 - Cần đăng nhập (FallbackPolicy). Chưa đăng nhập → trang đăng nhập rồi quay lại đúng URL tra cứu. Không có chế độ ẩn danh ở bản đầu (PO-QR-17); nếu cần sau này: TASK riêng.
-- Mã không đúng mẫu `[A-Z2-7]{26}` (không phân biệt hoa thường) xử lý như mã không tồn tại: cùng trang "Không tìm thấy tem", cùng HTTP 404. Tra cứu mã không tồn tại ghi log có giới hạn tần suất (phát hiện dò mã), không ghi kiểm toán. Tra cứu là GET chỉ đọc, không ghi CSDL.
+- Mã không đúng mẫu `[A-Z2-7]{26}` (không phân biệt hoa thường) xử lý như mã không tồn tại: cùng trang "Không tìm thấy tem", cùng HTTP 404. Tra cứu mã không tồn tại ghi log có giới hạn tần suất (phát hiện dò mã; dòng log và cách đọc ở ADR-007 §29.5, `deployment.md` §6.6), không ghi kiểm toán. Tra cứu là GET chỉ đọc, không ghi CSDL.
 - Trạng thái tem, theo thứ tự ưu tiên (dòng đầu tiên khớp là kết luận; các dòng khác khớp vẫn liệt kê):
 
 | Ưu tiên | Điều kiện | Kết luận hiển thị |
@@ -203,8 +218,19 @@ Mọi trang mới theo CSP ADR-005, tiếng Việt, số và ngày theo vi-VN. T
 | 2 | Có tem thay thế | "Đã thay thế bởi tem …" (liên kết) |
 | 3 | Study đã lưu trữ | "Nghiên cứu đã lưu trữ" ([CRIT] I-5) |
 | 4 | Run là lịch sử | "Kết quả lịch sử: dữ liệu của nghiên cứu đã thay đổi sau lần phân tích này. Nhãn không còn hiệu lực cho in mới." ([CRIT] I-3) |
-| 5 | Tem chưa từng được mở/tải (0 dòng `LabelRenderEvents`) | Thêm ghi chú "Tem này chưa từng được mở để in" (không đổi kết luận) |
+| 5 | Không đọc được đủ dữ liệu của tem (điều kiện ở dưới) | "Không xác nhận được tem" + "Không đọc được đầy đủ dữ liệu của lần phân tích hoặc nội dung đã in. Báo quản trị kiểm tra." |
 | 6 | Còn lại | "Hợp lệ" |
+
+- **Ghi chú, không phải kết luận:** tem có 0 dòng `LabelRenderEvents` thì trang thêm câu "Tem này chưa từng được mở để in.", với mọi kết luận ở trên.
+- **Điều kiện của "Không xác nhận được tem"** (TASK-046; điều phối viên chấp nhận 28/12/2026 theo ủy quyền Project Owner). Chỉ cần một trong bốn điều sau:
+  - bản chụp `ContentJson` của tem không đọc được;
+  - payload của run không đọc được hoặc thiếu các chỉ số GR&R cần hiện (cũng đúng với tem không phải GR&R);
+  - thiếu sự kiện phê duyệt;
+  - thiếu bản ghi quyết định.
+
+  Trạng thái này không bao giờ che các trạng thái 1–4: tem đã thu hồi mà hỏng dữ liệu vẫn có kết luận "Đã thu hồi", và dòng này được liệt kê kèm. Tem như vậy không bao giờ được báo "Hợp lệ".
+- **Thiếu hẳn Study hoặc run** (chỉ do sửa CSDL bằng công cụ ngoài): trang "Không tìm thấy tem", HTTP 404.
+- **Trạng thái không đánh giá lại tiêu chí** theo cấu hình hiện hành ([CRIT] E24). Đổi `Qr:Criteria:*` vì vậy không làm tem đã tạo đổi kết luận tra cứu, nhưng vẫn có thể làm tem không mở hay in lại được (§3.3).
 
 - Nội dung chi tiết: theo [CRIT] §7 cột "Trên trang tra cứu", đọc từ run bất biến và bản ghi quyết định; kèm danh sách tem của cùng run và **số lần mở/tải** của từng tem (lần cuối: ngày, dạng). Khi giá trị đã làm tròn trùng một ngưỡng, hiện thêm giá trị thô `G9` ([CRIT] E7).
 - Trang tra cứu không hiện mã QR và không có nút mở tem (người có `qr.print` dùng trang Kết quả).
@@ -220,7 +246,7 @@ Bảng `AuditEvents` hiện có (chỉ thêm, ADR-002 §4.6). Sự kiện ghi **
 | `Label.Create` | Tạo tem (cùng giao dịch với `Qr.Approve` hoặc `Label.Reprint`) |
 | `Label.Render` | Mỗi lần mở trang tem / tải PDF (Details: dạng `Page`/`PdfLabel`/`PdfA4`) |
 | `Label.Reprint` | §3.5 |
-| `Label.Revoke` | §3.6 |
+| `Label.Revoke` | Thu hồi một tem (§3.6). Thu hồi phê duyệt chỉ ghi `Qr.ApprovalRevoke`, kèm danh sách tem |
 | `Access.Denied` (có sẵn) | Thiếu quyền, vi phạm bốn mắt |
 
 `Details` ghi: `LabelId`, số tem, mã quy tắc, lý do người dùng nhập, dạng tem. **Không** ghi giá trị đo, nội dung HTML/PDF, mật khẩu. Mã tem (đã in công khai trong QR) chỉ ghi ở `Label.Create`. Tra cứu thành công không ghi kiểm toán. Thao tác bị từ chối vì không đủ điều kiện không ghi dòng (chỉ log).
@@ -233,13 +259,17 @@ Bảng `AuditEvents` hiện có (chỉ thêm, ADR-002 §4.6). Sự kiện ghi **
 | `Qr:PublicBaseUrl` | (trống) | Bắt buộc khi `Qr:Enabled=true`: `https://` + tên có trong `AllowedHosts`, không đường dẫn con. `AllowedHosts` luôn phải có mục tên máy chủ **không cổng**; cổng khác 443 cần **thêm** mục `tên:cổng` làm dấu xác nhận (BUG-081, quyết định 27/12/2026; ADR-007 §31) |
 | `Qr:Criteria:Grr:*`, `Qr:Criteria:Arr:*` | Đúng tên và mặc định [CRIT] §3.3, §4.4 | |
 | `Qr:Criteria:RequireExecutor` | `true` | §3.8; quy tắc quy trình, không thuộc dấu vân tay [CRIT] §5.3 |
-| `Qr:Approval:ReasonMinLength`, `Qr:Approval:ConditionalReasonMinLength` | `10`, `20` | |
-| `Qr:Reprint:ReasonMinLength`, `MaxPerUserPerHour`, `MaxPerRunPerDay` | `10`, `10`, `3` | PO-QR-22 |
+| `Qr:Approval:ReasonMinLength`, `Qr:Approval:ConditionalReasonMinLength` | `10`, `20` | Số nguyên 1–500. `ReasonMinLength` dùng cho cả từ chối, thu hồi tem và thu hồi phê duyệt |
+| `Qr:Reprint:ReasonMinLength` | `10` | Lý do in lại (PO-QR-22). Số nguyên 1–500 (500 là độ dài tối đa của lý do) |
+| `Qr:Reprint:MaxPerUserPerHour` | `10` | PO-QR-22. Số nguyên 1–1000 |
+| `Qr:Reprint:MaxPerRunPerDay` | `3` | PO-QR-22. Số nguyên 1–1000; tính trong 24 giờ gần nhất, không theo ngày lịch |
 | `Qr:Label:RenderMaxPerUserPerHour` | `10` | §3.4. Số nguyên 1–1000 |
 | `Qr:Label:WidthMm`, `HeightMm`, `MarginMm` | `50`, `30`, `2` | §4.4. Dấu thập phân là dấu chấm, tối đa 2 chữ số lẻ |
 | `Qr:Label:IncludeMetrics` | `true` | §4.2 |
 
 - Giá trị sai → lỗi khởi động nêu tên khóa và quy tắc, không in giá trị (như `Analysis:*`, ADR-004 §4.7).
+- Khóa lạ hoặc viết sai tên dưới `Qr:`, ở mọi độ sâu, cũng làm ứng dụng không khởi động (QS-45-1). Khóa lạ dưới một nhóm lạ (`Qr:Zzz:A:B`) chỉ được nêu là `Qr:Zzz` (QS-46-2, DEV-FIX-085).
+- `Qr:Approval:*`, `Qr:Reprint:*`, `Qr:Criteria:*` được kiểm cả khi `Qr:Enabled=false`. Giá trị của `Qr:PublicBaseUrl` và toàn bộ `Qr:Label:*` (gồm khóa lạ) chỉ được kiểm khi `Qr:Enabled=true`.
 - Khóa `Printing:*` của bản 1.0 ([OPS] §3.4): giai đoạn sau, **không** thêm ở bản đầu. `Printing:Lookup:BaseUrl` đổi thành `Qr:PublicBaseUrl` (giai đoạn sau dùng chung khóa này).
 
 ## 9. Tiêu chí chấp nhận (AC)
@@ -290,9 +320,11 @@ Cột "v1.1": **Giữ** (như bản 1.0), **Sửa** (nội dung đã đổi theo
 
 ### 9.4 Tra cứu, in lại, thu hồi, E2E (TASK-046)
 
+**Đã kiểm, đạt cả 5 AC dưới đây** (QC-TASK-046, nghiệm thu 28/12/2026), cùng phần thuộc TASK-046 của AC-QR-07, 11, 17, 22, 23. In trên máy in thật và quét bằng thiết bị thật vẫn NOT VERIFIED (TASK-047).
+
 | AC | v1.1 | Tiêu chí |
 |---|---|---|
-| AC-QR-16 | Sửa | Trang tra cứu: ẩn danh → đăng nhập → quay lại đúng tem; đủ 6 dòng trạng thái §6 (mỗi dòng một ca; dòng 5 theo `LabelRenderEvents`); số lần mở/tải đúng; Ngày phân tích và Ngày phê duyệt trùng chữ trên tem, có nhãn múi giờ (§4.2); mã sai mẫu và mã không tồn tại cho cùng trang 404; hiện `G9` theo E7; tra cứu không ghi CSDL; 0 vi phạm CSP; không đọc dữ liệu từ QR |
+| AC-QR-16 | Sửa | Trang tra cứu: ẩn danh → đăng nhập → quay lại đúng tem; đủ 6 dòng trạng thái §6 (mỗi dòng một ca) và ghi chú "chưa từng được mở để in" theo `LabelRenderEvents`; số lần mở/tải đúng; Ngày phân tích và Ngày phê duyệt trùng chữ trên tem, có nhãn múi giờ (§4.2); mã sai mẫu và mã không tồn tại cho cùng trang 404; hiện `G9` theo E7; tra cứu không ghi CSDL; 0 vi phạm CSP; không đọc dữ liệu từ QR |
 | AC-QR-18 | Sửa | Thu hồi tem / thu hồi phê duyệt (`qr.revoke`, lý do): tem không mở/tải được nữa; tra cứu hiện "Đã thu hồi"; thu hồi phê duyệt thu hồi mọi tem của lần đó trong một giao dịch; đề nghị lại sau thu hồi phê duyệt được, bốn mắt lại; thu hồi hai lần đồng thời → 1 dòng |
 | AC-QR-29 | Sửa | In lại: thiếu lý do/lý do ngắn → từ chối; đủ → tem mới mã mới, tem cũ "Đã thay thế", trong cùng giao dịch; chỉ in lại được từ tem hiệu lực; hai lần in lại đồng thời cùng tem → 1 tem mới; 11 lần/giờ/người → lần 11 nhận 429 tiếng Việt; lần 4 trong 24 giờ của một run → thông báo nghiệp vụ, 0 dòng; sau mọi chuỗi thao tác mỗi run có tối đa một tem hiệu lực |
 | AC-QR-32 | Sửa | Khối "Tem QR" trên trang Kết quả hiện đúng trạng thái phê duyệt, danh sách tem, trạng thái tem, số lần mở/tải, lý do tiếng Việt; không hiện mã QR; nút chỉ hiện theo quyền (máy chủ vẫn kiểm) |
@@ -377,8 +409,6 @@ Nguồn chung: dòng "Project Owner quyết định trực tiếp về TASK-038"
 - In trên máy in thật (văn phòng, máy in tem có driver), tỉ lệ in của từng trình duyệt/driver, quét QR bằng thiết bị của xưởng, điện thoại tin CA nội bộ, Wi-Fi xưởng vào được máy chủ.
 - Ngưỡng module QR 0,5 mm và ngưỡng cảnh báo chữ 1,2 mm (§4.4) với máy in và thiết bị quét thật.
 - `@page size` trên trình duyệt khác Edge (Chrome, Firefox) và với driver máy in tem (khổ giấy tùy chỉnh).
-- Hàm quyết định chưa cài đặt: kết quả mong đợi ở [CRIT] §9.3 chỉ từ script độc lập.
-- Phiên bản và giấy phép thư viện QR tại thời điểm cài đặt (ADR-007 §19).
 - Toàn bộ Phụ lục A (in trực tiếp).
 
 ## 12. Phụ lục A: In trực tiếp tới máy in (giai đoạn sau, chưa triển khai)
@@ -419,3 +449,4 @@ AC-QR-22 (cổng ghi) và AC-QR-23 (đánh giá lại) ở giai đoạn sau đư
 | 1.1 | 26/12/2026 | solution-architect | Theo quyết định Project Owner 26/12/2026: chế độ duy nhất của bản đầu là tem web/PDF (trang tem, PDF khổ tem, PDF A4), không gửi lệnh tới máy in; in trực tiếp ZPL/TCP 9100, hàng đợi, worker, `Uncertain`, tạm dừng chuyển Phụ lục A (giai đoạn sau). Mở/tải tem là POST có kiểm toán và giới hạn; `LabelRenderEvents`; `Qr:PublicBaseUrl` thay `Printing:Lookup:BaseUrl`; khóa `Qr:Label:*`; bỏ quyền `printqueue.*`; kết luận tiếng Việt có dấu trên tem web/PDF; thêm "Ngày phân tích" theo [CRIT] §7; rà AC-QR-01..38 (giữ/sửa/giai đoạn sau), thêm AC-QR-39..43; §10 ghi câu trả lời của Project Owner. Trạng thái: Đã duyệt 26/12/2026 |
 | 1.1 (làm rõ) | 27/12/2026 | solution-architect | Giữ số phiên bản 1.1. (1) §3.4, §4.2, AC-QR-39: số tem lấy từ cột `DisplayNumber`, không từ `ContentJson`. (2) §4.2, AC-QR-16, AC-QR-39: OBS-5, hai ngày dùng giờ địa phương máy chủ, có nhãn múi giờ. (3) §8, AC-QR-12: BUG-081, quy tắc `AllowedHosts` khi dùng cổng khác 443. (2) và (3) theo quyết định của điều phối viên 27/12/2026 (ủy quyền Project Owner) |
 | 1.1 (làm rõ) | 27/12/2026 | solution-architect | Giữ số phiên bản 1.1. Ghi lại các quyết định khi nghiệm thu TASK-045 (điều phối viên, ủy quyền Project Owner). (1) §3.3: bốn mã `QR-P-LABEL-REVOKED`, `QR-P-LABEL-SUPERSEDED`, `QR-P-APPROVAL-REVOKED`, `QR-P-NO-COND-REASON`. (2) §3.2: cách đếm độ dài lý do. (3) §4.3, AC-QR-31: dung sai 0,1 mm cho PDF tải về, 0,3 mm cho bản in từ trình duyệt; chọn `/labels/print.css`. (4) §4.4, §8, §11: ngưỡng chữ 1,2 mm là tạm; biên của `Qr:Label:*`. (5) §4.2: nhãn khi hai ngày khác độ lệch múi giờ. (6) §3.4: sửa câu về thứ tự dựng và ghi cho khớp ADR-007 §29.2 và mã (dựng trước, ghi, rồi mới trả) |
+| 1.1 (làm rõ) | 28/12/2026 | solution-architect | Giữ số phiên bản 1.1. Ghi theo bản đã nghiệm thu ở TASK-046 (điều phối viên chấp nhận theo ủy quyền Project Owner). (1) §3.5, §3.6: các lựa chọn khi in lại và thu hồi. (2) §6: thêm trạng thái "Không xác nhận được tem"; "chưa từng được mở để in" là ghi chú, không còn là một bậc ưu tiên. (3) §7: một sự kiện cho thu hồi phê duyệt. (4) §8: mặc định và biên của `Qr:Reprint:*`, khóa lạ, khóa nào kiểm khi QR tắt. (5) §9.4: đánh dấu AC đã kiểm. (6) §11: bỏ hai dòng NOT VERIFIED đã xong từ TASK-043 và TASK-045 |

@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. Bổ sung 26/12/2026 (§4.1 `preloadEnabled`; §4.7 mục 7–9 lỗi mã 1 và che giá trị, BUG-060; §9 mục 12): **Đề xuất**. Sửa 27/12/2026 (§4.2, §9 mục 4: IIS trả **413.1** cho yêu cầu > 30.000.000 B, F-033-06): sửa lỗi văn bản, **không đổi quyết định**. Bổ sung 27/12/2026 (§4.7 mục 10–13: đối chiếu che giá trị của DEV-FIX-067; §4.10 mới: phạm vi manifest nghiệm thu gồm `scripts\` và dữ liệu test, F-033-08, QS-43-6): **APPROVED 27/12/2026** (điều phối viên duyệt theo ủy quyền Project Owner; §4.10 đã thực hiện ở TASK-049, nghiệm thu 27/12/2026, tag `accept/TASK-049`). Sửa 27/12/2026 sau DEV-FIX-073 và DEV-FIX-076 (§4.7 mục 7, 12, 14: khớp hành vi hiện tại, QS-073-2): làm rõ, **Đề xuất**. §4.7 mục 15 (gợi ý theo mã lỗi SQLite, QS-076-1): **Đề xuất**, chưa quyết định. |
+| Trạng thái | **APPROVED** (Project Owner, 07/12/2026, theo khuyến nghị). Bản sửa lỗi văn bản 21/12/2026 (§12, **không đổi quyết định**): **PROPOSED → đã ghi nhận 21/12/2026** (điều phối viên ghi thay Project Owner theo lệnh 17/12/2026, `TASK-027_Quyet_dinh_Project_Owner.md`). Bổ sung §4.7 (khôi phục) và §9 mục 11 ngày 21/12/2026: **PROPOSED → APPROVED 21/12/2026** (cùng bổ sung ADR-003 §4.5.10, IM-D1..IM-D5; điều phối viên ghi thay Project Owner theo lệnh 17/12/2026). Làm rõ §4.7 về chi tiết `e.Message` (25/12/2026, §12): **Đề xuất — điều phối viên duyệt theo ủy quyền Project Owner**, không đổi quyết định. Bổ sung 26/12/2026 (§4.1 `preloadEnabled`; §4.7 mục 7–9 lỗi mã 1 và che giá trị, BUG-060; §9 mục 12): **Đề xuất**. Sửa 27/12/2026 (§4.2, §9 mục 4: IIS trả **413.1** cho yêu cầu > 30.000.000 B, F-033-06): sửa lỗi văn bản, **không đổi quyết định**. Bổ sung 27/12/2026 (§4.7 mục 10–13: đối chiếu che giá trị của DEV-FIX-067; §4.10 mới: phạm vi manifest nghiệm thu gồm `scripts\` và dữ liệu test, F-033-08, QS-43-6): **APPROVED 27/12/2026** (điều phối viên duyệt theo ủy quyền Project Owner; §4.10 đã thực hiện ở TASK-049, nghiệm thu 27/12/2026, tag `accept/TASK-049`). Sửa 27/12/2026 sau DEV-FIX-073 và DEV-FIX-076 (§4.7 mục 7, 12, 14: khớp hành vi hiện tại, QS-073-2): làm rõ, **chấp nhận 27/12/2026** (điều phối viên theo ủy quyền Project Owner). §4.7 mục 15 (gợi ý theo mã lỗi SQLite, QS-076-1): **chấp nhận phương án P3 27/12/2026** (cùng căn cứ), thực hiện ở DEV-FIX-085. Bổ sung 28/12/2026 (§4.5: tên đăng nhập và địa chỉ IP trong log dò mã tem): **chấp nhận 28/12/2026** (điều phối viên theo ủy quyền Project Owner; Project Owner có thể đổi). |
 | Ngày đề xuất | 06/12/2026; sửa lỗi văn bản 21/12/2026 |
 | Người đề xuất | solution-architect |
 | Nguồn | SP-08, SP-09, SP-10, SP-15 (`TASK-027_Security_Performance_Report.md`); BUG-019; QC-RETEST-027B §9 (IIS/limits NOT VERIFIED); DEV-FIX-027B §3.3 (bảng giới hạn theo tầng); bản nháp `docs/operations/deployment.md`, `docs/operations/backup-restore.md`. Sửa lỗi 21/12/2026: SR-032-06, SR-032-10 (`Security_Review_TASK-032.md`); QC-RETEST-032 §3.6, §6 mục 3 |
@@ -159,6 +159,21 @@ IIS `stdoutLogEnabled` **chỉ** bật tạm khi chẩn đoán khởi động (k
 - Thay thế nếu PO không muốn thêm thư viện: chỉ bước 1 + Event Log. Nhược điểm: không có tệp xoay vòng để gửi cho người phân tích sự cố.
 - Giới hạn tần suất 30 dòng/60 s của `RequestLimitLogger` (developer tự chọn) được chấp nhận làm mặc định. Đưa giá trị vào cấu hình khi làm bước 2.
 
+**Log dò mã tem có tên đăng nhập và địa chỉ IP (bổ sung 28/12/2026, TASK-046; điều phối viên chấp nhận khuyến nghị 1–4 ngày 28/12/2026 theo ủy quyền Project Owner).**
+
+Từ TASK-046, dòng `Tra cuu tem khong thay` (ADR-007 §29.5) ghi tên đăng nhập và địa chỉ IP. Tên đăng nhập đã được bảng trên cho phép. Địa chỉ IP là điểm mới trong log tệp; trước đó IP chỉ nằm trong `AuditEvents`.
+
+| Nơi lưu | Thời gian giữ | Đánh giá |
+|---|---|---|
+| Log tệp `D:\MSALogs` | 90 ngày (PO-T5) | Phù hợp: đủ để điều tra, và ngắn hơn `AuditEvents` (không tự xóa, PO-A5) vốn đã có cùng loại dữ liệu |
+| Windows Event Log | Theo dung lượng do Windows quản lý, **không** theo 90 ngày | Dòng này ở mức `Warning` nên cũng vào đây. Ứng dụng không điều khiển được thời gian giữ |
+
+Khuyến nghị:
+1. **Giữ 90 ngày, không đặt thời hạn riêng** cho dòng này. Không cần đổi mã.
+2. Cho phép địa chỉ IP trong log bảo mật. Các mục ở dòng "Không ghi" giữ nguyên.
+3. Chỉ quản trị máy chủ và tài khoản App Pool đọc được `D:\MSALogs`. Xem lại nội dung trước khi gửi log ra ngoài bộ phận IT, như §4.7 mục 14.
+4. **Event Log:** chấp nhận như hiện nay, IT đặt dung lượng của Application log theo chính sách của nhà máy. Nếu nhà máy yêu cầu mọi nơi lưu tên và IP đều không quá 90 ngày, tắt riêng category này ở Event Log bằng `Logging__EventLog__LogLevel__MSA.Analyzer.Web.Hosting.LabelLookupLogger=None`; log tệp vẫn giữ dòng này. Cách tắt này NOT VERIFIED.
+
 ### 4.6 Giám sát
 
 - Endpoint `/healthz` (ẩn danh, chỉ trả `Healthy`/`Unhealthy`, không lộ chi tiết), dùng `AddHealthChecks()` có sẵn trong framework.
@@ -237,7 +252,7 @@ Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo
     - **Bộ che**, thêm vào mục 11: đoạn trong nháy dạng tên khóa hay tên kiểu chỉ được giữ khi đứng riêng **và** không chứa bí mật nhóm 8(a), so không phân biệt hoa thường (BUG-077, QS-073-1).
     - **Log EF Core trên console:** lệnh một lần tắt mọi log `Microsoft.EntityFrameworkCore` trên console. Trước đó, khi lưu CSDL lỗi, stdout có stack trace và văn bản lỗi SQLite chưa qua bộ che, có thể chứa mật khẩu. Log khác của ứng dụng trên console, log tệp và Windows Event Log giữ nguyên. Log tệp và Event Log **không** qua bộ che của lệnh, nên phải xem lại nội dung trước khi gửi ra ngoài bộ phận IT.
     - **`MSA.Backup`:** mỗi thông điệp lỗi một dòng, nhưng `e.Message` **không** qua bộ che. Chấp nhận: công cụ chỉ nhận đường dẫn tệp và tùy chọn, không nhận chuỗi kết nối hay mật khẩu, và đường dẫn được phép xuất hiện (mục 4). Nếu sau này công cụ nhận bí mật thì phải dùng bộ che.
-15. **QS-076-1: người vận hành không biết nguyên nhân lỗi SQLite. CHẤP NHẬN phương án P3 27/12/2026 (điều phối viên theo ủy quyền Project Owner); chưa có TASK, chưa có trong mã.**
+15. **QS-076-1: người vận hành không biết nguyên nhân lỗi SQLite. CHẤP NHẬN phương án P3 27/12/2026 (điều phối viên theo ủy quyền Project Owner); giao DEV-FIX-085 (28/12/2026), chưa có trong mã tại `main` = `e429324`.**
 
     **Vấn đề.** Chi tiết hiện là `SqliteException: SQLite Error 26: '…'`, chỉ còn mã số. Tệp CSDL đã có ở dòng `CSDL:` trên stdout, nên phần thiếu là *nguyên nhân*. QC đề xuất giữ các câu lỗi chuẩn của SQLite.
 
@@ -447,6 +462,8 @@ Giả định: có một máy chủ Windows Server 2019+ trong LAN nhà máy, �
 | 27/12/2026 | solution-architect | Bảng trạng thái | Ghi các bổ sung ngày 27/12/2026 | Ghi chú | |
 | 27/12/2026 | solution-architect | §4.7 mục 7, 12, 14 | Bỏ mâu thuẫn giữa mục 7 và 12(b): câu chính của mã 1 nêu thao tác, việc phải làm nằm ở `deployment.md`. Ghi mục 12(a)–(c) đã xong. Mục 14: hành vi sau DEV-FIX-073 và DEV-FIX-076, gồm tắt log EF Core trên console | Làm rõ; chấp nhận 27/12/2026 (điều phối viên theo ủy quyền Project Owner) | QS-073-2 (QC-DEV-FIX-073); QC-DEV-FIX-076 §2, §5 |
 | 27/12/2026 | solution-architect | §4.7 mục 15 | Gợi ý tiếng Việt theo mã lỗi SQLite; không giữ văn bản lỗi SQLite | Chấp nhận P3 27/12/2026 (điều phối viên theo ủy quyền Project Owner) | QS-076-1 (QC-DEV-FIX-076 §7) |
+| 28/12/2026 | solution-architect | §4.5 (đoạn cuối, mới) | Đánh giá thời gian lưu log dò mã tem có tên đăng nhập và IP: giữ 90 ngày, nêu khác biệt ở Windows Event Log | Bổ sung, chấp nhận 28/12/2026 theo ủy quyền | `TASK-046_Nghiem_thu.md`, mục Việc mở |
+| 28/12/2026 | solution-architect | Bảng trạng thái, §4.7 mục 15 | Sửa trạng thái mục 7, 12, 14, 15 cho khớp quyết định 27/12/2026; mục 15 giao DEV-FIX-085 | Sửa lỗi văn bản, không đổi quyết định | Dòng 27/12/2026 ở trên |
 | 21/12/2026 | developer (TASK-040) | Bảng trạng thái | Chép vào repo; ghi nhận bản sửa lỗi văn bản và APPROVED bổ sung §4.7/§9 mục 11 theo quyết định điều phối viên 21/12/2026 (lệnh Project Owner 17/12/2026) | Ghi chú | `TASK-027_Quyet_dinh_Project_Owner.md`, dòng 21/12/2026 mở TASK-040 |
 
 Các sửa đổi ngày 21/12/2026 không đổi quyết định nào đã APPROVED, không đổi mã hay cấu hình mặc định, và không cần TASK phát triển. Developer chép tệp này vào `docs/architecture/` trong task kế tiếp. Manifest đổi vì tệp `.md` dưới `docs/` thuộc phạm vi manifest.
