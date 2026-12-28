@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Infrastructure.Qr;
@@ -28,6 +29,7 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
     // TASK-045 (QS-44-3): nội dung người dùng đã gõ, giữ lại trên trang khi thao tác bị từ chối.
     private string? enteredReason;
     private string? enteredConditionalReason;
+    private QrEnteredReason? enteredLabelReason;
 
     [RequirePermission(Permissions.StudyRead)]
     public async Task<IActionResult> OnGetAsync(Guid studyId, Guid? resultId, CancellationToken ct)
@@ -67,6 +69,39 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
         return RunAsync(studyId, resultId, expectedSequence, (run, sequence) => qr.RejectAsync(studyId, run, sequence, reason, ct), ct);
     }
 
+    // TASK-046 (SPEC-QR-PRINT v1.1 §3.5, §3.6): in lại (qr.print), thu hồi tem và thu hồi phê duyệt (qr.revoke, chỉ Người phê duyệt).
+
+    [QrFeature]
+    [RequirePermission(Permissions.QrPrint)]
+    public Task<IActionResult> OnPostQrReprintAsync(Guid studyId, Guid? resultId, Guid? labelId, string? reason, CancellationToken ct)
+    {
+        enteredLabelReason = new(QrLabelAction.Reprint, labelId, reason);
+        return RunLabelAsync(studyId, resultId, labelId, (run, label) => qr.ReprintAsync(studyId, run, label, reason, ct), ct);
+    }
+
+    [QrFeature]
+    [RequirePermission(Permissions.QrRevoke)]
+    public Task<IActionResult> OnPostQrRevokeLabelAsync(Guid studyId, Guid? resultId, Guid? labelId, string? reason, CancellationToken ct)
+    {
+        enteredLabelReason = new(QrLabelAction.Revoke, labelId, reason);
+        return RunLabelAsync(studyId, resultId, labelId, (run, label) => qr.RevokeLabelAsync(studyId, run, label, reason, ct), ct);
+    }
+
+    [QrFeature]
+    [RequirePermission(Permissions.QrRevoke)]
+    public Task<IActionResult> OnPostQrRevokeApprovalAsync(Guid studyId, Guid? resultId, int? expectedSequence, string? reason, CancellationToken ct)
+    {
+        enteredLabelReason = new(QrLabelAction.RevokeApproval, null, reason);
+        return RunAsync(studyId, resultId, expectedSequence, (run, sequence) => qr.RevokeApprovalAsync(studyId, run, sequence, reason, ct), ct);
+    }
+
+    private async Task<IActionResult> RunLabelAsync(Guid studyId, Guid? resultId, Guid? labelId, Func<Guid, Guid, Task<QrActionResult>> action,
+        CancellationToken ct) =>
+        await FinishAsync(studyId, resultId,
+            resultId is not Guid runId ? new(QrActionStatus.NotFound, QrApprovalService.NotFoundMessage)
+            : !ModelState.IsValid || labelId is not Guid label ? new(QrActionStatus.Invalid, "Yêu cầu thiếu thông tin tem. Hãy tải lại trang.")
+            : await action(runId, label), ct);
+
     private async Task<IActionResult> RunAsync(Guid studyId, Guid? resultId, int? expectedSequence,
         Func<Guid, int, Task<QrActionResult>> action, CancellationToken ct)
     {
@@ -76,6 +111,11 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
                 resultId is null ? QrApprovalService.NotFoundMessage : "Yêu cầu thiếu thông tin trạng thái phê duyệt. Hãy tải lại trang.");
         else
             result = await action(runId, sequence);
+        return await FinishAsync(studyId, resultId, result, ct);
+    }
+
+    private async Task<IActionResult> FinishAsync(Guid studyId, Guid? resultId, QrActionResult result, CancellationToken ct)
+    {
         if (result.Succeeded)
         {
             TempData["QrMessage"] = result.Message;
@@ -86,8 +126,11 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
             QrActionStatus.Invalid => StatusCodes.Status400BadRequest,
             QrActionStatus.Forbidden => StatusCodes.Status403Forbidden,
             QrActionStatus.NotFound => StatusCodes.Status404NotFound,
+            QrActionStatus.RateLimited => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status409Conflict
         };
+        if (result.RetryAfter is { } wait)
+            Response.Headers.RetryAfter = Math.Max(1, (long)Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
         await LoadAsync(studyId, resultId, resultId is not null, result, ct);
         if (result.Status == QrActionStatus.NotFound && Analysis is null) MissingRun = true;
         return Page();
@@ -112,6 +155,9 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
         Qr = new QrPanelBlock(panel, failure, TempData["QrMessage"] as string, currentUser.UserId,
             panel.Last is { } last ? ActorDisplay.Of(last.ActorUserId, labels) : null,
             User.HasPermission(Permissions.AnalysisRun), User.HasPermission(Permissions.ResultApprove),
-            User.HasPermission(Permissions.QrPrint), enteredReason, enteredConditionalReason);
+            User.HasPermission(Permissions.QrPrint), enteredReason, enteredConditionalReason)
+        {
+            CanRevoke = User.HasPermission(Permissions.QrRevoke), EnteredLabelReason = enteredLabelReason
+        };
     }
 }

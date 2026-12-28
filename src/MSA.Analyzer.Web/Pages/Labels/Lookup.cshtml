@@ -1,0 +1,132 @@
+@page "/q/{**code}"
+@using MSA.Analyzer.Core.Studies
+@using MSA.Analyzer.Infrastructure.Qr
+@using MSA.Analyzer.Web.Pages.Labels
+@model MSA.Analyzer.Web.Pages.Labels.LookupModel
+@{
+    ViewData["Title"] = Model.Label is { } titled ? "Tra cứu tem " + titled.Label.DisplayNumber : "Không tìm thấy tem";
+}
+@* TASK-046 (SPEC-QR-PRINT v1.1 §6): chỉ đọc; không hiện mã QR, không có nút mở tem hay biểu mẫu nào của tem. *@
+@if (Model.Label is not { } view)
+{
+    <div class="page-heading"><h1>Không tìm thấy tem</h1></div>
+    <div class="alert alert-warning" id="lookup-not-found" role="alert">
+        <p class="mb-1">Không có tem nào ứng với mã này.</p>
+        <p class="mb-0">Hãy quét lại tem hoặc kiểm tra địa chỉ. Nếu vẫn không thấy, không dùng tem này và báo người phụ trách MSA.</p>
+    </div>
+    <a class="btn btn-light border" asp-page="/Dashboard/Index">Về Dashboard</a>
+}
+else
+{
+    <div class="page-heading"><h1>Tem @view.Label.DisplayNumber</h1></div>
+    <section id="lookup-status" data-state="@view.State" aria-label="Trạng thái tem">
+        @foreach (var state in view.States)
+        {
+            var main = state == view.State;
+            <div class="alert @(state == LabelLookupState.Valid ? "alert-success" : state is LabelLookupState.Revoked or LabelLookupState.Unreadable ? "alert-danger" : "alert-warning") @(main ? "" : "py-2")" data-lookup-state="@state" role="@(main ? "status" : null)">
+                @switch (state)
+                {
+                    case LabelLookupState.Revoked:
+                        <strong class="@(main ? "fs-4" : "")">Đã thu hồi</strong>
+                        <div>Thu hồi lúc @(view.RevokedAtUtc is { } at ? DisplayFormat.UtcTimestampWithZone(at) : "không rõ"). Lý do: @(string.IsNullOrWhiteSpace(view.RevocationReason) ? "không ghi" : view.RevocationReason)</div>
+                        break;
+                    case LabelLookupState.Superseded when view.Successor is { } next:
+                        <strong class="@(main ? "fs-4" : "")">Đã thay thế bởi tem <a class="alert-link text-decoration-underline" id="lookup-successor" asp-page="/Labels/Lookup" asp-route-code="@next.LookupCode">@next.Label.DisplayNumber</a></strong>
+                        break;
+                    case LabelLookupState.StudyArchived:
+                        <strong class="@(main ? "fs-4" : "")">Nghiên cứu đã lưu trữ</strong>
+                        break;
+                    case LabelLookupState.Historical:
+                        <strong>Kết quả lịch sử: dữ liệu của nghiên cứu đã thay đổi sau lần phân tích này. Nhãn không còn hiệu lực cho in mới.</strong>
+                        break;
+                    case LabelLookupState.Unreadable:
+                        <strong class="@(main ? "fs-4" : "")">Không xác nhận được tem</strong>
+                        <div>Không đọc được đầy đủ dữ liệu của lần phân tích hoặc nội dung đã in. Báo quản trị kiểm tra.</div>
+                        break;
+                    default:
+                        <strong class="fs-4">Hợp lệ</strong>
+                        break;
+                }
+            </div>
+        }
+        @if (view.Label.Renders.Count == 0)
+        {
+            <p class="alert alert-info py-2" id="lookup-never-rendered">Tem này chưa từng được mở để in.</p>
+        }
+    </section>
+
+    <section class="panel p-3 mb-3">
+        <h2 class="h5">Nội dung trên tem</h2>
+        <dl class="row mb-0" id="lookup-label">
+            <dt class="col-sm-4">Kết luận</dt><dd class="col-sm-8 fw-bold" id="lookup-result">@view.Label.ResultText</dd>
+            <dt class="col-sm-4">Mã nghiên cứu</dt><dd class="col-sm-8 text-break" id="lookup-study">@view.StudyCode</dd>
+            @if (view.Content is { } content)
+            {
+                <dt class="col-sm-4">Ngày phân tích</dt><dd class="col-sm-8" id="lookup-analysis-date">@LookupModel.LabelDate(content.AnalysisDate, content.TimeZone, approval: false)</dd>
+                <dt class="col-sm-4">Ngày phê duyệt</dt><dd class="col-sm-8" id="lookup-approval-date">@LookupModel.LabelDate(content.ApprovalDate, content.TimeZone, approval: true)</dd>
+            }
+            <dt class="col-sm-4">Thời điểm tạo tem</dt><dd class="col-sm-8">@DisplayFormat.UtcTimestampWithZone(view.Label.CreatedAtUtc)</dd>
+        </dl>
+    </section>
+
+    @if (view.Figures is { } figures)
+    {
+        <section class="panel p-3 mb-3">
+            <h2 class="h5">Kết quả GR&amp;R</h2>
+            <dl class="row mb-0" id="lookup-figures">
+                <dt class="col-sm-4">Phân loại</dt><dd class="col-sm-8">@figures.Classification <code>@figures.ClassificationRule</code></dd>
+                <dt class="col-sm-4">%GR&amp;R</dt><dd class="col-sm-8" id="lookup-grr">@LookupModel.Percent(figures.GrrRatio)</dd>
+                <dt class="col-sm-4">ndc</dt><dd class="col-sm-8" id="lookup-ndc">@LookupModel.Number(figures.NdcInteger) (ndc thô: @LookupModel.Number(figures.NdcRaw))</dd>
+                <dt class="col-sm-4">%Tolerance</dt><dd class="col-sm-8" id="lookup-tolerance">@LookupModel.Percent(figures.ToleranceRatio)</dd>
+                <dt class="col-sm-4">LSL / USL</dt><dd class="col-sm-8">@LookupModel.Number(figures.Lsl) / @LookupModel.Number(figures.Usl) · Đơn vị: @(figures.Unit ?? "N/A")</dd>
+                <dt class="col-sm-4">Mẫu × người đo × lần đo</dt><dd class="col-sm-8">@figures.Parts × @figures.Operators × @figures.Trials</dd>
+                <dt class="col-sm-4">Mô hình</dt><dd class="col-sm-8">@(figures.Model ?? "N/A")</dd>
+                @if (figures.Warnings.Count > 0)
+                {
+                    <dt class="col-sm-4">Cảnh báo</dt><dd class="col-sm-8"><ul class="mb-0 ps-3" id="lookup-warnings">@foreach (var warning in figures.Warnings) { <li>@warning</li> }</ul></dd>
+                }
+            </dl>
+        </section>
+    }
+
+    <section class="panel p-3 mb-3">
+        <h2 class="h5">Phân tích và phê duyệt</h2>
+        <dl class="row mb-0" id="lookup-run">
+            <dt class="col-sm-4">Run</dt><dd class="col-sm-8 text-break">@view.RunId</dd>
+            <dt class="col-sm-4">Phiên bản dữ liệu</dt><dd class="col-sm-8">@view.DatasetVersion</dd>
+            <dt class="col-sm-4">Thời điểm chạy</dt><dd class="col-sm-8">@DisplayFormat.UtcTimestampWithZone(view.ExecutedAtUtc)</dd>
+            <dt class="col-sm-4">Người chạy phân tích</dt><dd class="col-sm-8 text-break">@Model.ExecutedBy</dd>
+            <dt class="col-sm-4">Người phê duyệt</dt><dd class="col-sm-8 text-break">@Model.ApprovedBy@(view.ApprovedAtUtc is { } approvedAt ? " · " + DisplayFormat.UtcTimestampWithZone(approvedAt) : "")</dd>
+            @if (!string.IsNullOrWhiteSpace(view.ConditionalReason))
+            {
+                <dt class="col-sm-4">Lý do chấp nhận có điều kiện</dt><dd class="col-sm-8 text-break" id="lookup-conditional">@view.ConditionalReason</dd>
+            }
+            <dt class="col-sm-4">Mã quy tắc</dt><dd class="col-sm-8">@foreach (var rule in view.RuleCodes) { <code class="me-2">@rule</code> }</dd>
+            <dt class="col-sm-4">Thuật toán</dt><dd class="col-sm-8 text-break">@view.AlgorithmVersion@(view.Figures?.SpecificationVersion is { } spec ? " · " + spec : "")</dd>
+            <dt class="col-sm-4">Tiêu chí tem</dt><dd class="col-sm-8 text-break">@view.CriteriaVersion · <code>@view.ConfigFingerprint</code></dd>
+        </dl>
+        @if (view.StudyType == StudyType.Grr)
+        {
+            <a class="btn btn-light border mt-3" id="lookup-results" asp-page="/GRR/Results" asp-route-studyId="@view.StudyId" asp-route-resultId="@view.RunId">Xem kết quả đầy đủ</a>
+        }
+    </section>
+
+    <section class="panel p-3">
+        <h2 class="h5">Tem của lần phân tích này</h2>
+        <table class="table app-table qr-cards align-middle mb-0" id="lookup-labels">
+            <thead><tr><th scope="col">Số tem</th><th scope="col">Thời điểm tạo</th><th scope="col">Trạng thái</th><th scope="col">Mở/tải</th></tr></thead>
+            <tbody>
+            @foreach (var entry in view.RunLabels)
+            {
+                var item = entry.Label;
+                <tr data-label-id="@item.Id">
+                    <td data-label="Số tem"><div>@if (item.Id == view.Label.Id) { <strong>@item.DisplayNumber</strong> <span class="text-muted">(tem đang xem)</span> } else { <a asp-page="/Labels/Lookup" asp-route-code="@entry.LookupCode">@item.DisplayNumber</a> }</div></td>
+                    <td data-label="Thời điểm tạo">@DisplayFormat.UtcTimestampWithZone(item.CreatedAtUtc)</td>
+                    <td data-label="Trạng thái">@QrPanelBlock.LabelStatus(item)</td>
+                    <td data-label="Mở/tải" class="qr-renders">@QrPanelBlock.RenderText(item.Renders)</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </section>
+}

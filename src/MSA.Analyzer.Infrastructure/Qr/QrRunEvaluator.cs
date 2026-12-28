@@ -39,6 +39,9 @@ internal sealed record QrGrrFigures(double? GrrRatio, double? NdcRaw, int? NdcIn
 internal sealed record QrRunEvaluation(QrEligibilityResult Result, IReadOnlyList<string> Codes, IReadOnlyList<string> Reasons, bool Allowed,
     string InputsJson, QrGrrFigures? Grr);
 
+/// <summary>Lý do không mở/tải hoặc in lại được một tem (<see cref="Codes"/> rỗng = được).</summary>
+internal sealed record QrLabelCheck(IReadOnlyList<string> Codes, IReadOnlyList<string> Reasons, QrRunEvaluation? Evaluation, GrrLabelContent? Content);
+
 /// <summary>
 /// TASK-045: phần đọc run và đánh giá ([SPEC] §3.3) tách nguyên văn từ <see cref="QrApprovalService"/> (TASK-044) để đề nghị/phê duyệt và mở/tải tem
 /// dùng <b>một</b> cách đánh giá. <see cref="LoadAsync"/> gọi trong giao dịch đọc của nơi gọi; <see cref="Evaluate"/> gọi ngoài mọi giao dịch.
@@ -136,7 +139,51 @@ internal sealed class QrRunEvaluator(AnalyzerDbContext db, QrEligibilityService 
         return new QrRunEvaluation(result, allCodes, reasons, allowed, Serialize(inputs, QrEligibilityDecision.InputsMaxBytes), figures);
     }
 
-    private static T? TryRead<T>(string payload) where T : class
+    /// <summary>
+    /// [SPEC] §3.3: các lý do không cho mở/tải tem (rỗng = cho phép): quy tắc quy trình của tem trước, rồi hàm quyết định. Dùng chung cho mở/tải tem
+    /// (<see cref="LabelRenderService"/>), in lại và nút trên khối "Tem QR" (TASK-046, QS-45-3), để giao diện và máy chủ không lệch nhau.
+    /// </summary>
+    /// <param name="label">Tem.</param>
+    /// <param name="run">Run của tem đọc cùng giao dịch; null khi không còn đúng Study.</param>
+    /// <param name="revoked">Tem đã bị thu hồi.</param>
+    /// <param name="superseded">Tem đã có tem thay thế.</param>
+    /// <param name="contentRequired">Mở/tải cần bản chụp nội dung đọc được; in lại dựng bản chụp mới nên không cần.</param>
+    /// <param name="evaluated">Kết quả đánh giá đã có của chính run này (danh sách nhiều tem), null thì đánh giá tại đây.</param>
+    public QrLabelCheck CheckLabel(Label label, QrRunContext? run, bool revoked, bool superseded, bool contentRequired = true, QrRunEvaluation? evaluated = null)
+    {
+        var codes = new List<string>();
+        var reasons = new List<string>();
+        void Refuse(string code, string? reason = null)
+        {
+            codes.Add(code);
+            reasons.Add(reason ?? QrRuleCodes.Describe(code));
+        }
+        if (revoked) Refuse(QrRuleCodes.ProcessLabelRevoked);
+        if (superseded) Refuse(QrRuleCodes.ProcessLabelSuperseded);
+        if (run is null)
+        {
+            Refuse(QrRuleCodes.RunMismatch);
+            return new(codes, reasons, null, null);
+        }
+        var approval = run.Last is { Action: QrApprovalEvent.Approved } last && last.Id == label.ApprovalEventId ? last : null;
+        if (approval is null) Refuse(QrRuleCodes.ProcessApprovalNotInForce);
+        var evaluation = evaluated ?? Evaluate(run);
+        if (!evaluation.Allowed)
+        {
+            codes.AddRange(evaluation.Codes);
+            reasons.AddRange(evaluation.Reasons);
+        }
+        else if (approval is not null && evaluation.Result.Outcome == QrEligibilityOutcome.RequiresConditionalApproval &&
+                 string.IsNullOrWhiteSpace(approval.ConditionalReason))
+            Refuse(QrRuleCodes.ProcessNoConditionalReason);
+        // Bản đầu chỉ có tem GR&R (QR-PASS-CRITERIA §7.1).
+        if (codes.Count == 0 && run.Type != StudyType.Grr) Refuse(QrRuleCodes.ArrSpecMissing, QrApprovalService.ArrLabelMessage);
+        var content = LabelContentBuilder.ReadGrr(label.ContentJson);
+        if (codes.Count == 0 && contentRequired && content is null) Refuse(QrRuleCodes.Integrity, LabelRenderService.UnreadableContentMessage);
+        return new(codes, reasons, evaluation, content);
+    }
+
+    internal static T? TryRead<T>(string payload) where T : class
     {
         try { return JsonSerializer.Deserialize<T>(payload); }
         catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException or InvalidOperationException) { return null; }

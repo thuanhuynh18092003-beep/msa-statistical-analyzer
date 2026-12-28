@@ -54,7 +54,10 @@ public sealed partial class RoleMatrixHttpTests
         "/Pages/GRR/Results.cshtml|OnPostQrApproveAsync", "/Pages/GRR/Results.cshtml|OnPostQrRejectAsync",
         // TASK-045: ma trận ở Task045.LabelHttpTests.
         "/Pages/Labels/Label.cshtml|OnGetAsync", "/Pages/Labels/Label.cshtml|OnPostOpenAsync",
-        "/Pages/Labels/Label.cshtml|OnPostPdfLabelAsync", "/Pages/Labels/Label.cshtml|OnPostPdfA4Async"
+        "/Pages/Labels/Label.cshtml|OnPostPdfLabelAsync", "/Pages/Labels/Label.cshtml|OnPostPdfA4Async",
+        // TASK-046: ma trận ở Task046.QrManageHttpTests.
+        "/Pages/GRR/Results.cshtml|OnPostQrReprintAsync", "/Pages/GRR/Results.cshtml|OnPostQrRevokeLabelAsync",
+        "/Pages/GRR/Results.cshtml|OnPostQrRevokeApprovalAsync", "/Pages/Labels/Lookup.cshtml|OnGetAsync"
     ];
 
     [Fact]

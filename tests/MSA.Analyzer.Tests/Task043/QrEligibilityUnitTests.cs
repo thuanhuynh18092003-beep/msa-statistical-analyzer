@@ -272,7 +272,7 @@ public sealed class QrEligibilityUnitTests
 
     // ---- AR&R đơn vị ----
 
-    private static QrArrRunInput UnitArr(AttributeConfusionMatrix every, int appraisers = 3, double? fleiss = 0.9, int parts = 20, int trials = 3,
+    internal static QrArrRunInput UnitArr(AttributeConfusionMatrix every, int appraisers = 3, double? fleiss = 0.9, int parts = 20, int trials = 3,
         int? partsWithStandard = null, AttributeConfusionMatrix? system = null, AttributeConfusionMatrix? first = null)
     {
         var none = new AttributeMetricIntervals(null, null, null);

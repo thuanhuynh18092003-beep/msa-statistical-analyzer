@@ -132,6 +132,7 @@ static (WebApplication App, DeploymentSettings Deployment, bool FileLogging) Bui
     builder.Services.AddSingleton(TimeProvider.System);
     // BUG-014: log cảnh báo (có giới hạn tần suất) khi từ chối yêu cầu vượt giới hạn số trường/dung lượng.
     builder.Services.AddSingleton<RequestLimitLogger>();
+    builder.Services.AddSingleton<LabelLookupLogger>();
     builder.Services.AddSingleton<MSA.Analyzer.Web.Pages.ARR.ArrImportStore>();
     // SP-12: bộ đệm xem trước GR&R có giới hạn dung lượng/số mục/thời hạn.
     builder.Services.AddSingleton<MSA.Analyzer.Web.Pages.GRR.GrrImportStore>();
