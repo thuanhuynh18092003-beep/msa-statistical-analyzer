@@ -69,7 +69,7 @@ public static class Roles
     public static string Description(string role) => role switch
     {
         Admin => "Quản lý tài khoản, vai trò, mở khóa. Không tự có quyền nghiệp vụ MSA.",
-        MsaEngineer => "Tạo/sửa/nhân bản/lưu trữ nghiên cứu, nhập dữ liệu, chạy phân tích, xuất báo cáo.",
+        MsaEngineer => "Tạo/sửa/nhân bản/lưu trữ nghiên cứu, nhập dữ liệu, chạy phân tích, xuất báo cáo; đề nghị phê duyệt tem QR, in và in lại tem.",
         DataEntry => "Nhập/lưu Worksheet và nhập tệp cho nghiên cứu đang mở; xem.",
         Approver => "Xem, xuất báo cáo, xem nhật ký; phê duyệt kết quả để tạo tem QR, in, in lại và thu hồi tem.",
         Viewer => "Chỉ xem và in từ trang xem trước.",
