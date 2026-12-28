@@ -11,11 +11,14 @@ using MSA.Analyzer.Web.Security;
 namespace MSA.Analyzer.Web.Pages.GRR;
 
 public sealed class ResultsModel(GrrWorksheetService service, ReportVersionService reports,
-    MSA.Analyzer.Infrastructure.Auditing.AuditQueryService audit, QrApprovalService qr, ICurrentUser currentUser) : PageModel
+    MSA.Analyzer.Infrastructure.Auditing.AuditQueryService audit, QrApprovalService qr, ICurrentUser currentUser,
+    ILogger<ResultsModel> logger) : PageModel
 {
     public Guid StudyId { get; private set; }
     public GrrAnalysisView? Analysis { get; private set; }
     public bool MissingRun { get; private set; }
+    /// <summary>DEV-FIX-085: run có trong CSDL nhưng payload hỏng; trang chỉ hiện thông báo (<see cref="Analysis"/> là null).</summary>
+    public UnreadableRunBlock? Unreadable { get; private set; }
     /// <summary>TASK-026: 5 phiên bản báo cáo mới nhất lập từ run đang xem.</summary>
     public IssuedReportsBlock? IssuedReports { get; private set; }
     /// <summary>TASK-035: người chạy phân tích của run đang xem.</summary>
@@ -132,24 +135,36 @@ public sealed class ResultsModel(GrrWorksheetService service, ReportVersionServi
         if (result.RetryAfter is { } wait)
             Response.Headers.RetryAfter = Math.Max(1, (long)Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
         await LoadAsync(studyId, resultId, resultId is not null, result, ct);
-        if (result.Status == QrActionStatus.NotFound && Analysis is null) MissingRun = true;
+        if (result.Status == QrActionStatus.NotFound && Analysis is null && Unreadable is null) MissingRun = true;
         return Page();
     }
 
     private async Task LoadAsync(Guid studyId, Guid? resultId, bool valid, QrActionResult? failure, CancellationToken ct)
     {
         StudyId = studyId;
-        Analysis = valid ? await service.GetAnalysisAsync(studyId, resultId, ct) : null;
-        MissingRun = Analysis is null && (resultId.HasValue || !valid);
-        if (Analysis is null)
+        RunHeader? damaged = null;
+        try
+        {
+            Analysis = valid ? await service.GetAnalysisAsync(studyId, resultId, ct) : null;
+        }
+        catch (RunPayloadException e)
+        {
+            UnreadableRunBlock.Log(logger, e);
+            damaged = e.Run;
+        }
+        MissingRun = Analysis is null && damaged is null && (resultId.HasValue || !valid);
+        if ((Analysis?.Id ?? damaged?.RunId) is not Guid runId)
         {
             if (failure is not null) QrFailure = new(failure.Message, failure.RuleCodes, failure.Reasons);
             return;
         }
-        ExecutedBy = ActorDisplay.Of(Analysis.ExecutedByUserId, await audit.UserLabelsAsync([Analysis.ExecutedByUserId], ct));
-        IssuedReports = new(studyId, Analysis.Id, await reports.RecentAsync(studyId, Analysis.Id, IssuedReportsBlock.Size, ct));
+        var executor = Analysis is null ? damaged!.ExecutedByUserId : Analysis.ExecutedByUserId;
+        ExecutedBy = ActorDisplay.Of(executor, await audit.UserLabelsAsync([executor], ct));
+        if (damaged is not null) Unreadable = new(damaged, ExecutedBy);
+        // Run hỏng: báo cáo và tem đã phát hành trước đó vẫn tra cứu, thu hồi được (đánh giá tem báo dữ liệu không toàn vẹn nên không tạo được tem mới).
+        IssuedReports = new(studyId, runId, await reports.RecentAsync(studyId, runId, IssuedReportsBlock.Size, ct));
         if (!qr.Options.Enabled) return;
-        var panel = await qr.GetPanelAsync(studyId, Analysis.Id, ct);
+        var panel = await qr.GetPanelAsync(studyId, runId, ct);
         if (panel is null) return;
         var labels = await audit.UserLabelsAsync([panel.Last?.ActorUserId], ct);
         Qr = new QrPanelBlock(panel, failure, TempData["QrMessage"] as string, currentUser.UserId,

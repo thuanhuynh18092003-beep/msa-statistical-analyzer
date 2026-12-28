@@ -129,6 +129,7 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
         catch (OverflowException) { return (double)high - (double)low; }
     }
 
+    /// <exception cref="RunPayloadException">DEV-FIX-085: payload đã lưu của run không đọc được.</exception>
     public async Task<GrrAnalysisView?> GetAnalysisAsync(Guid studyId, Guid? resultId, CancellationToken ct)
     {
         var run = await db.GrrAnalysisRuns.AsNoTracking().Where(x => x.StudyId == studyId &&
@@ -137,8 +138,9 @@ public sealed class GrrWorksheetService(AnalyzerDbContext db, AnalysisConcurrenc
         var tokens = await db.AnalysisStudies.Where(x => x.Id == studyId)
             .Select(x => new { x.ConcurrencyToken, x.AnalysisDataToken, x.AnalysisDataTokenBase }).SingleAsync(ct);
         var effective = StudyTokens.Effective(tokens.ConcurrencyToken, tokens.AnalysisDataToken, tokens.AnalysisDataTokenBase);
+        var snapshot = RunPayload.ReadGrr(run.Payload, new("GRR", studyId, run.Id, run.DatasetVersion, run.ExecutedAtUtc, run.AlgorithmVersion, run.ExecutedByUserId));
         return new(run.Id, run.DatasetVersion, run.ExecutedAtUtc, run.AlgorithmVersion, StudyTokens.IsHistorical(run.SnapshotToken, effective),
-            JsonSerializer.Deserialize<GrrAnalysisSnapshot>(run.Payload)!) { ExecutedByUserId = run.ExecutedByUserId };
+            snapshot) { ExecutedByUserId = run.ExecutedByUserId };
     }
     public async Task<(AnalysisStudy Study, List<GrrWorksheetRow> Rows)> LoadAsync(Guid studyId, CancellationToken ct = default)
     {

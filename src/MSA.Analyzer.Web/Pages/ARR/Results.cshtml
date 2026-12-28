@@ -5,6 +5,18 @@
 @model MSA.Analyzer.Web.Pages.ARR.ResultsModel
 @{
     ViewData["Title"] = "Kết quả AR&R đã lưu";
+    if (Model.Unreadable is { } unreadable)
+    {
+        <div class="page-heading">
+            <h1>Kết quả AR&amp;R đã lưu</h1>
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-light border" asp-page="./Worksheet" asp-route-studyId="@unreadable.Run.StudyId" asp-route-pageNumber="@Model.PageNumber">Về bảng dữ liệu</a>
+            </div>
+        </div>
+        <partial name="_UnreadableRun" model="unreadable" />
+        @if (Model.IssuedReports.Rows.Count > 0) { <partial name="_IssuedReports" model="Model.IssuedReports" /> }
+        return;
+    }
     var analysis = Model.Analysis;
     var result = analysis.Result;
     var culture = CultureInfo.GetCultureInfo("vi-VN");

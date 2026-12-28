@@ -124,6 +124,7 @@ public sealed partial class ReportVersionService(AnalyzerDbContext db, GrrWorksh
     public static string Sha256Hex(byte[] content) => Convert.ToHexString(SHA256.HashData(content));
 
     /// <summary>Run của Study theo loại route (<c>grr</c>/<c>arr</c>); null nếu Study/run không tồn tại, sai loại hoặc không thuộc Study.</summary>
+    /// <exception cref="RunPayloadException">DEV-FIX-085: payload đã lưu của run không đọc được.</exception>
     public async Task<ReportSource?> GetSourceAsync(string kind, Guid studyId, Guid runId, CancellationToken ct)
     {
         switch (kind)

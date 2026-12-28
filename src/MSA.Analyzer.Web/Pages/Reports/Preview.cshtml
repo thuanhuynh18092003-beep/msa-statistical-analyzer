@@ -3,8 +3,34 @@
 @model MSA.Analyzer.Web.Pages.Reports.PreviewModel
 @{
     Layout = null;
-    var report = Model.Report;
     var resultsPage = Model.Kind == "grr" ? "/GRR/Results" : "/ARR/Results";
+}
+@if (Model.Unreadable is { } unreadable)
+{
+    <!DOCTYPE html>
+    <html lang="vi">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Không lập được báo cáo</title>
+        <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+        <link rel="stylesheet" href="~/css/report-preview.css" asp-append-version="true" />
+    </head>
+    <body>
+    <main class="report p-3 p-md-4">
+        <h1 class="h3">Không lập được báo cáo</h1>
+        <nav class="d-flex flex-wrap gap-2 my-3" aria-label="Thao tác báo cáo">
+            <a class="btn btn-outline-secondary" asp-page="@resultsPage" asp-route-studyId="@unreadable.Run.StudyId" asp-route-resultId="@unreadable.Run.RunId" asp-route-pageNumber="@Model.PageNumber">Về kết quả</a>
+            <a class="btn btn-outline-secondary" asp-page="/Reports/Index" asp-route-runId="@unreadable.Run.RunId">Phiên bản đã phát hành</a>
+        </nav>
+        <partial name="_UnreadableRun" model="unreadable" />
+    </main>
+    </body>
+    </html>
+    return;
+}
+@{
+    var report = Model.Report;
 }
 <!DOCTYPE html>
 <html lang="vi">

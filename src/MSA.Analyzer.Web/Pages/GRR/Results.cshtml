@@ -14,7 +14,11 @@
         }
     </div>
 </div>
-@if (Model.Analysis is null && Model.QrFailure is { } qrFailure)
+@if (Model.Unreadable is { } unreadable)
+{
+    <partial name="_UnreadableRun" model="unreadable" />
+}
+else if (Model.Analysis is null && Model.QrFailure is { } qrFailure)
 {
     @* TASK-045 (QS-44-2, AC-QR-06): thao tác tem QR bị từ chối cho run không xem được ở trang này (ví dụ run AR&R): nêu đúng lý do và mã quy tắc. *@
     <partial name="_QrFailure" model="qrFailure" />
@@ -101,7 +105,7 @@ else if (Model.Analysis is null)
     </section>
 }
 @if (Model.Qr is { } qrPanel) { <partial name="_QrPanel" model="qrPanel" /> }
-@if (Model.IssuedReports is { } issued) { <partial name="_IssuedReports" model="issued" /> }
+@if (Model.IssuedReports is { } issued && (Model.Unreadable is null || issued.Rows.Count > 0)) { <partial name="_IssuedReports" model="issued" /> }
 @section Scripts {
     <script src="~/lib/chartjs/chart.umd.min.js"></script>
     <script src="~/js/pages/grr-results.js" asp-append-version="true"></script>

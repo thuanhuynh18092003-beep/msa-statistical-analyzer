@@ -90,7 +90,8 @@ internal sealed class QrRunEvaluator(AnalyzerDbContext db, QrEligibilityService 
         QrGrrFigures? figures = null;
         if (context.Type == StudyType.Grr)
         {
-            var snapshot = TryRead<GrrAnalysisSnapshot>(context.Payload);
+            // DEV-FIX-085: cùng cách đọc với trang Kết quả; trang báo không đọc được thì tem cũng không được tạo.
+            _ = RunPayload.TryReadGrr(context.Payload, out var snapshot, out _);
             var input = new QrGrrRunInput(context.RunId, context.StudyId, context.SnapshotToken, context.AlgorithmVersion,
                 snapshot?.SpecificationVersion, snapshot?.Parts ?? 0, snapshot?.Operators ?? 0, snapshot?.Trials ?? 0, snapshot?.Lsl, snapshot?.Usl,
                 snapshot?.Statistics, snapshot?.Classification);
@@ -112,7 +113,7 @@ internal sealed class QrRunEvaluator(AnalyzerDbContext db, QrEligibilityService 
         }
         else
         {
-            var statistics = TryRead<AttributeResult>(context.Payload);
+            _ = RunPayload.TryReadArr(context.Payload, out var statistics, out _);
             result = eligibility.EvaluateArr(state, new QrArrRunInput(context.RunId, context.StudyId, context.SnapshotToken, context.AlgorithmVersion,
                 statistics));
             inputs = new
@@ -181,12 +182,6 @@ internal sealed class QrRunEvaluator(AnalyzerDbContext db, QrEligibilityService 
         var content = LabelContentBuilder.ReadGrr(label.ContentJson);
         if (codes.Count == 0 && contentRequired && content is null) Refuse(QrRuleCodes.Integrity, LabelRenderService.UnreadableContentMessage);
         return new(codes, reasons, evaluation, content);
-    }
-
-    internal static T? TryRead<T>(string payload) where T : class
-    {
-        try { return JsonSerializer.Deserialize<T>(payload); }
-        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException or InvalidOperationException) { return null; }
     }
 
     private static double? Finite(double? value) => value is double v && double.IsFinite(v) ? v : null;

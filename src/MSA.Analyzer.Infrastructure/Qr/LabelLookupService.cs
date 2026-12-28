@@ -108,13 +108,13 @@ public sealed class LabelLookupService(AnalyzerDbContext db)
 
     private static LabelLookupFigures? Figures(string payload)
     {
-        var snapshot = QrRunEvaluator.TryRead<GrrAnalysisSnapshot>(payload);
-        if (snapshot is not { Statistics: { Components: not null } statistics, Classification: { } classification }) return null;
-        var total = statistics.Components.FirstOrDefault(x => x is not null && x.Name == QrEligibilityService.TotalGrrComponent);
+        if (!RunPayload.TryReadGrr(payload, out var snapshot, out _)) return null;
+        var (statistics, classification) = (snapshot.Statistics, snapshot.Classification);
+        var total = statistics.Components.FirstOrDefault(x => x.Name == QrEligibilityService.TotalGrrComponent);
         if (total is null) return null;
         return new(classification.StatusLabel, classification.RuleId, statistics.GrrRatio, classification.NdcInteger, statistics.NdcRaw, total.ToleranceRatio,
             statistics.SelectedModel, snapshot.Lsl, snapshot.Usl, snapshot.Unit, snapshot.Parts, snapshot.Operators, snapshot.Trials,
-            snapshot.SpecificationVersion, [.. (statistics.Warnings ?? []).Concat(classification.ValidationIssues ?? []).Where(x => x is not null)]);
+            snapshot.SpecificationVersion, [.. statistics.Warnings, .. classification.ValidationIssues]);
     }
 
     private static IReadOnlyList<string> Codes(string? json)
