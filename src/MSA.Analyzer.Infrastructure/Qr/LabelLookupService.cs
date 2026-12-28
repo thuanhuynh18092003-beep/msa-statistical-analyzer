@@ -84,7 +84,7 @@ public sealed class LabelLookupService(AnalyzerDbContext db)
             .Select(x => new { x.CriteriaVersion, x.ConfigFingerprint, x.RuleCodes }).SingleOrDefaultAsync(ct);
 
         var content = LabelContentBuilder.ReadGrr(label.ContentJson);
-        var figures = label.GrrRunId is not null ? Figures(run.Payload) : null;
+        var figures = label.GrrRunId is not null ? Figures(run.Payload, run.AlgorithmVersion) : null;
         var summaries = history.Summaries().ToDictionary(x => x.Id);
         var entries = history.Labels.Select(x => new LabelLookupEntry(summaries[x.Id], x.LookupCode)).ToList();
         var successor = history.SuccessorOf(label.Id);
@@ -106,9 +106,9 @@ public sealed class LabelLookupService(AnalyzerDbContext db)
             decision?.CriteriaVersion ?? "", decision?.ConfigFingerprint ?? "", Codes(decision?.RuleCodes), content, figures, entries);
     }
 
-    private static LabelLookupFigures? Figures(string payload)
+    private static LabelLookupFigures? Figures(string payload, string algorithmVersion)
     {
-        if (!RunPayload.TryReadGrr(payload, out var snapshot, out _)) return null;
+        if (!RunPayload.TryReadGrr(payload, algorithmVersion, out var snapshot, out _)) return null;
         var (statistics, classification) = (snapshot.Statistics, snapshot.Classification);
         var total = statistics.Components.FirstOrDefault(x => x.Name == QrEligibilityService.TotalGrrComponent);
         if (total is null) return null;

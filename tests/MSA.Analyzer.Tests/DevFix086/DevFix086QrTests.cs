@@ -35,7 +35,7 @@ public sealed class DevFix086QrTests
         return root.ToJsonString();
     }
 
-    private static (QrEligibilityOutcome Outcome, string Codes) Evaluate(StudyType type, string payload, string algorithm, bool archived = false,
+    internal static (QrEligibilityOutcome Outcome, string Codes) Evaluate(StudyType type, string payload, string algorithm, bool archived = false,
         bool historical = false, bool arrEnabled = true, string? executor = "u-nguoi-chay")
     {
         var token = Guid.NewGuid();

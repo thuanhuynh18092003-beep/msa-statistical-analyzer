@@ -91,7 +91,7 @@ internal sealed class QrRunEvaluator(AnalyzerDbContext db, QrEligibilityService 
         if (context.Type == StudyType.Grr)
         {
             // DEV-FIX-085: cùng cách đọc với trang Kết quả; trang báo không đọc được thì tem cũng không được tạo.
-            _ = RunPayload.TryReadGrr(context.Payload, out var snapshot, out _);
+            _ = RunPayload.TryReadGrr(context.Payload, context.AlgorithmVersion, out var snapshot, out _);
             var input = new QrGrrRunInput(context.RunId, context.StudyId, context.SnapshotToken, context.AlgorithmVersion,
                 snapshot?.SpecificationVersion, snapshot?.Parts ?? 0, snapshot?.Operators ?? 0, snapshot?.Trials ?? 0, snapshot?.Lsl, snapshot?.Usl,
                 snapshot?.Statistics, snapshot?.Classification);
@@ -113,7 +113,7 @@ internal sealed class QrRunEvaluator(AnalyzerDbContext db, QrEligibilityService 
         }
         else
         {
-            _ = RunPayload.TryReadArr(context.Payload, out var statistics, out _);
+            _ = RunPayload.TryReadArr(context.Payload, context.AlgorithmVersion, out var statistics, out _);
             result = eligibility.EvaluateArr(state, new QrArrRunInput(context.RunId, context.StudyId, context.SnapshotToken, context.AlgorithmVersion,
                 statistics));
             inputs = new

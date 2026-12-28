@@ -614,7 +614,7 @@ public sealed class LabelActionServiceTests
         {
             await using var transaction = await db.BeginWriteTransactionAsync();
             var study = await db.AnalysisStudies.AsNoTracking().SingleAsync(x => x.Id == studyId);
-            var unit = QrEligibilityUnitTests.UnitArr(new AttributeConfusionMatrix(30, 0, 0, 30));
+            var unit = QrEligibilityUnitTests.UnitArr(new AttributeConfusionMatrix(30, 0, 0, 30), system: new(90, 0, 0, 90)); // 3 người: hệ thống bằng tổng
             runId = Guid.NewGuid();
             db.ArrAnalysisRuns.Add(new ArrAnalysisRun
             {
