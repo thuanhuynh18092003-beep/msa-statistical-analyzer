@@ -27,33 +27,56 @@ public sealed class RunPayloadException(RunHeader run, string reason)
 /// DEV-FIX-085: chỗ duy nhất đọc lại payload của run. Payload do ứng dụng ghi luôn có đủ mọi trường (kể cả trường null), nên thiếu trường, null ở chỗ
 /// không được null, phần tử null trong danh sách, trạng thái phân loại lạ hoặc số không hữu hạn đều là hỏng: báo không đọc được, không thay bằng giá trị
 /// mặc định (0, danh sách rỗng). Không sửa giá trị và không kiểm số liệu có đúng hay không.
+/// <para>DEV-FIX-086 (BUG-086, QR-PASS-CRITERIA v1.3 §5.4): thêm điều kiện "payload đầy đủ" P-G1..P-G5, P-A1, P-A2. Chúng suy từ bộ tính hiện hành nên
+/// chỉ áp cho run của đúng phiên bản thuật toán đó; run của phiên bản khác giữ mức kiểm của DEV-FIX-085.</para>
 /// </summary>
 internal static class RunPayload
 {
-    private static readonly JsonSerializerOptions Strict = new()
+    /// <summary><see cref="GrrResult"/> không có hàm dựng nên <c>RespectRequiredConstructorParameters</c> không bắt được trường thiếu.</summary>
+    private static readonly JsonSerializerOptions Strict = Options(typeof(GrrResult));
+
+    /// <summary>P-G1: năm trường của <see cref="AnovaRow"/> có giá trị mặc định nên tùy chọn chung cũng không bắt được; khóa có giá trị null vẫn hợp lệ.</summary>
+    private static readonly JsonSerializerOptions StrictCurrentGrr = Options(typeof(GrrResult), typeof(AnovaRow));
+
+    private static JsonSerializerOptions Options(params Type[] allRequired) => new()
     {
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true,
-        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { RequireStatistics } }
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver
+        {
+            Modifiers =
+            {
+                type =>
+                {
+                    if (!allRequired.Contains(type.Type)) return;
+                    foreach (var property in type.Properties)
+                        if (property.Set is not null) property.IsRequired = true;
+                }
+            }
+        }
     };
 
-    /// <summary><see cref="GrrResult"/> không có hàm dựng nên tùy chọn trên không bắt được trường thiếu.</summary>
-    private static void RequireStatistics(JsonTypeInfo type)
-    {
-        if (type.Type != typeof(GrrResult)) return;
-        foreach (var property in type.Properties)
-            if (property.Set is not null) property.IsRequired = true;
-    }
+    // Viết thẳng theo §5.4, không lấy từ bộ tính: đây là nội dung đã lưu trong CSDL.
+    private static readonly string[] FullRows = ["Part", "Operator", "Part × Operator", "Repeatability", "Total"];
+    private static readonly string[] PooledRows = ["Part", "Operator", "Pooled Error", "Total"];
+    private static readonly string[] ComponentNames =
+        ["Repeatability", "Operator", "Part × Operator", "Reproducibility", "Total GR&R", "Part-to-Part", "Total Variation"];
 
     public static GrrAnalysisSnapshot ReadGrr(string payload, RunHeader run) =>
-        TryReadGrr(payload, out var snapshot, out var reason) ? snapshot : throw new RunPayloadException(run, reason);
+        TryReadGrr(payload, run.AlgorithmVersion, out var snapshot, out var reason) ? snapshot : throw new RunPayloadException(run, reason);
 
     public static AttributeResult ReadArr(string payload, RunHeader run) =>
-        TryReadArr(payload, out var result, out var reason) ? result : throw new RunPayloadException(run, reason);
+        TryReadArr(payload, run.AlgorithmVersion, out var result, out var reason) ? result : throw new RunPayloadException(run, reason);
 
-    public static bool TryReadGrr(string payload, [NotNullWhen(true)] out GrrAnalysisSnapshot? snapshot, out string reason)
+    /// <param name="payload">Cột <c>Payload</c> của run.</param>
+    /// <param name="algorithmVersion">Cột <c>AlgorithmVersion</c> của run: quyết định có áp điều kiện "payload đầy đủ" hay không.</param>
+    /// <param name="snapshot">Kết quả đã lưu; null khi không đọc được.</param>
+    /// <param name="reason">Vị trí hoặc phần bị hỏng, không chứa giá trị trong payload.</param>
+    public static bool TryReadGrr(string payload, string algorithmVersion, [NotNullWhen(true)] out GrrAnalysisSnapshot? snapshot, out string reason)
     {
-        return TryRead(payload, Defect, out snapshot, out reason);
+        return algorithmVersion == GrrResult.AlgorithmVersion
+            ? TryRead(payload, StrictCurrentGrr, x => Defect(x) ?? Incomplete(x), out snapshot, out reason)
+            : TryRead(payload, Strict, Defect, out snapshot, out reason);
 
         static string? Defect(GrrAnalysisSnapshot snapshot) => snapshot.Statistics is var statistics && statistics.Full.Concat(statistics.Final).Any(x => x is null) ? "bảng ANOVA có dòng null"
             : statistics.Components.Any(x => x is null) ? "thành phần phương sai có dòng null"
@@ -66,17 +89,52 @@ internal static class RunPayload
         static bool Finite(double? ratio) => ratio is not double value || double.IsFinite(value * 100);
     }
 
-    public static bool TryReadArr(string payload, [NotNullWhen(true)] out AttributeResult? result, out string reason) =>
-        TryRead(payload, static x => x.Appraisers.Any(a => a is null) ? "danh sách người đánh giá có dòng null" : null, out result, out reason);
+    /// <summary>§5.4 P-G2..P-G5. Gọi sau khi đã loại phần tử null. "Not Evaluated" có mô hình (ndc vượt phạm vi, CLS-NE-INVALID) là hợp lệ.</summary>
+    private static string? Incomplete(GrrAnalysisSnapshot snapshot)
+    {
+        var (statistics, classification) = (snapshot.Statistics, snapshot.Classification);
+        if (!Rows(statistics.Full, FullRows)) return "bảng ANOVA đầy đủ thiếu dòng hoặc sai thứ tự";
+        if (statistics.SelectedModel is null)
+            return statistics is { Final.Count: 0, Components.Count: 0, GrrRatio: null, NdcRaw: null, SelectionReason: null } &&
+                classification is { Status: GrrClassificationStatus.NotEvaluated, RuleId: "CLS-NE-MISSING", NdcInteger: null }
+                ? null : "không có mô hình được chọn nhưng vẫn có kết quả";
+        var finalRows = statistics.SelectedModel switch { "WITH_INTERACTION" => FullRows, "WITHOUT_INTERACTION" => PooledRows, _ => null };
+        return finalRows is null ? "mô hình được chọn không hợp lệ"
+            : !Rows(statistics.Final, finalRows) ? "bảng ANOVA cuối thiếu dòng hoặc sai thứ tự"
+            : !statistics.Components.Select(x => x.Name).Order(StringComparer.Ordinal).SequenceEqual(ComponentNames.Order(StringComparer.Ordinal))
+                ? "thành phần phương sai thiếu hoặc lặp"
+            : statistics.GrrRatio is null || statistics.NdcRaw is null ? "thiếu %GRR hoặc ndc"
+            : null;
 
+        static bool Rows(IReadOnlyList<AnovaRow> rows, string[] expected) => rows.Select(x => x.Source).SequenceEqual(expected, StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc cref="TryReadGrr"/>
+    public static bool TryReadArr(string payload, string algorithmVersion, [NotNullWhen(true)] out AttributeResult? result, out string reason)
+    {
+        return TryRead(payload, Strict, algorithmVersion == AttributeResult.AlgorithmVersion ? x => Defect(x) ?? Incomplete(x) : Defect, out result, out reason);
+
+        static string? Defect(AttributeResult result) => result.Appraisers.Any(x => x is null) ? "danh sách người đánh giá có dòng null" : null;
+
+        // §5.4 P-A1, P-A2. Một người đánh giá, một lần thử và không có mẫu chuẩn (mọi ô bằng 0) là hợp lệ.
+        static string? Incomplete(AttributeResult result) => result.Appraisers.Count == 0 ? "không có người đánh giá"
+            : new Func<AttributeConfusionMatrix, int>[] { x => x.TrueAccept, x => x.FalseAccept, x => x.FalseReject, x => x.TrueReject }
+                .Any(cell => result.Appraisers.Sum(x => (long)cell(x.Confusion)) != cell(result.Confusion))
+                ? "tổng của các người đánh giá khác kết quả hệ thống" : null;
+    }
+
+    /// <param name="payload">Cột <c>Payload</c> của run.</param>
+    /// <param name="options">Bộ đọc nghiêm ngặt.</param>
     /// <param name="defect">Kiểm phần tử null trước khi ghi lại: thuộc tính dẫn xuất (<see cref="AttributeResult"/>) duyệt danh sách và không chịu được null.</param>
-    private static bool TryRead<T>(string payload, Func<T, string?> defect, [NotNullWhen(true)] out T? value, out string reason) where T : class
+    /// <param name="value">Kết quả; null khi không đọc được.</param>
+    /// <param name="reason">Vị trí hoặc phần bị hỏng.</param>
+    private static bool TryRead<T>(string payload, JsonSerializerOptions options, Func<T, string?> defect, [NotNullWhen(true)] out T? value, out string reason) where T : class
     {
         value = null;
         reason = "";
         try
         {
-            value = JsonSerializer.Deserialize<T>(payload, Strict);
+            value = JsonSerializer.Deserialize<T>(payload, options);
             if (value is null)
             {
                 reason = "payload là null";

@@ -51,18 +51,21 @@ public sealed class QrEligibilityService
     public QrEligibilityResult EvaluateGrr(QrStudyState? study, QrGrrRunInput? run)
     {
         var g = Options.Grr;
-        // QR-C-01..04
+        // QR-C-01..03
         if (study is null || run is null || run.StudyId != study.StudyId || study.Type != StudyType.Grr)
             return Result(QrEligibilityOutcome.NotEligible, QrRuleCodes.RunMismatch);
         if (study.IsArchived) return Result(QrEligibilityOutcome.NotEligible, QrRuleCodes.Archived);
         if (run.SnapshotToken != study.EffectiveAnalysisToken) return Result(QrEligibilityOutcome.NotEligible, QrRuleCodes.Historical);
-        if (!g.AllowedAlgorithmVersions.Contains(run.AlgorithmVersion, StringComparer.Ordinal) ||
-            !string.Equals(run.SpecificationVersion, RequiredGrrSpecificationVersion, StringComparison.Ordinal))
+        // [CRIT] §5.1.1 (v1.3, BUG-085), bước 1..4. Phiên bản thuật toán là cột của run nên xét được cả khi payload hỏng; phiên bản đặc tả nằm trong
+        // payload nên chỉ xét khi payload đọc được (không biết phiên bản không phải là khác phiên bản).
+        if (!g.AllowedAlgorithmVersions.Contains(run.AlgorithmVersion, StringComparer.Ordinal))
+            return Result(QrEligibilityOutcome.NotEligible, QrRuleCodes.Algorithm);
+        if (run.Statistics is not { } statistics || run.Classification is not { } stored) return Integrity();
+        if (!string.Equals(run.SpecificationVersion, RequiredGrrSpecificationVersion, StringComparison.Ordinal))
             return Result(QrEligibilityOutcome.NotEligible, QrRuleCodes.Algorithm);
 
-        // QR-C-05: payload đọc được, giá trị hữu hạn, tolerance nhất quán với LSL/USL đã lưu.
-        if (run.Statistics is not { } statistics || run.Classification is not { } stored || statistics.Components is null)
-            return Integrity();
+        // Bước 4 (QR-C-05, vế giá trị): giá trị hữu hạn, tolerance nhất quán với LSL/USL đã lưu.
+        if (statistics.Components is null) return Integrity();
         if (NotFinite(statistics.GrrRatio) || NotFinite(statistics.NdcRaw)) return Integrity();
         var totals = statistics.Components.Where(c => c is not null && c.Name == TotalGrrComponent).ToArray();
         if (totals.Length > 1 || statistics.Components.Any(c => c is null)) return Integrity();

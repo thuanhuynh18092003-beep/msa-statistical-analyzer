@@ -128,6 +128,7 @@ public sealed class LabelLookupTests
     [InlineData("UPDATE GrrAnalysisRuns SET Payload = 'x'")]
     [InlineData("UPDATE GrrAnalysisRuns SET Payload = '{\"Statistics\":{\"Components\":null},\"Classification\":{}}'")]
     [InlineData("UPDATE GrrAnalysisRuns SET Payload = '{\"Statistics\":{\"Components\":[null]},\"Classification\":{}}'")]
+    [InlineData("UPDATE GrrAnalysisRuns SET Payload = json_remove(Payload, '$.Statistics.Full[0].F')")] // DEV-FIX-086 (P-G1)
     [InlineData("UPDATE Labels SET ContentJson = '[]'")]
     public async Task TamperedData_IsNeverValid_NeverThrows(string sql)
     {

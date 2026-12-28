@@ -76,7 +76,25 @@ internal static class QrSupport
     /// <summary>Run GR&amp;R đơn vị (TASK-043) thành payload <see cref="GrrAnalysisSnapshot"/> như bộ tính lưu.</summary>
     public static string Payload(QrGrrRunInput unit) => JsonSerializer.Serialize(new GrrAnalysisSnapshot(
         "ANOVA", unit.Parts, unit.Operators, unit.Trials, unit.Parts * unit.Operators * unit.Trials, unit.Lsl, unit.Usl, "mm",
-        unit.SpecificationVersion!, unit.Statistics!, unit.Classification!));
+        unit.SpecificationVersion!, Complete(unit.Statistics!), unit.Classification!));
+
+    /// <summary>
+    /// DEV-FIX-086: run đơn vị chỉ có hai thành phần và không có bảng ANOVA. Payload lưu trong CSDL phải đầy đủ (QR-PASS-CRITERIA v1.3 §5.4) nên phần
+    /// còn thiếu được thêm vào; %GRR, ndc và các thành phần có sẵn giữ nguyên.
+    /// </summary>
+    private static GrrResult Complete(GrrResult unit)
+    {
+        static AnovaRow[] Rows(params string[] sources) => [.. sources.Select(x => new AnovaRow(x, 1, 1, x == "Total" ? null : 1))];
+        var full = Rows("Part", "Operator", "Part × Operator", "Repeatability", "Total");
+        if (unit.GrrRatio is null || unit.NdcRaw is null) return new GrrResult { Full = full };
+        string[] names = ["Repeatability", "Operator", "Part × Operator", "Reproducibility", "Total GR&R", "Part-to-Part", "Total Variation"];
+        return unit with
+        {
+            Full = full, Final = Rows("Part", "Operator", "Pooled Error", "Total"),
+            Components = [.. names.Select(x => unit.Components.SingleOrDefault(c => c.Name == x) ??
+                new VarianceComponent(x, null, 0, false, true, 0, 0, null, null, null))]
+        };
+    }
 
     /// <summary>Đạt: %GRR 5 %, ndc 20, 10 × 3 × 3, không LSL/USL.</summary>
     public static QrGrrRunInput Eligible => QrEligibilityUnitTests.Grr(0.05, 20);

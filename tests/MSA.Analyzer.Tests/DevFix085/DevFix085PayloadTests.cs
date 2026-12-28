@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using MSA.Analyzer.Core.ARR;
+using MSA.Analyzer.Core.GRR;
 using MSA.Analyzer.Core.Models;
 using MSA.Analyzer.Core.Qr;
 using MSA.Analyzer.Infrastructure.Data;
@@ -48,7 +49,19 @@ public sealed class DevFix085PayloadTests
         ["cảnh báo null"] = Edit(good, r => r["Statistics"]!["Warnings"]!.AsArray().Add(null)),
         ["phân loại lạ"] = Edit(good, r => r["Classification"]!["Status"] = 99),
         ["tỷ lệ tràn số"] = Edit(good, r => r["Statistics"]!["Components"]![0]!["StudyVariationRatio"] = 1e307),
-        ["số vô hạn"] = Regex.Replace(good, "\"GrrRatio\":[^,}]+", "\"GrrRatio\":1e999")
+        ["số vô hạn"] = Regex.Replace(good, "\"GrrRatio\":[^,}]+", "\"GrrRatio\":1e999"),
+        // DEV-FIX-086 (BUG-086): các kiểu trước đây vẫn hiện "Passed" và xuất được báo cáo. Đủ danh sách điều kiện: DevFix086PayloadTests.
+        ["ANOVA thiếu F và p"] = Edit(good, r =>
+        {
+            foreach (var table in new[] { "Full", "Final" })
+            foreach (var row in r["Statistics"]![table]!.AsArray())
+            foreach (var key in new[] { "F", "PValue", "ErrorTerm", "DenominatorDf", "FDiagnostic" })
+                Assert.True(row!.AsObject().Remove(key));
+        }),
+        ["Components rỗng"] = Edit(good, r => r["Statistics"]!["Components"] = new JsonArray()),
+        ["mất dòng Total GR&R"] = Edit(good, r => r["Statistics"]!["Components"]!.AsArray().RemoveAt(4)),
+        ["ANOVA rỗng"] = Edit(good, r => { r["Statistics"]!["Full"] = new JsonArray(); r["Statistics"]!["Final"] = new JsonArray(); }),
+        ["GrrRatio null"] = Edit(good, r => r["Statistics"]!["GrrRatio"] = null)
     };
 
     private static Dictionary<string, string> BrokenArr(string good) => new()
@@ -58,7 +71,9 @@ public sealed class DevFix085PayloadTests
         ["người đánh giá null"] = Edit(good, r => r["Appraisers"]![0] = null),
         ["thiếu Appraisers"] = Edit(good, r => r.Remove("Appraisers")),
         ["thiếu Parts"] = Edit(good, r => r.Remove("Parts")),
-        ["số vô hạn"] = Regex.Replace(good, "\"FleissKappa\":[^,}]+", "\"FleissKappa\":1e999")
+        ["số vô hạn"] = Regex.Replace(good, "\"FleissKappa\":[^,}]+", "\"FleissKappa\":1e999"),
+        ["Appraisers rỗng"] = Edit(good, r => r["Appraisers"] = new JsonArray()),
+        ["mất một người đánh giá"] = Edit(good, r => r["Appraisers"]!.AsArray().RemoveAt(0))
     };
 
     private static async Task<SqliteConnection> OpenAsync(string path)
@@ -203,13 +218,20 @@ public sealed class DevFix085PayloadTests
         var html = WebUtility.HtmlDecode(await engineer.GetStringAsync(page));
         Assert.Contains(Message, html, StringComparison.Ordinal);
         Assert.Contains($"data-label-id=\"{labelId}\"", html, StringComparison.Ordinal);
+        // BUG-085: khối Tem QR nêu đúng nguyên nhân, không khuyên phân tích lại (phân tích lại trả về chính run hỏng).
+        Assert.Contains("data-outcome=\"NotEvaluated\">Không đánh giá được<", html, StringComparison.Ordinal);
+        Assert.Contains(QrRuleCodes.Describe(QrRuleCodes.Integrity), html, StringComparison.Ordinal);
+        Assert.DoesNotContain(QrRuleCodes.Describe(QrRuleCodes.Algorithm), html, StringComparison.Ordinal);
         var lookup = await engineer.GetStringAsync("/q/" + code);
         Assert.Matches("id=\"lookup-status\" data-state=\"(?!Valid)", lookup);
         Assert.DoesNotContain("id=\"lookup-figures\"", lookup, StringComparison.Ordinal);
         using (var reprint = await PostAsync(engineer, "QrReprint", html))
         {
-            Assert.InRange((int)reprint.StatusCode, 400, 499);
-            Assert.Contains(Message, WebUtility.HtmlDecode(await reprint.Content.ReadAsStringAsync()), StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.Conflict, reprint.StatusCode);
+            var refused = WebUtility.HtmlDecode(await reprint.Content.ReadAsStringAsync());
+            Assert.Contains(Message, refused, StringComparison.Ordinal);
+            Assert.Contains(QrRuleCodes.Integrity, refused, StringComparison.Ordinal);
+            Assert.DoesNotContain(QrRuleCodes.Algorithm, refused, StringComparison.Ordinal);
         }
         Assert.Equal(before, await RoleMatrixHttpTests.SnapshotAsync(app.DatabasePath));
         using (var revoke = await PostAsync(approver, "QrRevokeLabel", await approver.GetStringAsync(page)))
@@ -243,7 +265,7 @@ public sealed class DevFix085PayloadTests
         Assert.Equal(sets.Length * 2, payloads.Count);
         foreach (var payload in payloads)
         {
-            Assert.True(RunPayload.TryReadGrr(payload, out var snapshot, out var reason), reason + "\n" + payload);
+            Assert.True(RunPayload.TryReadGrr(payload, GrrResult.AlgorithmVersion, out var snapshot, out var reason), reason + "\n" + payload);
             Assert.Equal(payload, JsonSerializer.Serialize(snapshot));
         }
 
@@ -256,7 +278,7 @@ public sealed class DevFix085PayloadTests
             for (var t = 1; t <= 2; t++)
                 input.Add(new($"{p}", $"{a}", t, same || (p + a * t) % 3 != 0, standard ? same || p % 2 == 1 : null));
             var payload = JsonSerializer.Serialize(new AttributeAgreementCalculator().Calculate(input));
-            Assert.True(RunPayload.TryReadArr(payload, out var result, out var reason), reason + "\n" + payload);
+            Assert.True(RunPayload.TryReadArr(payload, AttributeResult.AlgorithmVersion, out var result, out var reason), reason + "\n" + payload);
             Assert.Equal(payload, JsonSerializer.Serialize(result));
         }
     }
