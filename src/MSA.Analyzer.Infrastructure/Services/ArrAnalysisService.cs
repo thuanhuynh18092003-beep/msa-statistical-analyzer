@@ -83,6 +83,7 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
             .OrderByDescending(x => x.ExecutedAtUtc).ThenByDescending(x => x.Id)
             .Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct);
 
+    /// <exception cref="RunPayloadException">DEV-FIX-085: payload đã lưu của run không đọc được.</exception>
     public async Task<ArrAnalysisView?> GetAsync(Guid studyId, Guid resultId, CancellationToken ct)
     {
         var tokens = await db.AnalysisStudies.AsNoTracking().Where(x => x.Id == studyId && x.Type == StudyType.Arr)
@@ -93,6 +94,6 @@ public sealed class ArrAnalysisService(AnalyzerDbContext db, ArrWorksheetService
         var run = await db.ArrAnalysisRuns.AsNoTracking()
             .SingleOrDefaultAsync(x => x.StudyId == studyId && x.Id == resultId, ct);
         return run is null ? null : new(run, StudyTokens.IsHistorical(run.SnapshotToken, effective),
-            JsonSerializer.Deserialize<AttributeResult>(run.Payload)!);
+            RunPayload.ReadArr(run.Payload, new("ARR", studyId, run.Id, run.DatasetVersion, run.ExecutedAtUtc, run.AlgorithmVersion, run.ExecutedByUserId)));
     }
 }

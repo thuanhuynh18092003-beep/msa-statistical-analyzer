@@ -1,0 +1,14 @@
+@model UnreadableRunBlock
+@* DEV-FIX-085: payload của run hỏng trong CSDL. Không hiện chỉ số nào. *@
+<section class="panel p-3 mb-3" id="run-unreadable" data-run-id="@Model.Run.RunId">
+    <div class="alert alert-danger" role="alert">
+        <p class="fw-bold mb-1">Không đọc được dữ liệu kết quả của lần phân tích này.</p>
+        <p class="mb-0">Dữ liệu kết quả đã lưu bị hỏng hoặc thiếu nên không hiện được chỉ số nào. Không dùng lần phân tích này để kết luận. Hãy báo người quản trị hệ thống kèm mã lần phân tích dưới đây.</p>
+    </div>
+    <dl class="row mb-0">
+        <dt class="col-sm-3">Mã lần phân tích</dt><dd class="col-sm-9 text-break">@Model.Run.RunId</dd>
+        <dt class="col-sm-3">Phiên bản dữ liệu</dt><dd class="col-sm-9">@Model.Run.DatasetVersion</dd>
+        <dt class="col-sm-3">Thời điểm chạy</dt><dd class="col-sm-9">@DisplayFormat.UtcTimestampWithZone(Model.Run.ExecutedAtUtc)</dd>
+        <dt class="col-sm-3">Người thực hiện</dt><dd class="col-sm-9 text-break">@Model.ExecutedBy</dd>
+    </dl>
+</section>

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using MSA.Analyzer.Infrastructure.Services;
 using MSA.Analyzer.Web.Reporting;
+using MSA.Analyzer.Web.ViewModels;
 
 using MSA.Analyzer.Core.Security;
 using MSA.Analyzer.Web.Security;
@@ -14,7 +15,8 @@ namespace MSA.Analyzer.Web.Pages.Reports;
 /// Điểm gắn quyền khi có đăng nhập (TASK-034): GET thuộc <c>study.read</c>, POST Export thuộc <c>report.export</c>.
 /// BUG-028: POST không kèm handler hoặc handler không tồn tại trả 404 (không dựng view với model chưa khởi tạo).
 /// </summary>
-public sealed class PreviewModel(ReportVersionService reports, IConfiguration configuration, ILogger<PreviewModel> logger) : PageModel
+public sealed class PreviewModel(ReportVersionService reports, IConfiguration configuration, ILogger<PreviewModel> logger,
+    MSA.Analyzer.Infrastructure.Auditing.AuditQueryService audit) : PageModel
 {
     public const string MissingFontMessage = "Chưa có phông TrueType để xuất PDF. Liên hệ quản trị hoặc dùng In trên trang xem trước.";
 
@@ -23,13 +25,23 @@ public sealed class PreviewModel(ReportVersionService reports, IConfiguration co
     public int PageNumber { get; private set; }
     /// <summary>Thông báo khi xuất không thành công (vượt kích thước, CSDL bận, trùng mã báo cáo).</summary>
     public string? ExportError { get; private set; }
+    /// <summary>DEV-FIX-085: run có trong CSDL nhưng payload hỏng; trang chỉ hiện thông báo (<see cref="Report"/> không được đặt), không có nút in/xuất.</summary>
+    public UnreadableRunBlock? Unreadable { get; private set; }
 
     [RequirePermission(Permissions.StudyRead)]
     public async Task<IActionResult> OnGetAsync(string kind, Guid studyId, Guid resultId, int pageNumber,
         CancellationToken ct, string? format = null)
     {
         if (!ModelState.IsValid || format is not (null or "pdf" or "xlsx")) return BadRequest();
-        var source = await reports.GetSourceAsync(kind, studyId, resultId, ct);
+        ReportSource? source;
+        try
+        {
+            source = await reports.GetSourceAsync(kind, studyId, resultId, ct);
+        }
+        catch (RunPayloadException e)
+        {
+            return await UnreadableAsync(kind, e, pageNumber, StatusCodes.Status200OK, ct);
+        }
         // BUG-023: không kèm nội dung để trang 404 tiếng Việt có bố cục hiện ra (xem trước, PDF, Excel, kind sai/không khớp run).
         if (source is null) return NotFound();
         if (format is not null)
@@ -48,13 +60,26 @@ public sealed class PreviewModel(ReportVersionService reports, IConfiguration co
         CancellationToken ct)
     {
         if (!ModelState.IsValid || !ReportVersionService.IsSupportedFormat(format)) return BadRequest();
+        try
+        {
+            return await ExportAsync(kind, studyId, resultId, pageNumber, format!, ct);
+        }
+        catch (RunPayloadException e)
+        {
+            // Không phát hành gì: run được đọc trước khi dựng tệp và trước giao dịch ghi.
+            return await UnreadableAsync(kind, e, pageNumber, StatusCodes.Status422UnprocessableEntity, ct);
+        }
+    }
+
+    private async Task<IActionResult> ExportAsync(string kind, Guid studyId, Guid resultId, int pageNumber, string format, CancellationToken ct)
+    {
         var source = await reports.GetSourceAsync(kind, studyId, resultId, ct);
         if (source is null) return NotFound();
         if (format == "pdf" && ReportFontResolver.FindFont(configuration["Reports:FontPath"]) is null)
             return StatusCode(StatusCodes.Status503ServiceUnavailable, MissingFontMessage);
         try
         {
-            var issued = await reports.IssueAsync(kind, studyId, resultId, format!, ct);
+            var issued = await reports.IssueAsync(kind, studyId, resultId, format, ct);
             if (issued is null) return NotFound();
             Response.Headers.CacheControl = "no-store";
             return File(issued.Content, issued.ContentType, issued.FileName);
@@ -73,6 +98,17 @@ public sealed class PreviewModel(ReportVersionService reports, IConfiguration co
             Show(kind, await reports.GetSourceAsync(kind, studyId, resultId, ct) ?? source, pageNumber);
             return Page();
         }
+    }
+
+    private async Task<IActionResult> UnreadableAsync(string kind, RunPayloadException e, int pageNumber, int status, CancellationToken ct)
+    {
+        UnreadableRunBlock.Log(logger, e);
+        Hosting.NoCacheHeaders.Apply(Response);
+        Response.StatusCode = status;
+        Unreadable = new(e.Run, ActorDisplay.Of(e.Run.ExecutedByUserId, await audit.UserLabelsAsync([e.Run.ExecutedByUserId], ct)));
+        Kind = kind;
+        PageNumber = Math.Max(1, pageNumber);
+        return Page();
     }
 
     private void Show(string kind, ReportSource source, int pageNumber)
