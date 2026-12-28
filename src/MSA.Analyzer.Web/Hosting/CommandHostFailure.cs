@@ -86,6 +86,7 @@ public static partial class CommandHostFailure
     /// <paramref name="extraSecrets"/> (mật khẩu đã đọc, chuỗi kết nối thật của lệnh — kể cả từ appsettings) không xuất hiện.
     /// DEV-FIX-076 (BUG-077): <paramref name="extraSecrets"/> và mật khẩu trong chúng là bí mật nhóm 8(a) — không xuất hiện ở bất kỳ vị trí nào,
     /// kể cả khi là một phần của đoạn trong nháy dạng khóa/kiểu.
+    /// DEV-FIX-085 (QS-076-1, ADR-004 §4.7 mục 15, phương án P3): lỗi SQLite có mã trong bảng thì thêm câu gợi ý cố định ở cuối dòng.
     /// </summary>
     /// <param name="sentence">Câu chính tiếng Việt (không có dấu chấm cuối).</param>
     public static string DescribeUnexpected(string sentence, Exception exception, ParsedCommandLine parsed, Func<string, string?> environment,
@@ -103,7 +104,32 @@ public static partial class CommandHostFailure
                 strict.Add(connectionPassword);
             }
         }
-        return OneLine($"{sentence} (Chi tiết: {exception.GetType().Name}: {Mask(exception.Message ?? "", secrets, strict)}).");
+        return OneLine($"{sentence} (Chi tiết: {exception.GetType().Name}: {Mask(exception.Message ?? "", secrets, strict)}).") + SqliteHint(exception, strict);
+    }
+
+    /// <summary>
+    /// DEV-FIX-085 (QS-076-1): câu gợi ý chọn <b>chỉ</b> theo mã số <see cref="Microsoft.Data.Sqlite.SqliteException.SqliteErrorCode"/>, kể cả khi
+    /// <c>SqliteException</c> nằm trong <c>DbUpdateException</c>. Không văn bản nào của SQLite được in thêm: văn bản đó có thể chứa thông điệp RAISE của
+    /// trigger. Câu gợi ý trùng một bí mật nhóm 8(a) (không phân biệt hoa thường) thì bỏ cả câu.
+    /// </summary>
+    private static string SqliteHint(Exception exception, IReadOnlyCollection<string> strict)
+    {
+        Exception? current = exception;
+        while (current is not (null or Microsoft.Data.Sqlite.SqliteException)) current = current.InnerException;
+        var hint = (current as Microsoft.Data.Sqlite.SqliteException)?.SqliteErrorCode switch
+        {
+            5 or 6 => "CSDL đang bị khóa; dừng ứng dụng và công cụ khác đang mở tệp rồi chạy lại.",
+            8 => "CSDL chỉ đọc; kiểm quyền ghi vào tệp và thư mục chứa tệp, và Mode= trong chuỗi kết nối.",
+            10 or 13 => "lỗi đọc/ghi ổ đĩa hoặc đầy ổ; kiểm ổ đĩa rồi chạy lại.",
+            11 => "tệp CSDL hỏng; không sửa tay, khôi phục từ bản sao lưu theo backup-restore.md.",
+            14 => "không mở được tệp ở dòng \"CSDL:\"; kiểm đường dẫn và quyền.",
+            19 => "CSDL từ chối ghi do ràng buộc hoặc trigger; báo bộ phận phát triển.",
+            26 => "tệp ở dòng \"CSDL:\" không phải CSDL SQLite; kiểm lại đường dẫn.",
+            _ => null
+        };
+        if (hint is null) return "";
+        hint = " Gợi ý: " + hint;
+        return strict.Any(s => s.Length > 0 && hint.Contains(s, StringComparison.OrdinalIgnoreCase)) ? "" : hint;
     }
 
     /// <summary>
