@@ -10,7 +10,7 @@ GR&R and AR&R worksheets, statistical algorithms, Excel import/export, analysis 
 
 ## User documentation
 
-- [Hướng dẫn sử dụng tem QR](docs/user-guide/huong-dan-tem-qr.md) (QR labels, in Vietnamese). The feature is off by default (`Qr:Enabled`); label lookup, reprint and revocation are still under test (TASK-046).
+- [Hướng dẫn sử dụng tem QR](docs/user-guide/huong-dan-tem-qr.md) (QR labels, in Vietnamese). The feature is off by default (`Qr:Enabled`); printing on real label printers and scanning with real devices are not verified yet (TASK-047).
 
 ## Projects
 

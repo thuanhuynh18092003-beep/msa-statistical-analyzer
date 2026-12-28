@@ -4,7 +4,7 @@ Dành cho kỹ sư MSA, người phê duyệt và người quét tem tại xư�
 
 > **Tình trạng (28/12/2026)**
 >
-> - Trang tra cứu tem, **In lại** và **Thu hồi** (TASK-046) **đang kiểm thử**, chưa nghiệm thu.
+> - Chức năng tem QR trên phần mềm đã nghiệm thu (TASK-044 đến TASK-046).
 > - Chức năng tem QR **mặc định tắt**. Bạn chỉ thấy khối "Tem QR" khi quản trị đã bật (`Qr:Enabled`). Cách cấu hình: [deployment.md](../operations/deployment.md) mục 6.6.
 > - **NOT VERIFIED (chưa kiểm chứng):** in trên máy in và giấy tem thật; quét bằng điện thoại hoặc máy quét thật; dùng trình duyệt khác Edge. Phần máy in và thiết bị quét thuộc TASK-047. Trước khi dùng thật, hãy in thử, đo và quét thử.
 
@@ -132,7 +132,7 @@ Khổ tem mặc định là 50 × 30 mm. Quản trị có thể đặt khổ kh�
 
 > **Không dùng nút Quay lại (Back) của trình duyệt để trở về trang tem.** Edge sẽ hỏi gửi lại biểu mẫu. Nếu bạn đồng ý gửi lại, đó là **một lần mở tem mới** và **tính vào giới hạn**. Tải lại trang (F5) cũng vậy.
 >
-> Khi đang ở trang tem, hãy dùng nút **Về kết quả**. Nếu lỡ gặp câu hỏi gửi lại, đừng gửi lại. Hãy mở lại trang Kết quả GR&R từ menu.
+> Khi đang ở trang tem, hãy dùng nút **Về kết quả**. Nếu lỡ gặp câu hỏi gửi lại, đừng gửi lại. Hãy mở lại bảng dữ liệu của nghiên cứu, rồi bấm **Xem kết quả phân tích**.
 
 ### 5.2 In từ PDF
 
