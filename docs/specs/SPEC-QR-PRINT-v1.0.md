@@ -268,7 +268,7 @@ Bảng `AuditEvents` hiện có (chỉ thêm, ADR-002 §4.6). Sự kiện ghi **
 | `Qr:Label:IncludeMetrics` | `true` | §4.2 |
 
 - Giá trị sai → lỗi khởi động nêu tên khóa và quy tắc, không in giá trị (như `Analysis:*`, ADR-004 §4.7).
-- Khóa lạ hoặc viết sai tên dưới `Qr:`, ở mọi độ sâu, cũng làm ứng dụng không khởi động (QS-45-1). Khóa lạ dưới một nhóm lạ (`Qr:Zzz:A:B`) chỉ được nêu là `Qr:Zzz` (QS-46-2, DEV-FIX-085).
+- Khóa lạ hoặc viết sai tên dưới `Qr:`, ở mọi độ sâu, cũng làm ứng dụng không khởi động (QS-45-1). Khóa lạ dưới một nhóm lạ (`Qr:Zzz:A:B`) cũng được nêu đủ tên (QS-46-2, đã sửa ở DEV-FIX-085).
 - `Qr:Approval:*`, `Qr:Reprint:*`, `Qr:Criteria:*` được kiểm cả khi `Qr:Enabled=false`. Giá trị của `Qr:PublicBaseUrl` và toàn bộ `Qr:Label:*` (gồm khóa lạ) chỉ được kiểm khi `Qr:Enabled=true`.
 - Khóa `Printing:*` của bản 1.0 ([OPS] §3.4): giai đoạn sau, **không** thêm ở bản đầu. `Printing:Lookup:BaseUrl` đổi thành `Qr:PublicBaseUrl` (giai đoạn sau dùng chung khóa này).
 

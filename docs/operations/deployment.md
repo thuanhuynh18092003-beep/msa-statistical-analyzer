@@ -606,7 +606,7 @@ Giữ `Qr__Enabled=false` (mặc định) tới khi có tên DNS cố định: �
 - Ba khóa kích thước viết dấu thập phân bằng **dấu chấm**, tối đa 2 chữ số lẻ (`62.5`, không phải `62,5`). Khóa để trống thì dùng mặc định.
 - **Khi giá trị sai:** ứng dụng dừng khi khởi động, thông điệp nêu tên khóa và quy tắc, không in giá trị.
 - **Khóa lạ hoặc viết sai tên** dưới `Qr__`, ở mọi độ sâu (ví dụ `Qr__Label__MarginMm__Zzz`), cũng làm ứng dụng không khởi động: `Cấu hình 'Qr:Label:MarginMm:Zzz' không được hỗ trợ (khóa lạ hoặc viết sai tên).`
-  Nếu cả nhóm sai tên (`Qr__Zzz__A__B`), thông báo chỉ nêu `Qr:Zzz`; tìm mọi biến bắt đầu bằng `Qr__Zzz`.
+  Nếu cả nhóm sai tên (`Qr__Zzz__A__B`), thông báo cũng nêu đủ tên khóa (từ DEV-FIX-085).
 - **Khi `Qr__Enabled=false`:** `Qr__Reprint__*`, `Qr__Approval__*` và `Qr__Criteria__*` vẫn được kiểm. Riêng `Qr__Label__*` chỉ được kiểm khi `Qr__Enabled=true`, nên lỗi gõ ở nhóm này có thể chỉ lộ ra lúc bật QR.
 - **Tem quá nhỏ cho mã QR:** mỗi ô QR nhỏ hơn 0,5 mm thì ứng dụng cũng không khởi động. Tăng kích thước tem, giảm lề hoặc dùng tên máy chủ ngắn hơn. Ví dụ với tên máy chủ developer và QC đã thử, khổ 30 × 20,5 mm cần lề 1 mm.
 - Đổi kích thước áp dụng cho mọi lần mở tem sau đó, kể cả tem đã tạo; nội dung tem không đổi.

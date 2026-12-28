@@ -222,7 +222,7 @@ Căn cứ: `docs/specs/SPEC-QR-PRINT-v1.0.md` v1.1 (gọi [SPEC]), ADR-007 Phầ
 
 | Mục | Nội dung |
 |---|---|
-| Trạng thái | Đang thực hiện (developer, 28/12/2026) |
+| Trạng thái | **Đã nghiệm thu 28/12/2026** (tag `accept/DEV-FIX-085` = `ed53704`, `main` = `58c65e4`). BUG-085, BUG-086, QS-85-2 phát hiện ở lượt này đã sửa ở DEV-FIX-086, **nghiệm thu 29/12/2026** (tag `accept/DEV-FIX-086` = `ff28700`, `main` = `9265f84`; 1892/1892 ×3). Còn mở: QS-85-1 chờ Project Owner; QS-86-1 (thiếu test) gộp lần sửa mã kế tiếp |
 | Baseline | `main` = `e429324`, phạm vi TASK-049: 495 tệp `995DA776B438F2D3465B294979AD3393208CB4355C2A568EA547A2D6945C0752`. Các commit sau đó trên `main` chỉ được khác ở tài liệu |
 | QS-46-1 (chỉ `tests/`) | Thêm test cho 12 hành vi đúng nhưng chưa có test giữ, và cho đột biến N02 (QC-TASK-046). Tiêu chí: mỗi đột biến tương ứng làm ít nhất một test đỏ |
 | QS-46-2 | Khóa lạ dưới nhóm lạ: `Qr:Zzz:A:B` phải được nêu đủ tên, không chỉ `Qr:Zzz`. Sau khi sửa, cập nhật câu tương ứng ở `deployment.md` §6.6 và [SPEC] §8 |
@@ -255,7 +255,7 @@ Mục 1–3 bắt buộc trước khi bắt đầu. Thiếu mục 4 hoặc 5 th�
 | Phạm vi | Trên staging của TASK-033: đặt `Qr:PublicBaseUrl` theo tên DNS cố định, bật `Qr:Enabled`; in trang tem và PDF trên máy in có sẵn; quét bằng thiết bị của xưởng tới trang tra cứu qua HTTPS; diễn tập khôi phục có tem; cập nhật `deployment.md` (khóa `Qr:*`, migration `AddQrLabels`) và `backup-restore.md` §5. *Bổ sung 27/12/2026:* kiểm múi giờ máy chủ (OBS-5); ở `deployment.md` §6, sửa câu "`AllowedHosts` … (không ghi cổng)" để nêu ngoại lệ mục `tên:cổng` khi tem dùng cổng khác 443 (BUG-081) — *câu này và khóa `Qr:Label:*` đã ghi ở lượt tài liệu sau TASK-045 (`deployment.md` §6, §6.6)*; in thử để chốt ngưỡng cảnh báo chữ 1,2 mm ([SPEC] §4.4); sửa số trigger 20 thành 35 ở phần mô tả bản hiện hành |
 | AC | AC-QR-35, 38 (dòng nào không có máy in/thiết bị ghi NOT VERIFIED) |
 | Phụ thuộc | TASK-046 (đã nghiệm thu 28/12/2026); TASK-033 phần máy chủ thật; tên DNS cố định của nhà máy |
-| Baseline | Bản nghiệm thu mới nhất khi có máy chủ (dự kiến DEV-FIX-085) |
+| Baseline | Bản nghiệm thu mới nhất khi có máy chủ (29/12/2026: DEV-FIX-086, `main` = `9265f84`) |
 | Vai trò | security-devops (chủ trì); qc-tester |
 
 #### TASK-048: In trực tiếp tới máy in tem (giai đoạn sau, chưa giao)
@@ -409,14 +409,14 @@ lần sửa dòng lệnh kế tiếp   QS-076-1 (ADR-004 §4.7 mục 15, phươn
 *Cập nhật 28/12/2026 (solution-architect, sau khi nghiệm thu TASK-046). Sơ đồ này thay sơ đồ trên:*
 
 ```text
-developer        DEV-FIX-085 (QS-46-1, QS-46-2, trang Kết quả trả 500, mô tả vai trò, QS-076-1) — đang thực hiện
+developer        DEV-FIX-085 (QS-46-1, QS-46-2, trang Kết quả trả 500, mô tả vai trò, QS-076-1) ─► DEV-FIX-086 (BUG-085, BUG-086, QS-85-2) — đã nghiệm thu
 --- chờ nhà máy cung cấp máy chủ, tên DNS, chứng chỉ ---
 security-devops  TASK-033 phần máy chủ thật ─► TASK-047 tem web trên môi trường thật
 giai đoạn sau    TASK-048 in trực tiếp ZPL (khi có máy in thật và thông tin nhà máy)
 ```
 
 - Đã nghiệm thu 28/12/2026: TASK-046. Baseline cho DEV-FIX-085: `main` = `e429324`.
-- Sau DEV-FIX-085, không còn việc phần mềm nào trong kế hoạch làm được mà không cần nhà máy. Hai việc còn lại là TASK-033 phần máy chủ thật và TASK-047; thông tin cần cung cấp ở mục TASK-047.
+- Sau DEV-FIX-085 và DEV-FIX-086 (nghiệm thu 28 và 29/12/2026), không còn việc phần mềm nào trong kế hoạch làm được mà không cần nhà máy. Hai việc còn lại là TASK-033 phần máy chủ thật và TASK-047; thông tin cần cung cấp ở mục TASK-047.
 
 Lý do:
 - Git trước tiên: mọi TASK sau có commit/tag, rollback source dễ, nâng gói tách commit.

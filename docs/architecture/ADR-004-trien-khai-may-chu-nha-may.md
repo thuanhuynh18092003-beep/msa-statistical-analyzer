@@ -252,7 +252,7 @@ Mã hiện tại (`MSA.Backup`, DEV-FIX-040A; `AdminCommand` TASK-034) đã theo
     - **Bộ che**, thêm vào mục 11: đoạn trong nháy dạng tên khóa hay tên kiểu chỉ được giữ khi đứng riêng **và** không chứa bí mật nhóm 8(a), so không phân biệt hoa thường (BUG-077, QS-073-1).
     - **Log EF Core trên console:** lệnh một lần tắt mọi log `Microsoft.EntityFrameworkCore` trên console. Trước đó, khi lưu CSDL lỗi, stdout có stack trace và văn bản lỗi SQLite chưa qua bộ che, có thể chứa mật khẩu. Log khác của ứng dụng trên console, log tệp và Windows Event Log giữ nguyên. Log tệp và Event Log **không** qua bộ che của lệnh, nên phải xem lại nội dung trước khi gửi ra ngoài bộ phận IT.
     - **`MSA.Backup`:** mỗi thông điệp lỗi một dòng, nhưng `e.Message` **không** qua bộ che. Chấp nhận: công cụ chỉ nhận đường dẫn tệp và tùy chọn, không nhận chuỗi kết nối hay mật khẩu, và đường dẫn được phép xuất hiện (mục 4). Nếu sau này công cụ nhận bí mật thì phải dùng bộ che.
-15. **QS-076-1: người vận hành không biết nguyên nhân lỗi SQLite. CHẤP NHẬN phương án P3 27/12/2026 (điều phối viên theo ủy quyền Project Owner); giao DEV-FIX-085 (28/12/2026), chưa có trong mã tại `main` = `e429324`.**
+15. **QS-076-1: người vận hành không biết nguyên nhân lỗi SQLite. CHẤP NHẬN phương án P3 27/12/2026 (điều phối viên theo ủy quyền Project Owner); đã thực hiện ở DEV-FIX-085 (nghiệm thu 28/12/2026, tag `accept/DEV-FIX-085`).**
 
     **Vấn đề.** Chi tiết hiện là `SqliteException: SQLite Error 26: '…'`, chỉ còn mã số. Tệp CSDL đã có ở dòng `CSDL:` trên stdout, nên phần thiếu là *nguyên nhân*. QC đề xuất giữ các câu lỗi chuẩn của SQLite.
 
